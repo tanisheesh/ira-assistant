@@ -3,3 +3,5 @@ allowBuilds:
   "@whiskeysockets/baileys": true
   esbuild: true
   protobufjs: true
+overrides:
+  postcss: ">=8.5.34"
