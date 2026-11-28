@@ -5,11 +5,8 @@ import { useEffect, useState } from "react";
 type HealthState = "checking" | "ok" | "degraded";
 
 export interface SiteFooterProps {
-  /** Health check URL polled on mount (defaults to "/api/health"). */
   healthEndpoint?: string;
-  /** Optional interactive API docs URL (e.g. "/api-docs"). */
   apiDocsHref?: string;
-  /** Optional extra Tailwind classes for layout integration. */
   className?: string;
 }
 
@@ -19,11 +16,11 @@ const STATUS_META: Record<HealthState, { dotClass: string; label: string }> = {
     label: "Checking status...",
   },
   ok: {
-    dotClass: "bg-emerald-500",
+    dotClass: "bg-emerald-400",
     label: "All Systems Functional",
   },
   degraded: {
-    dotClass: "bg-amber-500",
+    dotClass: "bg-amber-400",
     label: "System Degraded",
   },
 };
@@ -77,45 +74,45 @@ export function SiteFooter({
 
   return (
     <footer
-      className={`border-t border-white/[0.08] py-5 px-5 sm:px-8 text-xs text-zinc-400 ${className}`.trim()}
+      className={`border-t border-white/[0.08] bg-[#0D0D10] py-3 px-4 sm:px-6 text-[11px] text-[#8B8A84] shrink-0 ${className}`.trim()}
     >
-      <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 sm:flex-row">
+      <div className="mx-auto flex w-full flex-col items-center justify-between gap-2 sm:flex-row">
         <p className="text-center sm:text-left">
           © <span suppressHydrationWarning>{currentYear}</span> |{" "}
           <a
             href="https://tanisheesh.in"
             target="_blank"
             rel="noopener noreferrer"
-            className="font-medium text-zinc-100 underline-offset-4 transition-colors hover:text-[#E8925A] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E8925A]"
+            className="font-medium text-[#F5F4F0] underline-offset-4 transition-colors hover:text-[#E8925A] hover:underline"
           >
             Tanish Poddar
           </a>{" "}
           — crafted with{" "}
-          <span aria-hidden="true" className="text-red-500">
+          <span aria-hidden="true" className="text-rose-500">
             ❤
           </span>
         </p>
 
-        <div className="flex items-center gap-4" aria-live="polite">
+        <div className="flex items-center gap-3.5 font-mono" aria-live="polite">
           <a
             href={healthEndpoint}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-2 text-zinc-300 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E8925A]"
+            className="inline-flex items-center gap-1.5 text-[#B4B2AC] transition-colors hover:text-white"
           >
-            <span aria-hidden="true" className={`inline-block h-2 w-2 rounded-full ${dotClass}`} />
+            <span
+              aria-hidden="true"
+              className={`inline-block h-1.5 w-1.5 rounded-full ${dotClass}`}
+            />
             <span>{label}</span>
           </a>
 
           {apiDocsHref ? (
             <>
-              <span aria-hidden="true" className="text-zinc-600">
+              <span aria-hidden="true" className="text-white/20">
                 ·
               </span>
-              <a
-                href={apiDocsHref}
-                className="text-zinc-300 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E8925A]"
-              >
+              <a href={apiDocsHref} className="text-[#B4B2AC] transition-colors hover:text-white">
                 API Docs
               </a>
             </>

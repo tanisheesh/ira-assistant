@@ -19,7 +19,7 @@ const dmMono = DM_Mono({
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") || "https://ira.tanisheesh.in";
 const APP_TITLE = "Ira — Tanish's Personal Assistant";
 const APP_DESCRIPTION =
-  "Owner-only 24/7 personal WhatsApp AI assistant with interactive 3D avatar, Whisper voice transcription, image vision, follow-up radar, long-term memory, and 6-layer anti-ban protection.";
+  "Owner-only 24/7 personal WhatsApp AI assistant with Claude Haiku 4.5 intelligence, Whisper voice transcription, image vision, follow-up radar, long-term memory, and 6-layer anti-ban protection.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(APP_URL),
@@ -36,9 +36,9 @@ export const metadata: Metadata = {
     "Personal Assistant",
     "Baileys",
     "Whisper Voice Notes",
+    "Claude Haiku",
     "AI Agent",
     "Long-Term Memory",
-    "Three.js 3D Avatar",
   ],
   openGraph: {
     type: "website",
@@ -59,14 +59,14 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0B0B0D",
+  themeColor: "#09090B",
   colorScheme: "dark",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`dark ${wixMadefor.variable} ${dmMono.variable}`}>
-      <body className="min-h-screen bg-[#0B0B0D] text-[#F4F4F5] font-sans antialiased selection:bg-[#E8925A]/30 selection:text-white">
+      <body className="min-h-screen bg-[#09090B] text-[#F5F4F0] font-sans antialiased selection:bg-[#E8925A]/25 selection:text-white">
         {children}
       </body>
     </html>

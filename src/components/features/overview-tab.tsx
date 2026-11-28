@@ -1,35 +1,51 @@
 "use client";
 
 import React, { useState } from "react";
-import { Send } from "lucide-react";
+import { ArrowUpRight, Check, Clock, Send, Target } from "lucide-react";
 import { WebReply } from "@/hooks/use-dashboard";
 import { EmptyState } from "../ui/empty-state";
-import { DashboardState } from "./dashboard-types";
-import { getTimeGreeting, renderMessageBody } from "./formatters";
-import { Ira3DModel } from "./ira-3d-model";
+import { DashboardState, NavSection } from "./dashboard-types";
+import { renderMessageBody } from "./formatters";
 
 interface OverviewTabProps {
   data: DashboardState | null;
-  isPaused: boolean;
-  isConnected: boolean;
-  iraMood: "online" | "thinking" | "paused" | "qr_ready" | "offline";
   allChatsCount: number;
-  pendingRemindersCount: number;
   thinking: boolean;
   webReplies: WebReply[];
+  firingId: string | null;
   onAskIra: (prompt: string) => Promise<void>;
+  onOpenChat: (chatId: string) => void;
+  onNavigate: (section: NavSection) => void;
+  onFireReminder: (id: string) => Promise<void>;
+  onToggleTask: (id: string) => Promise<void>;
+  onSettleExpense: (id: string) => Promise<void>;
+}
+
+const QUICK_COMMANDS = ["status", "morning brief", "list tasks", "hisaab"];
+
+function getInitials(name: string): string {
+  const parts = name
+    .replace(/[^a-zA-Z0-9\s]/g, "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return "•";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
 }
 
 export function OverviewTab({
   data,
-  isPaused,
-  isConnected,
-  iraMood,
   allChatsCount,
-  pendingRemindersCount,
   thinking,
   webReplies,
+  firingId,
   onAskIra,
+  onOpenChat,
+  onNavigate,
+  onFireReminder,
+  onToggleTask,
+  onSettleExpense,
 }: OverviewTabProps) {
   const [promptInput, setPromptInput] = useState("");
   const [feedMode, setFeedMode] = useState<"reader" | "commands">("reader");
@@ -42,110 +58,94 @@ export function OverviewTab({
     await onAskIra(text);
   };
 
-  const headline = isPaused
-    ? "Ira is currently paused."
-    : isConnected
-      ? "Ira is continuously reading & ready on WhatsApp."
-      : "Ira is standing by.";
+  const pendingReminders = (data?.reminders || []).filter((r) => r.status === "pending");
+  const openTasks = (data?.tasks || []).filter((t) => t.status === "pending");
+  const openExpenses = (data?.expenses || []).filter((e) => e.status === "open");
 
-  const metrics: Array<[string, string]> = [
-    ["Messages Read", (data?.workerStatus?.totalMessagesRead ?? 0).toLocaleString()],
-    ["Synced Chats", String(allChatsCount)],
-    ["Memories", String(data?.memories?.length || 0)],
-    ["Pending Reminders", String(pendingRemindersCount)],
-  ];
+  const paidUsed = data?.paidAiUsage?.used ?? 0;
+  const paidLimit = data?.paidAiUsage?.limit ?? 45;
+  const paidPct = Math.min(100, paidLimit > 0 ? Math.round((paidUsed / paidLimit) * 100) : 0);
+
+  const daySent = data?.antiBan?.sentToday ?? 0;
+  const dayMax = data?.antiBan?.maxPerDay ?? 150;
+  const dayPct = Math.min(100, dayMax > 0 ? Math.round((daySent / dayMax) * 100) : 0);
 
   return (
-    <div className="space-y-6">
-      <div className="rounded-2xl border border-white/[0.08] lg:border-0 bg-[#141416] lg:bg-transparent p-4 lg:p-0 space-y-5">
-        <div className="flex items-center gap-4">
-          <div className="lg:hidden shrink-0">
-            <Ira3DModel variant="compact" status={iraMood} hideCaption />
-          </div>
-          <div className="min-w-0 space-y-1">
-            <p className="font-mono text-[11px] uppercase tracking-widest text-[#E8925A]">
-              {getTimeGreeting()}, {data?.config?.ownerName || "Tanish"}
-            </p>
-            <h1 className="text-xl lg:text-3xl font-bold tracking-tight text-white">{headline}</h1>
-            <p className="lg:hidden font-mono text-[11px] tabular-nums text-zinc-400">
-              {data?.memories?.length || 0} memories · {pendingRemindersCount} reminders
-            </p>
-          </div>
-        </div>
-
-        <div className="hidden lg:grid grid-cols-4 gap-3">
-          {metrics.map(([label, val]) => (
-            <div
-              key={label}
-              className="rounded-xl border border-white/[0.07] bg-[#141416] px-4 py-3.5"
-            >
-              <div className="font-mono text-[10px] uppercase tracking-wider text-zinc-400">
-                {label}
-              </div>
-              <div className="text-2xl font-bold tracking-tight tabular-nums text-white mt-1">
-                {val}
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      <div className="space-y-3">
-        <form
-          onSubmit={handleSubmit}
-          className="flex items-center gap-2 rounded-xl bg-[#141416] border border-white/[0.09] focus-within:border-[#E8925A]/70 p-1.5 pl-4 transition"
-        >
-          <label htmlFor="ask-ira-input" className="sr-only">
-            Ask Ira privately
-          </label>
-          <input
-            id="ask-ira-input"
-            type="text"
-            value={promptInput}
-            onChange={(e) => setPromptInput(e.target.value)}
-            placeholder="Ask Ira privately (e.g. list reminders, show tasks, what did we plan...)"
-            className="flex-1 min-w-0 bg-transparent text-sm text-white placeholder-zinc-400 focus:outline-none py-2"
-          />
-          <button
-            type="submit"
-            disabled={thinking || !promptInput.trim()}
-            className="rounded-lg bg-white hover:bg-[#E8925A] text-[#0B0B0D] font-semibold text-xs px-4 py-2 flex items-center gap-1.5 disabled:opacity-35 transition cursor-pointer shrink-0"
+    <div className="grid grid-cols-1 xl:grid-cols-12 min-h-full">
+      {/* Center Primary Command + Stream Column */}
+      <div className="xl:col-span-8 flex flex-col min-w-0 xl:border-r border-white/[0.08]">
+        {/* Integrated Command Bar */}
+        <div className="p-4 sm:px-6 border-b border-white/[0.08] bg-[#0B0B0E] space-y-2.5">
+          <form
+            onSubmit={handleSubmit}
+            className="flex items-center gap-2 rounded-md bg-[#141417] border border-white/[0.1] focus-within:border-[#E8925A]/70 px-3 py-1.5 transition-colors"
           >
-            <Send className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{thinking ? "..." : "Ask"}</span>
-          </button>
-        </form>
+            <label htmlFor="ask-ira-input" className="sr-only">
+              Ask Ira privately
+            </label>
+            <input
+              id="ask-ira-input"
+              type="text"
+              value={promptInput}
+              onChange={(e) => setPromptInput(e.target.value)}
+              placeholder="Ask Ira privately — check PRs, list reminders, summarize, or draft..."
+              className="flex-1 min-w-0 bg-transparent text-sm text-[#F5F4F0] placeholder:text-[#8B8A84] py-1"
+            />
+            <button
+              type="submit"
+              disabled={thinking || !promptInput.trim()}
+              className="h-7 rounded-md bg-[#F5F4F0] hover:bg-[#E8925A] text-[#09090B] font-semibold text-xs px-3 flex items-center gap-1.5 disabled:opacity-35 transition-colors cursor-pointer shrink-0"
+            >
+              <Send className="h-3 w-3" aria-hidden="true" />
+              <span>{thinking ? "..." : "Run"}</span>
+            </button>
+          </form>
 
-        {webReplies.length > 0 ? (
-          <div className="space-y-2.5">
-            {webReplies.slice(0, 3).map((w) => (
-              <div
-                key={w.id}
-                className="rounded-xl bg-[#141416] border border-white/[0.07] p-4 space-y-1.5"
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="font-mono text-[10px] text-[#8B8A84] mr-1">Quick:</span>
+            {QUICK_COMMANDS.map((cmd) => (
+              <button
+                key={cmd}
+                type="button"
+                disabled={thinking}
+                onClick={() => void onAskIra(cmd)}
+                className="font-mono text-[10px] text-[#B4B2AC] hover:text-white bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.07] px-2 py-0.5 rounded transition-colors cursor-pointer disabled:opacity-40"
               >
-                <div className="flex items-center justify-between gap-2 text-xs text-zinc-400">
-                  <span className="truncate">You: {w.prompt}</span>
-                  <span className="font-mono text-[10px] tabular-nums shrink-0">
-                    {w.latencyMs ? `${w.latencyMs}ms · ` : ""}
-                    {w.time}
-                  </span>
-                </div>
-                <div className="text-sm text-zinc-100">{renderMessageBody(w.reply)}</div>
-              </div>
+                /{cmd}
+              </button>
             ))}
           </div>
-        ) : null}
-      </div>
 
-      <section aria-label="Activity stream" className="space-y-3">
-        <div className="flex items-center gap-2">
+          {webReplies.length > 0 ? (
+            <div className="pt-1 space-y-2">
+              {webReplies.slice(0, 2).map((w) => (
+                <div
+                  key={w.id}
+                  className="rounded-md bg-[#141417] border border-white/[0.08] p-3 space-y-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-[#8B8A84]">
+                    <span className="truncate text-[#B4B2AC]">→ {w.prompt}</span>
+                    <span className="tabular-nums shrink-0">
+                      {w.latencyMs ? `${w.latencyMs}ms · ` : ""}
+                      {w.time}
+                    </span>
+                  </div>
+                  <div className="text-[13px] text-[#F5F4F0]">{renderMessageBody(w.reply)}</div>
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </div>
+
+        {/* Hairline Stream Tabs */}
+        <div className="px-4 sm:px-6 h-10 border-b border-white/[0.08] flex items-center gap-5 bg-[#09090B] shrink-0">
           <button
             type="button"
             onClick={() => setFeedMode("reader")}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-medium tabular-nums transition cursor-pointer flex items-center gap-2 ${
+            className={`h-full inline-flex items-center gap-2 text-xs font-medium tabular-nums border-b-2 transition-colors cursor-pointer ${
               feedMode === "reader"
-                ? "bg-white text-[#0B0B0D]"
-                : "bg-[#141416] text-zinc-300 hover:text-white border border-white/[0.07]"
+                ? "border-[#E8925A] text-[#F5F4F0]"
+                : "border-transparent text-[#8B8A84] hover:text-[#F5F4F0]"
             }`}
           >
             <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
@@ -154,71 +154,99 @@ export function OverviewTab({
           <button
             type="button"
             onClick={() => setFeedMode("commands")}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-medium tabular-nums transition cursor-pointer ${
+            className={`h-full inline-flex items-center gap-2 text-xs font-medium tabular-nums border-b-2 transition-colors cursor-pointer ${
               feedMode === "commands"
-                ? "bg-white text-[#0B0B0D]"
-                : "bg-[#141416] text-zinc-300 hover:text-white border border-white/[0.07]"
+                ? "border-[#E8925A] text-[#F5F4F0]"
+                : "border-transparent text-[#8B8A84] hover:text-[#F5F4F0]"
             }`}
           >
             Ira Replies ({data?.logs?.length || 0})
           </button>
         </div>
 
-        {feedMode === "reader" ? (
-          !data?.liveFeed || data.liveFeed.length === 0 ? (
+        {/* Dense Edge-to-Edge Stream Rows */}
+        <div className="flex-1 divide-y divide-white/[0.06]">
+          {feedMode === "reader" ? (
+            !data?.liveFeed || data.liveFeed.length === 0 ? (
+              <EmptyState
+                title="Listening continuously across WhatsApp"
+                description="Incoming group and DM messages stream here in real time."
+              />
+            ) : (
+              data.liveFeed.slice(0, 30).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => onOpenChat(item.chatId)}
+                  className="w-full text-left px-4 sm:px-6 py-3 hover:bg-white/[0.025] transition-colors flex items-start gap-3 cursor-pointer"
+                >
+                  <div
+                    aria-hidden="true"
+                    className={`mt-0.5 h-7 w-7 rounded-md text-[10px] font-mono font-medium flex items-center justify-center shrink-0 border ${
+                      item.fromMe
+                        ? "bg-[#E8925A]/12 border-[#E8925A]/25 text-[#E8925A]"
+                        : "bg-white/[0.04] border-white/[0.08] text-[#B4B2AC]"
+                    }`}
+                  >
+                    {getInitials(item.fromMe ? "You" : item.senderName)}
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0 text-xs">
+                        <span
+                          className={`font-medium shrink-0 ${
+                            item.fromMe ? "text-[#E8925A]" : "text-[#F5F4F0]"
+                          }`}
+                        >
+                          {item.fromMe ? "You" : item.senderName}
+                        </span>
+                        {item.fromMe || item.isGroup || item.senderName !== item.chatName ? (
+                          <>
+                            <span className="text-[#8B8A84] shrink-0">in</span>
+                            <span className="text-[#B4B2AC] truncate">{item.chatName}</span>
+                          </>
+                        ) : (
+                          <span className="font-mono text-[10px] text-[#8B8A84]">DM</span>
+                        )}
+                      </div>
+                      <span className="font-mono text-[10px] tabular-nums text-[#8B8A84] shrink-0">
+                        {new Date(item.timestamp).toLocaleTimeString([], {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </span>
+                    </div>
+                    <p className="text-[13px] text-[#B4B2AC] leading-relaxed break-words line-clamp-2">
+                      {item.text}
+                    </p>
+                  </div>
+                </button>
+              ))
+            )
+          ) : !data?.logs || data.logs.length === 0 ? (
             <EmptyState
-              title="Listening across WhatsApp"
-              description="New group and DM messages appear here automatically as Ira reads them."
+              title="No Ira commands logged yet"
+              description="Trigger Ira in any WhatsApp group or DM with"
+              codeHint="ira remind @name at 2pm..."
             />
           ) : (
-            <div className="rounded-xl border border-white/[0.07] bg-[#141416] divide-y divide-white/[0.06]">
-              {data.liveFeed.slice(0, 25).map((item) => (
-                <div key={item.id} className="px-4 py-3 space-y-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 min-w-0 text-xs">
-                      <span
-                        className={`font-semibold shrink-0 ${
-                          item.fromMe ? "text-[#E8925A]" : "text-emerald-400"
-                        }`}
-                      >
-                        {item.fromMe ? "You" : item.senderName}
-                      </span>
-                      <span className="text-zinc-400 shrink-0">in</span>
-                      <span className="font-medium text-zinc-200 truncate">{item.chatName}</span>
-                    </div>
-                    <span className="font-mono text-[10px] tabular-nums text-zinc-400 shrink-0">
-                      {new Date(item.timestamp).toLocaleTimeString([], {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
-                    </span>
-                  </div>
-                  <p className="text-[13px] text-zinc-300 leading-relaxed break-words">
-                    {item.text}
-                  </p>
-                </div>
-              ))}
-            </div>
-          )
-        ) : !data?.logs || data.logs.length === 0 ? (
-          <EmptyState
-            title="No Ira commands triggered yet"
-            description="Invoke Ira inside any WhatsApp group or DM with"
-            codeHint="ira remind @name at 2pm..."
-          />
-        ) : (
-          <div className="rounded-xl border border-white/[0.07] bg-[#141416] divide-y divide-white/[0.06]">
-            {data.logs.slice(0, 20).map((log) => (
-              <div key={log.id} className="p-4 space-y-2">
+            data.logs.slice(0, 25).map((log) => (
+              <div key={log.id} className="px-4 sm:px-6 py-3.5 space-y-1.5">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div className="flex items-center gap-2 text-xs">
                     <span className="font-mono text-[10px] uppercase tracking-wider text-[#E8925A]">
                       {log.type.replace("_", " ")}
                     </span>
-                    <span className="text-zinc-500">·</span>
-                    <span className="font-medium text-white">{log.chatName || log.chatId}</span>
+                    <span className="text-white/20">·</span>
+                    <button
+                      type="button"
+                      onClick={() => onOpenChat(log.chatId)}
+                      className="font-medium text-[#F5F4F0] hover:text-[#E8925A] transition-colors cursor-pointer"
+                    >
+                      {log.chatName || log.chatId}
+                    </button>
                   </div>
-                  <span className="font-mono text-[10px] tabular-nums text-zinc-400">
+                  <span className="font-mono text-[10px] tabular-nums text-[#8B8A84]">
                     {log.modelUsed ? `${log.modelUsed} · ` : ""}
                     {log.latencyMs ? `${log.latencyMs}ms · ` : ""}
                     {new Date(log.timestamp).toLocaleTimeString([], {
@@ -228,16 +256,197 @@ export function OverviewTab({
                   </span>
                 </div>
                 {log.input ? (
-                  <p className="text-xs text-zinc-400">&ldquo;{log.input}&rdquo;</p>
+                  <p className="text-xs text-[#8B8A84]">&ldquo;{log.input}&rdquo;</p>
                 ) : null}
-                <div className="text-[13px] text-zinc-200 pl-3 border-l border-white/10">
+                <div className="text-[13px] text-[#F5F4F0] pl-3 border-l border-white/[0.12]">
                   {renderMessageBody(log.output)}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+
+      {/* Right Live Telemetry & Action Rail */}
+      <aside
+        aria-label="Live telemetry and upcoming actions"
+        className="xl:col-span-4 bg-[#0B0B0E] border-t xl:border-t-0 border-white/[0.08] divide-y divide-white/[0.08]"
+      >
+        {/* System Pulse */}
+        <section className="p-5 space-y-4">
+          <div className="flex items-center justify-between">
+            <h2 className="font-mono text-[11px] uppercase tracking-wider text-[#8B8A84]">
+              System Pulse
+            </h2>
+            <span className="font-mono text-[10px] text-[#E8925A]">
+              {data?.config?.groqModel || "claude-haiku-4.5"}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-3 border border-white/[0.08] rounded-md divide-x divide-white/[0.08] bg-[#111114]">
+            {[
+              ["Messages", (data?.workerStatus?.totalMessagesRead ?? 0).toLocaleString()],
+              ["Chats", String(allChatsCount)],
+              ["Memories", String(data?.memories?.length || 0)],
+            ].map(([label, val]) => (
+              <div key={label} className="px-3 py-2.5">
+                <div className="font-mono text-[10px] text-[#8B8A84]">{label}</div>
+                <div className="text-sm font-semibold tabular-nums text-[#F5F4F0] mt-0.5">
+                  {val}
                 </div>
               </div>
             ))}
           </div>
-        )}
-      </section>
+
+          {/* Paid AI Budget Bar */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-[11px] font-mono tabular-nums">
+              <span className="text-[#B4B2AC]">Paid AI Today</span>
+              <span className="text-[#F5F4F0]">
+                {paidUsed} / {paidLimit}
+              </span>
+            </div>
+            <div className="h-1 w-full rounded-full bg-white/[0.08] overflow-hidden">
+              <div
+                className="h-full rounded-full bg-[#E8925A] transition-all"
+                style={{ width: `${paidPct}%` }}
+              />
+            </div>
+          </div>
+
+          {/* Anti-Ban Shield Bar */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-[11px] font-mono tabular-nums">
+              <span className="text-[#B4B2AC]">Anti-Ban Daily</span>
+              <span className="text-emerald-400">
+                {daySent} / {dayMax} · {data?.antiBan?.sentLastMinute ?? 0}/
+                {data?.antiBan?.maxPerMinute ?? 5}m
+              </span>
+            </div>
+            <div className="h-1 w-full rounded-full bg-white/[0.08] overflow-hidden">
+              <div
+                className="h-full rounded-full bg-emerald-400 transition-all"
+                style={{ width: `${dayPct}%` }}
+              />
+            </div>
+          </div>
+        </section>
+
+        {/* Up Next Reminders */}
+        <section className="p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="font-mono text-[11px] uppercase tracking-wider tabular-nums text-[#8B8A84]">
+              Up Next ({pendingReminders.length})
+            </h2>
+            <button
+              type="button"
+              onClick={() => onNavigate("reminders")}
+              className="font-mono text-[10px] text-[#B4B2AC] hover:text-[#E8925A] inline-flex items-center gap-0.5 cursor-pointer"
+            >
+              All <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
+            </button>
+          </div>
+
+          {pendingReminders.length === 0 ? (
+            <p className="text-xs text-[#8B8A84]">No pending reminders scheduled.</p>
+          ) : (
+            <div className="space-y-2.5">
+              {pendingReminders.slice(0, 3).map((r) => (
+                <div
+                  key={r.id}
+                  className="rounded-md border border-white/[0.07] bg-[#141417] p-3 space-y-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2 font-mono text-[10px] tabular-nums">
+                    <span className="text-[#E8925A] inline-flex items-center gap-1">
+                      <Clock className="h-2.5 w-2.5" aria-hidden="true" />
+                      {new Date(r.triggerAt).toLocaleString("en-IN", {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                        day: "numeric",
+                        month: "short",
+                      })}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={firingId === r.id}
+                      onClick={() => void onFireReminder(r.id)}
+                      className="text-[#F5F4F0] hover:text-[#E8925A] font-medium cursor-pointer"
+                    >
+                      {firingId === r.id ? "..." : "Send"}
+                    </button>
+                  </div>
+                  <p className="text-xs font-medium text-[#F5F4F0] leading-snug">
+                    {r.taskDescription}
+                  </p>
+                  {r.watchForReplyFromJid ? (
+                    <span className="inline-flex items-center gap-1 font-mono text-[10px] text-sky-300">
+                      <Target className="h-2.5 w-2.5" aria-hidden="true" />
+                      Auto-cancels on {r.watchForReplyFromName || "reply"}
+                    </span>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+
+        {/* Open Tasks & Splits */}
+        <section className="p-5 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="font-mono text-[11px] uppercase tracking-wider tabular-nums text-[#8B8A84]">
+              Tasks &amp; Splits ({openTasks.length + openExpenses.length})
+            </h2>
+            <button
+              type="button"
+              onClick={() => onNavigate("reminders")}
+              className="font-mono text-[10px] text-[#B4B2AC] hover:text-[#E8925A] inline-flex items-center gap-0.5 cursor-pointer"
+            >
+              Manage <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
+            </button>
+          </div>
+
+          {openTasks.length === 0 && openExpenses.length === 0 ? (
+            <p className="text-xs text-[#8B8A84]">All tasks and expense splits are clear.</p>
+          ) : (
+            <div className="space-y-2">
+              {openTasks.slice(0, 3).map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => void onToggleTask(t.id)}
+                  className="w-full text-left flex items-start gap-2.5 py-1 hover:text-white transition-colors cursor-pointer"
+                >
+                  <span className="mt-0.5 h-3.5 w-3.5 rounded border border-white/25 flex items-center justify-center shrink-0">
+                    {t.status === "done" ? <Check className="h-2.5 w-2.5" /> : null}
+                  </span>
+                  <span className="text-xs text-[#F5F4F0] leading-snug truncate">{t.title}</span>
+                </button>
+              ))}
+
+              {openExpenses.slice(0, 3).map((e) => (
+                <div
+                  key={e.id}
+                  className="flex items-center justify-between gap-2 pt-1.5 border-t border-white/[0.06]"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs font-medium tabular-nums text-[#F5F4F0] truncate">
+                      ₹{e.amount.toLocaleString("en-IN")} · {e.personName}
+                    </div>
+                    <div className="text-[11px] text-[#8B8A84] truncate">{e.description}</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void onSettleExpense(e.id)}
+                    className="font-mono text-[10px] text-emerald-300 hover:text-emerald-200 border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 rounded cursor-pointer shrink-0"
+                  >
+                    Settle
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      </aside>
     </div>
   );
 }

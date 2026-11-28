@@ -1,12 +1,21 @@
 @import "tailwindcss";
 
 :root {
-  --surface-canvas: #0b0b0d;
-  --surface-card: #141416;
-  --surface-elevated: #18181c;
-  --border-subtle: rgba(255, 255, 255, 0.08);
+  --bg-canvas: #09090b;
+  --bg-rail: #0e0e11;
+  --bg-surface: #141417;
+  --bg-surface-hover: #1c1c20;
+  --border-hairline: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --ink-primary: #f5f4f0;
+  --ink-secondary: #b4b2ac;
+  --ink-muted: #8b8a84;
   --accent: #e8925a;
-  --accent-soft: rgba(232, 146, 90, 0.16);
+  --accent-soft: rgba(232, 146, 90, 0.14);
+  --status-ok: #34d399;
+  --status-warn: #fbbf24;
+  --status-danger: #fb7185;
+  color-scheme: dark;
 }
 
 @theme inline {
@@ -20,10 +29,19 @@
 
 html,
 body {
-  background-color: var(--surface-canvas);
-  color: #f4f4f5;
+  background-color: var(--bg-canvas);
+  color: var(--ink-primary);
   overflow-x: hidden;
   -webkit-tap-highlight-color: transparent;
+}
+
+.bg-studio-dots {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+:where(a, button, input, select, textarea):focus {
+  outline: none;
 }
 
 :where(a, button, input, select, textarea):focus-visible {
@@ -41,7 +59,7 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.13);
   border-radius: 999px;
 }
 

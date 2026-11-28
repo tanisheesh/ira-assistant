@@ -6,7 +6,7 @@ export const contentType = "image/png";
 
 const CAPABILITIES = [
   "24/7 WhatsApp",
-  "3D Avatar",
+  "Claude Haiku 4.5",
   "Whisper Voice",
   "Vision",
   "Long-Term Memory",
@@ -70,7 +70,7 @@ export default function OpenGraphImage() {
           <span>, 24/7.</span>
         </div>
         <div style={{ display: "flex", fontSize: 26, lineHeight: 1.4, color: "#A1A1AA" }}>
-          Owner-only personal WhatsApp AI assistant with interactive 3D avatar, voice note
+          Owner-only personal WhatsApp AI assistant with Claude Haiku 4.5 intelligence, voice note
           transcription, image vision, reminders, follow-up radar, and persistent memory.
         </div>
       </div>

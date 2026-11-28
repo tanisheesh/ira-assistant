@@ -7,6 +7,7 @@ import {
   Brain,
   LogOut,
   MessageSquare,
+  MoonStar,
   Pause,
   Play,
   RefreshCw,
@@ -14,7 +15,6 @@ import {
 } from "lucide-react";
 import { DashboardState, NavSection } from "./dashboard-types";
 import { formatUptime } from "./formatters";
-import { Ira3DModel } from "./ira-3d-model";
 
 interface SidebarNavProps {
   section: NavSection;
@@ -24,19 +24,19 @@ interface SidebarNavProps {
   isPaused: boolean;
   isConnected: boolean;
   thinking: boolean;
-  iraMood: "online" | "thinking" | "paused" | "qr_ready" | "offline";
   allChatsCount: number;
   pendingRemindersCount: number;
   onTogglePause: () => void;
+  onToggleFocus: () => void;
   onLogout: () => void;
 }
 
 const SECTION_TITLE: Record<NavSection, string> = {
   overview: "Overview",
-  chats: "Synced Chats",
+  chats: "Inbox",
   reminders: "Reminders & Tasks",
-  memory: "Long-Term Memory",
-  setup: "Voice DNA & Shield",
+  memory: "Memory Vault",
+  setup: "Settings",
 };
 
 export function SidebarNav({
@@ -47,20 +47,22 @@ export function SidebarNav({
   isPaused,
   isConnected,
   thinking,
-  iraMood,
   allChatsCount,
   pendingRemindersCount,
   onTogglePause,
+  onToggleFocus,
   onLogout,
 }: SidebarNavProps) {
+  const focusActive = Boolean(data?.focusMode?.active);
+
   const navItems: Array<{
     id: NavSection;
     label: string;
     icon: React.ComponentType<{ className?: string }>;
     badge?: number;
   }> = [
-    { id: "overview", label: "Home", icon: Activity },
-    { id: "chats", label: "Chats", icon: MessageSquare, badge: allChatsCount || undefined },
+    { id: "overview", label: "Overview", icon: Activity },
+    { id: "chats", label: "Inbox", icon: MessageSquare, badge: allChatsCount || undefined },
     {
       id: "reminders",
       label: "Reminders",
@@ -73,58 +75,57 @@ export function SidebarNav({
       icon: Brain,
       badge: data?.memories?.length || undefined,
     },
-    { id: "setup", label: "Setup", icon: Settings2 },
+    { id: "setup", label: "Settings", icon: Settings2 },
   ];
+
+  const statusDot = thinking
+    ? "bg-[#E8925A]"
+    : isPaused
+      ? "bg-rose-400"
+      : isConnected
+        ? "bg-emerald-400"
+        : "bg-amber-400";
+
+  const statusText = thinking
+    ? "Thinking..."
+    : isPaused
+      ? "Paused"
+      : isConnected
+        ? `Live · ${formatUptime(data?.workerStatus?.uptimeSeconds)}`
+        : data?.workerStatus?.state === "qr_ready"
+          ? "Scan QR"
+          : "Connecting";
 
   return (
     <>
-      <aside className="hidden lg:flex lg:flex-col lg:w-[260px] lg:h-screen lg:shrink-0 border-r border-white/[0.07] bg-[#0E0E11] p-4 justify-between overflow-hidden">
-        <div className="space-y-4">
-          <Ira3DModel
-            variant="sidebar"
-            status={iraMood}
-            statusLabel={
-              thinking
-                ? "Thinking..."
-                : isPaused
-                  ? "Paused"
-                  : isConnected
-                    ? `Online · ${formatUptime(data?.workerStatus?.uptimeSeconds)}`
-                    : data?.workerStatus?.state === "qr_ready"
-                      ? "Scan QR"
-                      : "Connecting"
-            }
-          />
-
-          <div className="flex items-center justify-between px-1">
-            <div>
-              <div className="text-base font-bold tracking-tight text-white leading-none">Ira</div>
-              <div className="text-[11px] font-mono text-zinc-400 mt-1">
-                {data?.config?.ownerName || "Tanish"}&apos;s Assistant
+      <aside className="hidden lg:flex lg:flex-col lg:w-[232px] lg:h-screen lg:shrink-0 border-r border-white/[0.08] bg-[#0D0D10] justify-between overflow-hidden">
+        <div className="flex flex-col min-h-0">
+          {/* Compact Ira Portrait Identity Header */}
+          <div className="p-3.5 border-b border-white/[0.08] flex items-center gap-3">
+            <div className="relative shrink-0">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/ira-companion.png"
+                alt="Ira"
+                className="h-10 w-10 rounded-lg object-cover border border-white/10"
+              />
+              <span
+                aria-hidden="true"
+                className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-[#0D0D10] ${statusDot}`}
+              />
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm font-semibold tracking-tight text-[#F5F4F0] leading-none">
+                Ira
+              </div>
+              <div className="text-[11px] font-mono tabular-nums text-[#8B8A84] mt-1 truncate">
+                {statusText}
               </div>
             </div>
-            <button
-              type="button"
-              onClick={onTogglePause}
-              className={`h-7 px-2.5 rounded-lg text-[11px] font-medium flex items-center gap-1.5 border transition cursor-pointer ${
-                isPaused
-                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
-                  : "border-white/10 bg-[#18181C] text-zinc-300 hover:text-white"
-              }`}
-            >
-              {isPaused ? (
-                <>
-                  <Play className="h-3 w-3 fill-current" aria-hidden="true" /> Resume
-                </>
-              ) : (
-                <>
-                  <Pause className="h-3 w-3" aria-hidden="true" /> Pause
-                </>
-              )}
-            </button>
           </div>
 
-          <nav aria-label="Primary navigation" className="space-y-1 pt-1">
+          {/* Primary Navigation */}
+          <nav aria-label="Primary navigation" className="p-2.5 space-y-0.5">
             {navItems.map((item) => {
               const Icon = item.icon;
               const active = section === item.id;
@@ -134,20 +135,22 @@ export function SidebarNav({
                   type="button"
                   aria-current={active ? "page" : undefined}
                   onClick={() => setSection(item.id)}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-[13px] transition cursor-pointer ${
+                  className={`w-full flex items-center justify-between px-2.5 py-2 rounded-md text-[13px] transition-colors cursor-pointer border ${
                     active
-                      ? "bg-white/[0.08] text-white font-semibold"
-                      : "text-zinc-400 hover:text-white hover:bg-white/[0.04]"
+                      ? "bg-white/[0.06] border-white/[0.08] text-[#F5F4F0] font-medium"
+                      : "border-transparent text-[#B4B2AC] hover:text-[#F5F4F0] hover:bg-white/[0.03]"
                   }`}
                 >
                   <span className="flex items-center gap-2.5">
-                    <Icon className={`h-4 w-4 ${active ? "text-[#E8925A]" : "text-zinc-400"}`} />
+                    <Icon
+                      className={`h-3.5 w-3.5 ${active ? "text-[#E8925A]" : "text-[#8B8A84]"}`}
+                    />
                     <span>{item.label}</span>
                   </span>
                   {item.badge !== undefined ? (
                     <span
-                      className={`text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded-md ${
-                        active ? "bg-[#E8925A]/15 text-[#E8925A]" : "bg-white/[0.05] text-zinc-400"
+                      className={`text-[11px] font-mono tabular-nums ${
+                        active ? "text-[#E8925A]" : "text-[#8B8A84]"
                       }`}
                     >
                       {item.badge}
@@ -157,15 +160,65 @@ export function SidebarNav({
               );
             })}
           </nav>
+
+          {/* Direct Quick Controls (Zero Extra Clicks) */}
+          <div className="px-3 py-3 border-t border-white/[0.08] space-y-1.5">
+            <div className="font-mono text-[10px] uppercase tracking-wider text-[#8B8A84] px-1">
+              Controls
+            </div>
+            <button
+              type="button"
+              onClick={onTogglePause}
+              className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs border border-white/[0.07] bg-[#141417] hover:bg-[#1C1C20] transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-2 text-[#B4B2AC]">
+                {isPaused ? (
+                  <Play className="h-3 w-3 text-emerald-400" aria-hidden="true" />
+                ) : (
+                  <Pause className="h-3 w-3 text-[#8B8A84]" aria-hidden="true" />
+                )}
+                <span>Assistant</span>
+              </span>
+              <span
+                className={`font-mono text-[10px] ${
+                  isPaused ? "text-rose-400" : "text-emerald-400"
+                }`}
+              >
+                {isPaused ? "Paused" : "Active"}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleFocus}
+              className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs border border-white/[0.07] bg-[#141417] hover:bg-[#1C1C20] transition-colors cursor-pointer"
+            >
+              <span className="flex items-center gap-2 text-[#B4B2AC]">
+                <MoonStar
+                  className={`h-3 w-3 ${focusActive ? "text-[#E8925A]" : "text-[#8B8A84]"}`}
+                  aria-hidden="true"
+                />
+                <span>Focus Mode</span>
+              </span>
+              <span
+                className={`font-mono text-[10px] ${
+                  focusActive ? "text-[#E8925A]" : "text-[#8B8A84]"
+                }`}
+              >
+                {focusActive ? "ON · 2h" : "Off"}
+              </span>
+            </button>
+          </div>
         </div>
 
-        <div className="pt-3 border-t border-white/[0.07] flex items-center justify-between gap-2 px-1">
+        {/* Bottom Owner Row */}
+        <div className="p-3 border-t border-white/[0.08] flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <div className="text-xs font-medium text-zinc-200 truncate">
+            <div className="text-xs font-medium text-[#F5F4F0] truncate">
               {ownerEmail || "Owner"}
             </div>
-            <div className="text-[10px] font-mono text-zinc-400 truncate">
-              {data?.config?.groqModel || "gpt-oss-120b"}
+            <div className="text-[10px] font-mono text-[#8B8A84] truncate">
+              {data?.config?.groqModel || "claude-haiku-4.5"}
             </div>
           </div>
           <button
@@ -173,16 +226,17 @@ export function SidebarNav({
             onClick={onLogout}
             aria-label="Sign out"
             title="Sign out"
-            className="p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.06] transition cursor-pointer shrink-0"
+            className="p-1.5 rounded-md text-[#8B8A84] hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer shrink-0"
           >
-            <LogOut className="h-4 w-4" aria-hidden="true" />
+            <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         </div>
       </aside>
 
+      {/* Mobile Bottom 5-Tab Bar */}
       <nav
         aria-label="Mobile navigation"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-[#0B0B0D]/95 backdrop-blur-xl border-t border-white/[0.08] px-2 py-2 grid grid-cols-5"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-[#0D0D10]/95 backdrop-blur-xl border-t border-white/[0.08] px-2 py-1.5 grid grid-cols-5"
       >
         {navItems.map((item) => {
           const Icon = item.icon;
@@ -193,8 +247,8 @@ export function SidebarNav({
               type="button"
               aria-current={active ? "page" : undefined}
               onClick={() => setSection(item.id)}
-              className={`flex flex-col items-center justify-center gap-1 py-1.5 rounded-lg text-[10px] font-medium transition cursor-pointer ${
-                active ? "text-[#E8925A]" : "text-zinc-400"
+              className={`flex flex-col items-center justify-center gap-1 py-1.5 rounded-md text-[10px] font-medium transition-colors cursor-pointer ${
+                active ? "text-[#E8925A]" : "text-[#8B8A84]"
               }`}
             >
               <Icon className="h-4 w-4" />
@@ -229,22 +283,22 @@ export function WorkspaceHeader({
   onLogout,
 }: WorkspaceHeaderProps) {
   return (
-    <header className="h-14 shrink-0 sticky top-0 z-30 bg-[#0B0B0D]/92 backdrop-blur-xl border-b border-white/[0.07] px-4 sm:px-8 flex items-center justify-between gap-4">
+    <header className="h-13 shrink-0 bg-[#0D0D10] border-b border-white/[0.08] px-4 sm:px-6 flex items-center justify-between gap-4">
       <div className="flex items-center gap-3 min-w-0">
-        <span
-          aria-hidden="true"
-          className={`lg:hidden h-2 w-2 rounded-full shrink-0 ${
-            isPaused ? "bg-rose-400" : isConnected ? "bg-emerald-400" : "bg-amber-400"
-          }`}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/ira-companion.png"
+          alt="Ira"
+          className="lg:hidden h-7 w-7 rounded-md object-cover border border-white/10 shrink-0"
         />
-        <span className="text-sm sm:text-base font-semibold tracking-tight text-white truncate">
+        <h1 className="text-sm font-semibold tracking-tight text-[#F5F4F0] truncate">
           {SECTION_TITLE[section]}
-        </span>
-        <span className="hidden sm:inline-flex items-center gap-1.5 font-mono text-[11px] tabular-nums text-zinc-300 bg-white/[0.04] border border-white/[0.07] px-2.5 py-1 rounded-full">
+        </h1>
+        <span className="hidden sm:inline-flex items-center gap-1.5 font-mono text-[11px] tabular-nums text-[#8B8A84]">
           <span
             aria-hidden="true"
             className={`h-1.5 w-1.5 rounded-full ${
-              isConnected ? "bg-emerald-400" : "bg-amber-400"
+              isPaused ? "bg-rose-400" : isConnected ? "bg-emerald-400" : "bg-amber-400"
             }`}
           />
           {totalMessagesRead.toLocaleString()} msgs · {allChatsCount} chats
@@ -255,7 +309,7 @@ export function WorkspaceHeader({
         <button
           type="button"
           onClick={onRefresh}
-          className="h-8 px-2.5 rounded-lg border border-white/[0.08] bg-[#141416] hover:bg-white/[0.06] text-zinc-200 text-xs font-mono flex items-center gap-1.5 transition cursor-pointer"
+          className="h-7 px-2.5 rounded-md border border-white/[0.08] bg-[#141417] hover:bg-[#1C1C20] text-[#B4B2AC] hover:text-white text-[11px] font-mono flex items-center gap-1.5 transition-colors cursor-pointer"
         >
           <RefreshCw className="h-3 w-3" aria-hidden="true" />
           <span className="hidden sm:inline">Sync</span>
@@ -263,10 +317,10 @@ export function WorkspaceHeader({
         <button
           type="button"
           onClick={onTogglePause}
-          className={`lg:hidden h-8 px-2.5 rounded-lg text-xs font-medium border cursor-pointer ${
+          className={`lg:hidden h-7 px-2.5 rounded-md text-[11px] font-medium border cursor-pointer ${
             isPaused
               ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
-              : "border-white/10 bg-[#141416] text-zinc-200"
+              : "border-white/10 bg-[#141417] text-[#B4B2AC]"
           }`}
         >
           {isPaused ? "Resume" : "Pause"}
@@ -275,7 +329,7 @@ export function WorkspaceHeader({
           type="button"
           onClick={onLogout}
           aria-label="Sign out"
-          className="lg:hidden h-8 w-8 rounded-lg border border-white/[0.08] bg-[#141416] text-zinc-300 flex items-center justify-center"
+          className="lg:hidden h-7 w-7 rounded-md border border-white/[0.08] bg-[#141417] text-[#B4B2AC] flex items-center justify-center"
         >
           <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
