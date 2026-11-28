@@ -60,4 +60,19 @@ describe("auth security and bridge secret validation", () => {
     expect(verifySessionToken(`${token}tampered`)).toBeNull();
     expect(verifySessionToken("invalid.token")).toBeNull();
   });
+
+  it("rejects missing auth secret in production instead of minting ephemeral keys", () => {
+    const prevNodeEnv = process.env.NODE_ENV;
+    delete process.env.AUTH_SECRET;
+    delete process.env.BRIDGE_SECRET;
+    (process.env as Record<string, string | undefined>).NODE_ENV = "production";
+    try {
+      expect(() => createSessionToken("owner@example.com")).toThrow(
+        /AUTH_SECRET or BRIDGE_SECRET/
+      );
+      expect(verifySessionToken("abc.def")).toBeNull();
+    } finally {
+      (process.env as Record<string, string | undefined>).NODE_ENV = prevNodeEnv;
+    }
+  });
 });

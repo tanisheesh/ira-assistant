@@ -26,17 +26,23 @@ export interface SessionPayload {
   exp: number;
 }
 
-let ephemeralFallbackAuthSecret: string | null = null;
+let ephemeralDevAuthSecret: string | null = null;
 
 function getAuthSecret(): string {
   const configured =
     process.env.AUTH_SECRET?.trim() || process.env.BRIDGE_SECRET?.trim();
   if (configured) return configured;
 
-  if (!ephemeralFallbackAuthSecret) {
-    ephemeralFallbackAuthSecret = crypto.randomBytes(32).toString("hex");
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      "AUTH_SECRET or BRIDGE_SECRET must be configured in production."
+    );
   }
-  return ephemeralFallbackAuthSecret;
+
+  if (!ephemeralDevAuthSecret) {
+    ephemeralDevAuthSecret = crypto.randomBytes(32).toString("hex");
+  }
+  return ephemeralDevAuthSecret;
 }
 
 export function getBridgeSecret(): string | null {
@@ -92,14 +98,14 @@ export function verifySessionToken(token?: string | null): SessionPayload | null
   const [payloadB64, providedSig] = token.split(".");
   if (!payloadB64 || !providedSig) return null;
 
-  const expectedSig = hmacSign(payloadB64);
-  const a = Buffer.from(providedSig, "utf-8");
-  const b = Buffer.from(expectedSig, "utf-8");
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-    return null;
-  }
-
   try {
+    const expectedSig = hmacSign(payloadB64);
+    const a = Buffer.from(providedSig, "utf-8");
+    const b = Buffer.from(expectedSig, "utf-8");
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      return null;
+    }
+
     const parsed = JSON.parse(
       Buffer.from(payloadB64, "base64url").toString("utf-8")
     ) as SessionPayload;
