@@ -103,6 +103,17 @@ describe("API routes integration contracts", () => {
     );
     expect(okGet.status).toBe(200);
 
+    const backupRes = await getDashboard(
+      new NextRequest("http://localhost/api/dashboard?export=backup", {
+        headers: { cookie: `${SESSION_COOKIE_NAME}=${token}` },
+      })
+    );
+    expect(backupRes.status).toBe(200);
+    expect(backupRes.headers.get("content-disposition")).toContain("ira-backup-");
+    const backupJson = (await backupRes.json()) as { service: string; memories: unknown[] };
+    expect(backupJson.service).toBe("ira-assistant");
+    expect(Array.isArray(backupJson.memories)).toBe(true);
+
     const okPatch = await patchDashboard(
       new NextRequest("http://localhost/api/dashboard", {
         method: "PATCH",
