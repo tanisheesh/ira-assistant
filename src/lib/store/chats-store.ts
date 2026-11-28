@@ -360,6 +360,37 @@ export async function appendChatHistory(
   if (flushImmediately) await flushDirtyChatHistories([chatId]);
 }
 
+/**
+ * Stamps Baileys' real `sent.key.id` onto Ira's most recent `isAssistantReply` entry
+ * so deleting/revoking Ira's own sent message on WhatsApp removes it from history too!
+ */
+export async function attachMessageIdToLastAssistantReply(
+  chatId: string,
+  sentMessageId: string
+): Promise<boolean> {
+  if (!chatId || !sentMessageId) return false;
+  let list = chatHistoryRam.get(chatId);
+  if (!list) {
+    list = await readKey<ChatHistoryEntry[]>(
+      `${STORE_KEYS.chatPrefix}${chatId}`,
+      [],
+      false,
+      60_000
+    );
+    chatHistoryRam.set(chatId, list);
+  }
+  for (let i = list.length - 1; i >= 0; i--) {
+    const entry = list[i];
+    if (entry.isAssistantReply && !entry.messageId) {
+      entry.messageId = sentMessageId;
+      await writeKey(`${STORE_KEYS.chatPrefix}${chatId}`, list);
+      dirtyChatIds.delete(chatId);
+      return true;
+    }
+  }
+  return false;
+}
+
 export async function mergeHistoricalChatMessages(
   chatId: string,
   incoming: ChatHistoryEntry[]

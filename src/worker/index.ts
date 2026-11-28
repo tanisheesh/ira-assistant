@@ -66,6 +66,7 @@ import {
   acquireWorkerLock,
   addMissedPing,
   appendActivityLog,
+  attachMessageIdToLastAssistantReply,
   deleteMessagesFromChatStore,
   flushDirtyChatHistories,
   getAllChatMeta,
@@ -234,6 +235,7 @@ async function sendSafeWhatsAppMessage(payload: {
 
       if (sent?.key?.id) {
         markMessageSentByIra(sent.key.id);
+        void attachMessageIdToLastAssistantReply(payload.chatId, sent.key.id);
       }
 
       try {

@@ -4,6 +4,7 @@ import {
   addMissedPing,
   appendActivityLog,
   appendChatHistory,
+  attachMessageIdToLastAssistantReply,
   deleteMessagesFromChatStore,
   flushDirtyChatHistories,
   getAllChatMeta,
@@ -99,6 +100,22 @@ describe("Zero-Trace WhatsApp delete, clear, and phantom-chat pruning", () => {
 
     const meta = (await getAllChatMeta(true))[chatId];
     expect(meta?.lastMessagePreview).toBe("Iced coffee tonight");
+
+    // Stamping Baileys sent.key.id on Ira's own reply makes Ira's replies deletable too!
+    await appendChatHistory(chatId, {
+      senderName: "Tanish (Ira)",
+      senderJid: "owner",
+      text: "Chhote cold coffee kahan hai",
+      timestamp: new Date().toISOString(),
+      fromMe: true,
+      isAssistantReply: true,
+    });
+    expect(await attachMessageIdToLastAssistantReply(chatId, "wa_ira_sent_99")).toBe(true);
+    const delIra = await deleteMessagesFromChatStore({
+      chatIds: [chatId],
+      messageIds: ["wa_ira_sent_99"],
+    });
+    expect(delIra.historyRemoved).toBe(1);
   });
 
   it("wipes all traces on Clear Chat and removes chat card completely on Delete Chat", async () => {

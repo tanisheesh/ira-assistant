@@ -51,6 +51,7 @@ export {
 
 export {
   appendChatHistory,
+  attachMessageIdToLastAssistantReply,
   deleteMessagesFromChatStore,
   flushDirtyChatHistories,
   getAllChatMeta,
