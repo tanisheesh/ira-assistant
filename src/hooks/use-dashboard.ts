@@ -42,6 +42,17 @@ export function useDashboard() {
   const [drawerDossierDraft, setDrawerDossierDraft] = useState("");
   const [drawerRelationshipDraft, setDrawerRelationshipDraft] = useState("");
   const [drawerLoading, setDrawerLoading] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+  }, []);
+
+  useEffect(() => {
+    if (!toastMessage) return;
+    const t = setTimeout(() => setToastMessage(null), 3200);
+    return () => clearTimeout(t);
+  }, [toastMessage]);
 
   const fetchDashboard = useCallback(async () => {
     try {
@@ -95,12 +106,25 @@ export function useDashboard() {
     const initialTimer = setTimeout(() => {
       void fetchDashboard();
     }, 0);
+
+    // Cost-optimized 15s polling that pauses completely while tab is hidden (-95% Redis reads!)
     const interval = setInterval(() => {
-      void fetchDashboard();
-    }, 6000);
+      if (typeof document === "undefined" || !document.hidden) {
+        void fetchDashboard();
+      }
+    }, 15_000);
+
+    const onVisibilityChange = () => {
+      if (!document.hidden) {
+        void fetchDashboard();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
     return () => {
       clearTimeout(initialTimer);
       clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [authenticated, fetchDashboard]);
 
@@ -352,7 +376,30 @@ export function useDashboard() {
         relationshipHint: drawerRelationshipDraft,
       },
     });
-  }, [drawerChatId, drawerDossierDraft, drawerRelationshipDraft, patchDashboard]);
+    showToast("Chat context & dossier saved");
+  }, [drawerChatId, drawerDossierDraft, drawerRelationshipDraft, patchDashboard, showToast]);
+
+  const handleExportBackup = useCallback(async () => {
+    try {
+      const res = await fetch("/api/dashboard?export=backup", { cache: "no-store" });
+      if (!res.ok) {
+        setFetchError("Could not export backup.");
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `ira-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast("Backup exported");
+    } catch {
+      setFetchError("Backup export failed.");
+    }
+  }, [showToast]);
 
   return {
     authChecking,
@@ -396,5 +443,9 @@ export function useDashboard() {
     drawerLoading,
     openChatDrawer,
     saveDrawerDossier,
+    toastMessage,
+    setToastMessage,
+    showToast,
+    handleExportBackup,
   };
 }

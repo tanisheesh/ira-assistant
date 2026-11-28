@@ -30,7 +30,9 @@ let book: ContactBookSnapshot = {
   jidToLid: {},
 };
 let loaded = false;
+let loadedAt = 0;
 let dirty = false;
+const CONTACT_BOOK_TTL_MS = 5 * 60_000;
 
 function isUnusableDisplayName(str?: string | null): boolean {
   if (!str) return true;
@@ -44,8 +46,10 @@ function isUnusableDisplayName(str?: string | null): boolean {
 }
 
 export async function loadContactBook(force = false): Promise<void> {
-  if (loaded && !force) return;
+  const now = Date.now();
+  if (loaded && !force && now - loadedAt < CONTACT_BOOK_TTL_MS) return;
   loaded = true;
+  loadedAt = now;
   if (!isRedisConfigured()) return;
 
   try {

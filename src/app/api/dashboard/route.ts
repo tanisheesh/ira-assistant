@@ -27,7 +27,32 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    await loadContactBook(true);
+    // 5-min cached contact book (avoids re-downloading 376KB from Redis on every poll!)
+    await loadContactBook(false);
+
+    if (req.nextUrl.searchParams.get("export") === "backup") {
+      const snapshot = await loadDashboardSnapshot();
+      const dateStr = new Date().toISOString().slice(0, 10);
+      const backupPayload = {
+        exportedAt: new Date().toISOString(),
+        service: "ira-assistant",
+        memories: snapshot.memories,
+        chatsMeta: snapshot.chatsMeta,
+        reminders: snapshot.reminders,
+        tasks: snapshot.tasks,
+        expenses: snapshot.expenses,
+        persona: snapshot.persona,
+        morningBrief: snapshot.morningBrief,
+      };
+      return new NextResponse(JSON.stringify(backupPayload, null, 2), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Content-Disposition": `attachment; filename="ira-backup-${dateStr}.json"`,
+          "Cache-Control": "no-store",
+        },
+      });
+    }
 
     const chatHistoryId = req.nextUrl.searchParams.get("chatHistory");
     if (chatHistoryId) {
