@@ -20,7 +20,7 @@
 <p align="center">
   <a href="https://github.com/tanisheesh/ira-assistant/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/tanisheesh/ira-assistant/ci.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white&label=CI" alt="CI"></a>
   <a href="https://github.com/tanisheesh/ira-assistant/actions/workflows/codeql.yml"><img src="https://img.shields.io/github/actions/workflow/status/tanisheesh/ira-assistant/codeql.yml?branch=main&style=flat-square&logo=github&logoColor=white&label=CodeQL" alt="CodeQL"></a>
-  <img src="https://img.shields.io/badge/License-GPL--3.0-E8925A?style=flat-square" alt="License">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-E8925A?style=flat-square" alt="License"></a>
   <a href="https://github.com/sponsors/tanisheesh"><img src="https://img.shields.io/badge/Sponsor-GitHub_Sponsors-EA4AAA?style=flat-square&logo=githubsponsors&logoColor=white" alt="Sponsor"></a>
   <br>
   <img src="https://img.shields.io/badge/Next.js-000000?style=flat-square&logo=next.js&logoColor=white" alt="Next.js">
@@ -40,6 +40,12 @@
 Ira is a private, single-owner WhatsApp AI assistant that runs continuously alongside your real WhatsApp account without ever responding to anyone except you (`fromMe === true`). Unlike brittle chatbot wrappers that spam groups, lose context on restart, or hallucinate across chats, Ira pairs a split-brain LLM pipeline (Claude Haiku 4.5 for final replies and vision, free Groq for routing, dossiers, and Whisper voice transcription) with an Upstash Redis memory vault, real-time Zero-Trace deletion sync, and an obsidian Web Command Center.
 
 > **Live Command Center →** [https://ira.tanisheesh.in](https://ira.tanisheesh.in) *(owner-allowlisted Email OTP sign-in; interactive API docs public at [`/api-docs`](https://ira.tanisheesh.in/api-docs))*
+
+---
+
+## Demo
+
+https://github.com/user-attachments/assets/afa41524-097b-4b55-a904-9f5d0be7d412
 
 ---
 
