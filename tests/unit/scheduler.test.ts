@@ -25,10 +25,7 @@ describe("scheduler recurrence computation", () => {
 
   it("skips Saturday and Sunday for weekday recurrence", () => {
     // 2027-01-15 is a Friday (IST +05:30 -> 14:30 IST) -> next weekday is Monday Jan 18
-    const nextWeekday = computeNextRecurrenceISO(
-      "2027-01-15T09:00:00.000Z",
-      "weekdays"
-    );
+    const nextWeekday = computeNextRecurrenceISO("2027-01-15T09:00:00.000Z", "weekdays");
     expect(nextWeekday).toBe("2027-01-18T09:00:00.000Z");
   });
 });

@@ -12,12 +12,12 @@ describe("Zod API validators", () => {
     expect(requestOtpSchema.safeParse({ email: "owner@example.com" }).success).toBe(true);
     expect(requestOtpSchema.safeParse({ email: "not-an-email" }).success).toBe(false);
 
-    expect(
-      verifyOtpSchema.safeParse({ email: "owner@example.com", code: "123456" }).success
-    ).toBe(true);
-    expect(
-      verifyOtpSchema.safeParse({ email: "owner@example.com", code: "12ab" }).success
-    ).toBe(false);
+    expect(verifyOtpSchema.safeParse({ email: "owner@example.com", code: "123456" }).success).toBe(
+      true
+    );
+    expect(verifyOtpSchema.safeParse({ email: "owner@example.com", code: "12ab" }).success).toBe(
+      false
+    );
   });
 
   it("validates webhook message payloads", () => {
@@ -28,9 +28,7 @@ describe("Zod API validators", () => {
       }).success
     ).toBe(true);
 
-    expect(webhookMessageSchema.safeParse({ chatId: "", text: "" }).success).toBe(
-      false
-    );
+    expect(webhookMessageSchema.safeParse({ chatId: "", text: "" }).success).toBe(false);
   });
 
   it("validates dashboard patch actions and rejects unknown action types", () => {
@@ -47,8 +45,6 @@ describe("Zod API validators", () => {
       }).success
     ).toBe(false);
 
-    expect(remindRequestSchema.safeParse({ reminderId: "rem_123" }).success).toBe(
-      true
-    );
+    expect(remindRequestSchema.safeParse({ reminderId: "rem_123" }).success).toBe(true);
   });
 });

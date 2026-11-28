@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { GET as getApiDocs } from "@/app/api-docs/route";
 import { POST as postRequestOtp } from "@/app/api/auth/request-otp/route";
 import { GET as getDashboard, PATCH as patchDashboard } from "@/app/api/dashboard/route";
@@ -7,8 +7,27 @@ import { GET as getHealth } from "@/app/api/health/route";
 import { GET as getOpenApi } from "@/app/api/openapi.json/route";
 import { GET as getRemind, POST as postRemind } from "@/app/api/remind/route";
 import { POST as postWebhook } from "@/app/api/webhook/route";
+import { createSessionToken, SESSION_COOKIE_NAME } from "@/lib/auth";
+import { resetMemoryRateLimitsForTest } from "@/lib/rate-limit";
 
 describe("API routes integration contracts", () => {
+  const prevAuthSecret = process.env.AUTH_SECRET;
+  const prevBridgeSecret = process.env.BRIDGE_SECRET;
+  const prevAllowed = process.env.DASHBOARD_ALLOWED_EMAILS;
+
+  beforeEach(() => {
+    resetMemoryRateLimitsForTest();
+  });
+
+  afterEach(() => {
+    if (prevAuthSecret === undefined) delete process.env.AUTH_SECRET;
+    else process.env.AUTH_SECRET = prevAuthSecret;
+    if (prevBridgeSecret === undefined) delete process.env.BRIDGE_SECRET;
+    else process.env.BRIDGE_SECRET = prevBridgeSecret;
+    if (prevAllowed === undefined) delete process.env.DASHBOARD_ALLOWED_EMAILS;
+    else process.env.DASHBOARD_ALLOWED_EMAILS = prevAllowed;
+  });
+
   it("GET /api/health returns 200 ok with no-store cache headers", async () => {
     const res = await getHealth();
     expect(res.status).toBe(200);
@@ -72,14 +91,98 @@ describe("API routes integration contracts", () => {
     expect(webhookPost.status).toBe(401);
   });
 
-  it("returns 400 on invalid request-otp payload", async () => {
+  it("allows authenticated dashboard GET/PATCH and rejects unknown PATCH actions with 400", async () => {
+    process.env.AUTH_SECRET = "integration-test-secret-001";
+    process.env.DASHBOARD_ALLOWED_EMAILS = "owner@example.com";
+    const token = createSessionToken("owner@example.com");
+
+    const okGet = await getDashboard(
+      new NextRequest("http://localhost/api/dashboard", {
+        headers: { cookie: `${SESSION_COOKIE_NAME}=${token}` },
+      })
+    );
+    expect(okGet.status).toBe(200);
+
+    const okPatch = await patchDashboard(
+      new NextRequest("http://localhost/api/dashboard", {
+        method: "PATCH",
+        headers: {
+          "content-type": "application/json",
+          cookie: `${SESSION_COOKIE_NAME}=${token}`,
+        },
+        body: JSON.stringify({ type: "toggle_pause", payload: { paused: false } }),
+      })
+    );
+    expect(okPatch.status).toBe(200);
+
+    const badPatch = await patchDashboard(
+      new NextRequest("http://localhost/api/dashboard", {
+        method: "PATCH",
+        headers: {
+          "content-type": "application/json",
+          cookie: `${SESSION_COOKIE_NAME}=${token}`,
+        },
+        body: JSON.stringify({ type: "invalid_action" }),
+      })
+    );
+    expect(badPatch.status).toBe(400);
+  });
+
+  it("validates authorized webhook and remind requests cleanly", async () => {
+    process.env.BRIDGE_SECRET = "integration-bridge-secret";
+
+    const badWebhook = await postWebhook(
+      new NextRequest("http://localhost/api/webhook", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-bridge-secret": "integration-bridge-secret",
+        },
+        body: JSON.stringify({ chatId: "", text: "" }),
+      })
+    );
+    expect(badWebhook.status).toBe(400);
+
+    const okRemind = await postRemind(
+      new NextRequest("http://localhost/api/remind", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-bridge-secret": "integration-bridge-secret",
+        },
+        body: JSON.stringify({}),
+      })
+    );
+    expect(okRemind.status).toBe(200);
+  });
+
+  it("returns 400 on invalid request-otp payload and 429 when rate limited", async () => {
     const res = await postRequestOtp(
       new NextRequest("http://localhost/api/auth/request-otp", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: {
+          "content-type": "application/json",
+          "x-forwarded-for": "203.0.113.10",
+        },
         body: JSON.stringify({ email: "invalid-email" }),
       })
     );
     expect(res.status).toBe(400);
+
+    let lastStatus = 400;
+    for (let i = 0; i < 11; i++) {
+      const r = await postRequestOtp(
+        new NextRequest("http://localhost/api/auth/request-otp", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-forwarded-for": "203.0.113.99",
+          },
+          body: JSON.stringify({ email: "invalid" }),
+        })
+      );
+      lastStatus = r.status;
+    }
+    expect(lastStatus).toBe(429);
   });
 });

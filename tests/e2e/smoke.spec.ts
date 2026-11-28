@@ -59,7 +59,9 @@ test.describe("smoke, layout, and accessibility", () => {
     expect(["ok", "healthy"]).toContain(body.status);
   });
 
-  test("openapi spec and interactive api docs respond cleanly", async ({ request }) => {
+  test("openapi spec, api docs, favicon, robots, manifest, and og image respond 200", async ({
+    request,
+  }) => {
     const specRes = await request.get("/api/openapi.json");
     expect(specRes.status()).toBe(200);
     const spec = (await specRes.json()) as { openapi?: string };
@@ -68,6 +70,16 @@ test.describe("smoke, layout, and accessibility", () => {
     const docsRes = await request.get("/api-docs");
     expect(docsRes.status()).toBe(200);
     expect(await docsRes.text()).toContain("@scalar/api-reference");
+
+    for (const assetPath of [
+      "/icon.svg",
+      "/robots.txt",
+      "/manifest.webmanifest",
+      "/opengraph-image",
+    ]) {
+      const assetRes = await request.get(assetPath);
+      expect(assetRes.status(), `Expected 200 for ${assetPath}`).toBe(200);
+    }
   });
 
   test("footer renders dynamic year, author link, and live status", async ({ page }) => {
@@ -79,5 +91,13 @@ test.describe("smoke, layout, and accessibility", () => {
     await expect(footer).toContainText(/All Systems Functional/i, {
       timeout: 15_000,
     });
+  });
+
+  test("login form is keyboard reachable with accessible label", async ({ page }) => {
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    const emailInput = page.getByLabel(/Owner Email/i);
+    await expect(emailInput).toBeVisible();
+    await emailInput.fill("owner@example.com");
+    await expect(page.getByRole("button", { name: /Send 6-digit login code/i })).toBeEnabled();
   });
 });

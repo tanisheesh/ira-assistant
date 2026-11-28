@@ -1,10 +1,6 @@
 import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  createSessionToken,
-  hasValidBridgeSecret,
-  verifySessionToken,
-} from "@/lib/auth";
+import { createSessionToken, hasValidBridgeSecret, verifySessionToken } from "@/lib/auth";
 
 describe("auth security and bridge secret validation", () => {
   const originalBridge = process.env.BRIDGE_SECRET;
@@ -67,9 +63,7 @@ describe("auth security and bridge secret validation", () => {
     delete process.env.BRIDGE_SECRET;
     (process.env as Record<string, string | undefined>).NODE_ENV = "production";
     try {
-      expect(() => createSessionToken("owner@example.com")).toThrow(
-        /AUTH_SECRET or BRIDGE_SECRET/
-      );
+      expect(() => createSessionToken("owner@example.com")).toThrow(/AUTH_SECRET or BRIDGE_SECRET/);
       expect(verifySessionToken("abc.def")).toBeNull();
     } finally {
       (process.env as Record<string, string | undefined>).NODE_ENV = prevNodeEnv;

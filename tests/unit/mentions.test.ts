@@ -10,12 +10,8 @@ import {
 
 describe("mentions and wake-word parsing", () => {
   it("normalizes multi-device JIDs and extracts bare IDs", () => {
-    expect(normalizeJid("919000000001:14@s.whatsapp.net")).toBe(
-      "919000000001@s.whatsapp.net"
-    );
-    expect(getBareIdFromJid("919000000001:14@s.whatsapp.net")).toBe(
-      "919000000001"
-    );
+    expect(normalizeJid("919000000001:14@s.whatsapp.net")).toBe("919000000001@s.whatsapp.net");
+    expect(getBareIdFromJid("919000000001:14@s.whatsapp.net")).toBe("919000000001");
     expect(getBareIdFromJid("100000000000012@lid")).toBe("100000000000012");
   });
 
@@ -37,10 +33,7 @@ describe("mentions and wake-word parsing", () => {
     const directPrefix = detectWakeInvocation("bhai ira se pooch le", "Ira");
     expect(directPrefix?.mode).toBe("direct");
 
-    const inline = detectWakeInvocation(
-      "kal 2 baje meeting ka yaad dilana ira",
-      "Ira"
-    );
+    const inline = detectWakeInvocation("kal 2 baje meeting ka yaad dilana ira", "Ira");
     expect(inline?.mode).toBe("inline");
 
     expect(detectWakeInvocation("viral video dekho", "Ira")).toBeNull();
