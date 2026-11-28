@@ -210,15 +210,16 @@ export function RemindersTab({
 
           <form
             onSubmit={handleTaskSubmit}
-            className="flex items-center gap-2 rounded-md border border-white/[0.1] bg-[#141417] p-1.5 pl-3"
+            className="flex items-center gap-2 rounded-md border border-white/[0.1] focus-within:border-[#E8925A] focus-within:ring-1 focus-within:ring-[#E8925A]/25 bg-[#141417] p-1.5 pl-3 transition-all"
           >
             <input
               aria-label="New task title"
+              data-no-focus-ring="true"
               type="text"
               value={newTaskTitle}
               onChange={(e) => setNewTaskTitle(e.target.value)}
               placeholder="Add task..."
-              className="flex-1 bg-transparent text-xs text-[#F5F4F0] placeholder:text-[#8B8A84]"
+              className="flex-1 bg-transparent text-xs text-[#F5F4F0] placeholder:text-[#8B8A84] focus:outline-none"
             />
             <button
               type="submit"

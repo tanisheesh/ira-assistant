@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
-import { ArrowUpRight, Check, Clock, Send, Target } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { ArrowUpRight, Check, Clock, Send, Target, X } from "lucide-react";
 import { WebReply } from "@/hooks/use-dashboard";
 import { EmptyState } from "../ui/empty-state";
 import { DashboardState, NavSection } from "./dashboard-types";
@@ -14,6 +14,8 @@ interface OverviewTabProps {
   webReplies: WebReply[];
   firingId: string | null;
   onAskIra: (prompt: string) => Promise<void>;
+  onDismissReply: (id: string) => void;
+  onClearReplies: () => void;
   onOpenChat: (chatId: string) => void;
   onNavigate: (section: NavSection) => void;
   onFireReminder: (id: string) => Promise<void>;
@@ -41,6 +43,8 @@ export function OverviewTab({
   webReplies,
   firingId,
   onAskIra,
+  onDismissReply,
+  onClearReplies,
   onOpenChat,
   onNavigate,
   onFireReminder,
@@ -49,6 +53,15 @@ export function OverviewTab({
 }: OverviewTabProps) {
   const [promptInput, setPromptInput] = useState("");
   const [feedMode, setFeedMode] = useState<"reader" | "commands">("reader");
+
+  useEffect(() => {
+    if (webReplies.length === 0) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClearReplies();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [webReplies.length, onClearReplies]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -71,25 +84,26 @@ export function OverviewTab({
   const dayPct = Math.min(100, dayMax > 0 ? Math.round((daySent / dayMax) * 100) : 0);
 
   return (
-    <div className="grid grid-cols-1 xl:grid-cols-12 min-h-full">
+    <div className="grid grid-cols-1 xl:grid-cols-12">
       {/* Center Primary Command + Stream Column */}
       <div className="xl:col-span-8 flex flex-col min-w-0 xl:border-r border-white/[0.08]">
-        {/* Integrated Command Bar */}
+        {/* Integrated Command Bar (Single Clean Focus Border — Zero Double Ring!) */}
         <div className="p-4 sm:px-6 border-b border-white/[0.08] bg-[#0B0B0E] space-y-2.5">
           <form
             onSubmit={handleSubmit}
-            className="flex items-center gap-2 rounded-md bg-[#141417] border border-white/[0.1] focus-within:border-[#E8925A]/70 px-3 py-1.5 transition-colors"
+            className="flex items-center gap-2 rounded-md bg-[#141417] border border-white/[0.1] focus-within:border-[#E8925A] focus-within:ring-1 focus-within:ring-[#E8925A]/25 px-3 py-1.5 transition-all"
           >
             <label htmlFor="ask-ira-input" className="sr-only">
               Ask Ira privately
             </label>
             <input
               id="ask-ira-input"
+              data-no-focus-ring="true"
               type="text"
               value={promptInput}
               onChange={(e) => setPromptInput(e.target.value)}
               placeholder="Ask Ira privately — check PRs, list reminders, summarize, or draft..."
-              className="flex-1 min-w-0 bg-transparent text-sm text-[#F5F4F0] placeholder:text-[#8B8A84] py-1"
+              className="flex-1 min-w-0 bg-transparent text-sm text-[#F5F4F0] placeholder:text-[#8B8A84] py-1 focus:outline-none"
             />
             <button
               type="submit"
@@ -101,19 +115,31 @@ export function OverviewTab({
             </button>
           </form>
 
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="font-mono text-[10px] text-[#8B8A84] mr-1">Quick:</span>
-            {QUICK_COMMANDS.map((cmd) => (
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="font-mono text-[10px] text-[#8B8A84] mr-1">Quick:</span>
+              {QUICK_COMMANDS.map((cmd) => (
+                <button
+                  key={cmd}
+                  type="button"
+                  disabled={thinking}
+                  onClick={() => void onAskIra(cmd)}
+                  className="font-mono text-[10px] text-[#B4B2AC] hover:text-white bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.07] px-2 py-0.5 rounded transition-colors cursor-pointer disabled:opacity-40"
+                >
+                  /{cmd}
+                </button>
+              ))}
+            </div>
+
+            {webReplies.length > 0 ? (
               <button
-                key={cmd}
                 type="button"
-                disabled={thinking}
-                onClick={() => void onAskIra(cmd)}
-                className="font-mono text-[10px] text-[#B4B2AC] hover:text-white bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.07] px-2 py-0.5 rounded transition-colors cursor-pointer disabled:opacity-40"
+                onClick={onClearReplies}
+                className="font-mono text-[10px] text-[#8B8A84] hover:text-[#F5F4F0] cursor-pointer"
               >
-                /{cmd}
+                Clear output
               </button>
-            ))}
+            ) : null}
           </div>
 
           {webReplies.length > 0 ? (
@@ -121,14 +147,25 @@ export function OverviewTab({
               {webReplies.slice(0, 2).map((w) => (
                 <div
                   key={w.id}
-                  className="rounded-md bg-[#141417] border border-white/[0.08] p-3 space-y-1.5"
+                  className="rounded-md bg-[#141417] border border-white/[0.08] p-3.5 space-y-2"
                 >
                   <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-[#8B8A84]">
                     <span className="truncate text-[#B4B2AC]">→ {w.prompt}</span>
-                    <span className="tabular-nums shrink-0">
-                      {w.latencyMs ? `${w.latencyMs}ms · ` : ""}
-                      {w.time}
-                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="tabular-nums">
+                        {w.latencyMs ? `${w.latencyMs}ms · ` : ""}
+                        {w.time}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label="Close response"
+                        title="Close"
+                        onClick={() => onDismissReply(w.id)}
+                        className="p-0.5 rounded text-[#8B8A84] hover:text-white hover:bg-white/[0.08] transition-colors cursor-pointer"
+                      >
+                        <X className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
                   </div>
                   <div className="text-[13px] text-[#F5F4F0]">{renderMessageBody(w.reply)}</div>
                 </div>
@@ -138,7 +175,7 @@ export function OverviewTab({
         </div>
 
         {/* Hairline Stream Tabs */}
-        <div className="px-4 sm:px-6 h-10 border-b border-white/[0.08] flex items-center gap-5 bg-[#09090B] shrink-0">
+        <div className="px-4 sm:px-6 h-10 border-b border-white/[0.08] flex items-center gap-5 bg-[#09090B]">
           <button
             type="button"
             onClick={() => setFeedMode("reader")}
@@ -165,7 +202,7 @@ export function OverviewTab({
         </div>
 
         {/* Dense Edge-to-Edge Stream Rows */}
-        <div className="flex-1 divide-y divide-white/[0.06]">
+        <div className="divide-y divide-white/[0.06]">
           {feedMode === "reader" ? (
             !data?.liveFeed || data.liveFeed.length === 0 ? (
               <EmptyState
@@ -298,7 +335,6 @@ export function OverviewTab({
             ))}
           </div>
 
-          {/* Paid AI Budget Bar */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-[11px] font-mono tabular-nums">
               <span className="text-[#B4B2AC]">Paid AI Today</span>
@@ -314,7 +350,6 @@ export function OverviewTab({
             </div>
           </div>
 
-          {/* Anti-Ban Shield Bar */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-[11px] font-mono tabular-nums">
               <span className="text-[#B4B2AC]">Anti-Ban Daily</span>

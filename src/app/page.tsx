@@ -47,7 +47,7 @@ export default function IraCommandCenter() {
   const pendingReminders = d.data?.reminders.filter((r) => r.status === "pending") || [];
 
   const handleTogglePause = () =>
-    void d.patchDashboard("toggle_pause", { payload: { paused: !isPaused } });
+    d.patchDashboard("toggle_pause", { payload: { paused: !isPaused } });
 
   const handleToggleFocus = () =>
     d.patchDashboard("toggle_focus", {
@@ -62,11 +62,11 @@ export default function IraCommandCenter() {
   const handleJumpToChat = (chatId: string) => {
     const meta = d.data?.chatsMeta?.[chatId];
     setSection("chats");
-    void d.openChatDrawer(chatId, meta?.historySummary);
+    void d.openChatDrawer(chatId, meta?.historySummary, meta?.relationshipHint);
   };
 
   return (
-    <div className="min-h-screen lg:h-screen lg:overflow-hidden bg-[#09090B] text-[#F5F4F0] flex flex-col lg:flex-row">
+    <div className="min-h-screen bg-[#09090B] text-[#F5F4F0] flex flex-col lg:flex-row">
       <SidebarNav
         section={section}
         setSection={setSection}
@@ -77,13 +77,10 @@ export default function IraCommandCenter() {
         thinking={d.thinking}
         allChatsCount={allChats.length}
         pendingRemindersCount={pendingReminders.length}
-        onTogglePause={handleTogglePause}
-        onToggleFocus={handleToggleFocus}
-        onLogout={() => void d.handleLogout()}
       />
 
-      {/* Right Full-Bleed Workspace Pane */}
-      <div className="flex-1 min-w-0 flex flex-col lg:h-screen lg:overflow-hidden">
+      {/* Right Full-Bleed Workspace (Single Native Page Scroll — Zero Nested Scrollboxes!) */}
+      <div className="flex-1 min-w-0 flex flex-col min-h-screen">
         <WorkspaceHeader
           section={section}
           isPaused={isPaused}
@@ -91,8 +88,6 @@ export default function IraCommandCenter() {
           totalMessagesRead={d.data?.workerStatus?.totalMessagesRead ?? 0}
           allChatsCount={allChats.length}
           onRefresh={() => void d.fetchDashboard()}
-          onTogglePause={handleTogglePause}
-          onLogout={() => void d.handleLogout()}
         />
 
         {d.fetchError ? (
@@ -125,8 +120,7 @@ export default function IraCommandCenter() {
           </div>
         ) : null}
 
-        {/* Independent Scrollable Workspace Body */}
-        <main className="flex-1 min-h-0 lg:overflow-y-auto pb-16 lg:pb-0">
+        <main className="flex-1 pb-16 lg:pb-0">
           {section === "overview" ? (
             <OverviewTab
               data={d.data}
@@ -135,6 +129,8 @@ export default function IraCommandCenter() {
               webReplies={d.webReplies}
               firingId={d.firingId}
               onAskIra={d.handleAskIra}
+              onDismissReply={d.dismissWebReply}
+              onClearReplies={d.clearWebReplies}
               onOpenChat={handleJumpToChat}
               onNavigate={setSection}
               onFireReminder={d.handleFireReminder}
@@ -146,17 +142,19 @@ export default function IraCommandCenter() {
           {section === "chats" ? (
             <ChatsTab
               allChats={allChats}
-              selectedChatId={d.drawerChatId}
+              expandedChatId={d.drawerChatId}
               messages={d.drawerMessages}
               dossierDraft={d.drawerDossierDraft}
+              relationshipDraft={d.drawerRelationshipDraft}
               loadingThread={d.drawerLoading}
               contactsSyncing={d.contactsSyncing}
               contactsNotice={d.contactsNotice}
               onSyncContacts={() => void d.handleSyncContacts()}
-              onSelectChat={(id, dossier) => void d.openChatDrawer(id, dossier)}
-              onClearSelection={() => d.setDrawerChatId(null)}
+              onExpandChat={(id, dossier, rel) => void d.openChatDrawer(id, dossier, rel)}
+              onCloseExpanded={() => d.setDrawerChatId(null)}
               onChangeDossier={d.setDrawerDossierDraft}
-              onSaveDossier={() => void d.saveDrawerDossier()}
+              onChangeRelationship={d.setDrawerRelationshipDraft}
+              onSaveChatContext={d.saveDrawerDossier}
               onRenameChat={(chatId, currentName) =>
                 setDialogConfig({
                   mode: "prompt",
@@ -237,6 +235,8 @@ export default function IraCommandCenter() {
           {section === "setup" ? (
             <SetupTab
               data={d.data}
+              ownerEmail={d.ownerEmail}
+              isPaused={isPaused}
               voiceDraft={d.voiceDraft}
               voiceDirty={d.voiceDirty}
               onChangeVoiceDraft={(val) => {
@@ -256,17 +256,18 @@ export default function IraCommandCenter() {
               onUpdateDefaultTone={(defaultTone) =>
                 d.patchDashboard("update_persona", { payload: { defaultTone } })
               }
+              onTogglePause={handleTogglePause}
               onToggleFocus={handleToggleFocus}
               onToggleMorningBrief={() =>
                 d.patchDashboard("update_morning_brief", {
                   payload: { enabled: !(d.data?.morningBrief?.enabled ?? true) },
                 })
               }
+              onLogout={d.handleLogout}
             />
           ) : null}
         </main>
 
-        {/* Pinned Edge-to-Edge Bottom Status Bar (Desktop + Mobile above bottom nav) */}
         <SiteFooter apiDocsHref="/api-docs" className="mb-14 lg:mb-0" />
       </div>
 

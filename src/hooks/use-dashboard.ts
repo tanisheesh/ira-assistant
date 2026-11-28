@@ -40,6 +40,7 @@ export function useDashboard() {
   const [drawerChatId, setDrawerChatId] = useState<string | null>(null);
   const [drawerMessages, setDrawerMessages] = useState<DrawerMessage[]>([]);
   const [drawerDossierDraft, setDrawerDossierDraft] = useState("");
+  const [drawerRelationshipDraft, setDrawerRelationshipDraft] = useState("");
   const [drawerLoading, setDrawerLoading] = useState(false);
 
   const fetchDashboard = useCallback(async () => {
@@ -176,6 +177,14 @@ export function useDashboard() {
     [data?.config?.ownerName, fetchDashboard, thinking]
   );
 
+  const dismissWebReply = useCallback((id: string) => {
+    setWebReplies((prev) => prev.filter((item) => item.id !== id));
+  }, []);
+
+  const clearWebReplies = useCallback(() => {
+    setWebReplies([]);
+  }, []);
+
   const handleFireReminder = useCallback(
     async (reminderId: string) => {
       setFiringId(reminderId);
@@ -302,37 +311,48 @@ export function useDashboard() {
     }
   }, [compacting, fetchDashboard]);
 
-  const openChatDrawer = useCallback(async (chatId: string, existingDossier?: string) => {
-    setDrawerChatId(chatId);
-    setDrawerDossierDraft(existingDossier || "");
-    setDrawerLoading(true);
-    setDrawerMessages([]);
-    try {
-      const res = await fetch(`/api/dashboard?chatHistory=${encodeURIComponent(chatId)}`, {
-        cache: "no-store",
-      });
-      const json = (await res.json()) as {
-        ok?: boolean;
-        messages?: DrawerMessage[];
-        meta?: { historySummary?: string };
-      };
-      if (json.ok) {
-        setDrawerMessages(json.messages || []);
-        if (json.meta?.historySummary) {
-          setDrawerDossierDraft(json.meta.historySummary);
+  const openChatDrawer = useCallback(
+    async (chatId: string, existingDossier?: string, existingRelationship?: string) => {
+      setDrawerChatId(chatId);
+      setDrawerDossierDraft(existingDossier || "");
+      setDrawerRelationshipDraft(existingRelationship || "");
+      setDrawerLoading(true);
+      setDrawerMessages([]);
+      try {
+        const res = await fetch(`/api/dashboard?chatHistory=${encodeURIComponent(chatId)}`, {
+          cache: "no-store",
+        });
+        const json = (await res.json()) as {
+          ok?: boolean;
+          messages?: DrawerMessage[];
+          meta?: { historySummary?: string; relationshipHint?: string };
+        };
+        if (json.ok) {
+          setDrawerMessages(json.messages || []);
+          if (json.meta?.historySummary !== undefined) {
+            setDrawerDossierDraft(json.meta.historySummary);
+          }
+          if (json.meta?.relationshipHint !== undefined) {
+            setDrawerRelationshipDraft(json.meta.relationshipHint);
+          }
         }
+      } finally {
+        setDrawerLoading(false);
       }
-    } finally {
-      setDrawerLoading(false);
-    }
-  }, []);
+    },
+    []
+  );
 
   const saveDrawerDossier = useCallback(async () => {
     if (!drawerChatId) return;
     await patchDashboard("update_dossier", {
-      payload: { chatId: drawerChatId, historySummary: drawerDossierDraft },
+      payload: {
+        chatId: drawerChatId,
+        historySummary: drawerDossierDraft,
+        relationshipHint: drawerRelationshipDraft,
+      },
     });
-  }, [drawerChatId, drawerDossierDraft, patchDashboard]);
+  }, [drawerChatId, drawerDossierDraft, drawerRelationshipDraft, patchDashboard]);
 
   return {
     authChecking,
@@ -352,6 +372,8 @@ export function useDashboard() {
     thinking,
     webReplies,
     handleAskIra,
+    dismissWebReply,
+    clearWebReplies,
     firingId,
     handleFireReminder,
     syncBusy,
@@ -369,6 +391,8 @@ export function useDashboard() {
     drawerMessages,
     drawerDossierDraft,
     setDrawerDossierDraft,
+    drawerRelationshipDraft,
+    setDrawerRelationshipDraft,
     drawerLoading,
     openChatDrawer,
     saveDrawerDossier,

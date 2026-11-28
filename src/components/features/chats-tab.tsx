@@ -1,7 +1,7 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
-import { ArrowLeft, ChevronDown, ChevronUp, Pencil, RefreshCw, Search } from "lucide-react";
+import React, { useEffect, useMemo, useState } from "react";
+import { ChevronDown, ChevronUp, MessageSquare, Pencil, RefreshCw, Search, X } from "lucide-react";
 import { DrawerMessage } from "@/hooks/use-dashboard";
 import { EmptyState } from "../ui/empty-state";
 import { DashboardState } from "./dashboard-types";
@@ -10,41 +10,55 @@ type ChatMetaEntry = DashboardState["chatsMeta"][string];
 
 interface ChatsTabProps {
   allChats: ChatMetaEntry[];
-  selectedChatId: string | null;
+  expandedChatId: string | null;
   messages: DrawerMessage[];
   dossierDraft: string;
+  relationshipDraft: string;
   loadingThread: boolean;
   contactsSyncing: boolean;
   contactsNotice: string | null;
   onSyncContacts: () => void;
-  onSelectChat: (chatId: string, dossier?: string) => void;
-  onClearSelection: () => void;
+  onExpandChat: (chatId: string, dossier?: string, relationshipHint?: string) => void;
+  onCloseExpanded: () => void;
   onChangeDossier: (value: string) => void;
-  onSaveDossier: () => void;
+  onChangeRelationship: (value: string) => void;
+  onSaveChatContext: () => Promise<void>;
   onRenameChat: (chatId: string, currentName: string) => void;
   onSetTone: (chatId: string, tone: string) => void;
 }
 
 export function ChatsTab({
   allChats,
-  selectedChatId,
+  expandedChatId,
   messages,
   dossierDraft,
+  relationshipDraft,
   loadingThread,
   contactsSyncing,
   contactsNotice,
   onSyncContacts,
-  onSelectChat,
-  onClearSelection,
+  onExpandChat,
+  onCloseExpanded,
   onChangeDossier,
-  onSaveDossier,
+  onChangeRelationship,
+  onSaveChatContext,
   onRenameChat,
   onSetTone,
 }: ChatsTabProps) {
   const [chatQuery, setChatQuery] = useState("");
   const [chatTypeFilter, setChatTypeFilter] = useState<"all" | "groups" | "dms">("all");
-  const [chatLimit, setChatLimit] = useState(40);
-  const [dossierOpen, setDossierOpen] = useState(true);
+  const [chatLimit, setChatLimit] = useState(35);
+  const [showMessagesPeek, setShowMessagesPeek] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!expandedChatId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onCloseExpanded();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [expandedChatId, onCloseExpanded]);
 
   const filteredChats = useMemo(() => {
     const q = chatQuery.trim().toLowerCase();
@@ -55,301 +69,314 @@ export function ChatsTab({
       return (
         c.name.toLowerCase().includes(q) ||
         (c.historySummary || "").toLowerCase().includes(q) ||
+        (c.relationshipHint || "").toLowerCase().includes(q) ||
         (c.lastMessagePreview || "").toLowerCase().includes(q)
       );
     });
   }, [allChats, chatQuery, chatTypeFilter]);
 
-  const selectedMeta = selectedChatId
-    ? allChats.find((c) => c.chatId === selectedChatId) || null
-    : null;
+  const handleToggleRow = (chat: ChatMetaEntry) => {
+    if (expandedChatId === chat.chatId) {
+      setShowMessagesPeek(false);
+      onCloseExpanded();
+    } else {
+      setShowMessagesPeek(false);
+      onExpandChat(chat.chatId, chat.historySummary, chat.relationshipHint);
+    }
+  };
+
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      await onSaveChatContext();
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 h-full min-h-[600px]">
-      {/* Left Pane: Searchable Chat List */}
-      <div
-        className={`lg:col-span-5 xl:col-span-4 border-r border-white/[0.08] bg-[#0B0B0E] flex flex-col min-h-0 ${
-          selectedChatId ? "hidden lg:flex" : "flex"
-        }`}
-      >
-        <div className="p-3 border-b border-white/[0.08] space-y-2.5 shrink-0">
-          <div className="flex items-center gap-2 rounded-md bg-[#141417] border border-white/[0.09] px-3 py-1.5">
+    <div className="flex flex-col">
+      {/* Top Toolbar */}
+      <div className="p-4 sm:px-6 border-b border-white/[0.08] bg-[#0B0B0E] space-y-2.5">
+        <div className="flex flex-col sm:flex-row gap-2.5">
+          <div className="flex-1 flex items-center gap-2 rounded-md bg-[#141417] border border-white/[0.1] focus-within:border-[#E8925A] focus-within:ring-1 focus-within:ring-[#E8925A]/25 px-3 py-1.5 transition-all">
             <Search className="h-3.5 w-3.5 text-[#8B8A84] shrink-0" aria-hidden="true" />
-            <label htmlFor="inbox-search-input" className="sr-only">
+            <label htmlFor="chats-search-input" className="sr-only">
               Search synced chats
             </label>
             <input
-              id="inbox-search-input"
+              id="chats-search-input"
+              data-no-focus-ring="true"
               type="text"
               value={chatQuery}
               onChange={(e) => {
                 setChatQuery(e.target.value);
-                setChatLimit(40);
+                setChatLimit(35);
               }}
-              placeholder="Search chats or dossiers..."
-              className="flex-1 bg-transparent text-xs text-[#F5F4F0] placeholder:text-[#8B8A84]"
+              placeholder="Search contacts, groups, relationships, or dossiers..."
+              className="flex-1 bg-transparent text-xs text-[#F5F4F0] placeholder:text-[#8B8A84] py-0.5 focus:outline-none"
             />
           </div>
 
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1">
-              {(
-                [
-                  ["all", "All"],
-                  ["groups", "Groups"],
-                  ["dms", "DMs"],
-                ] as const
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => {
-                    setChatTypeFilter(id);
-                    setChatLimit(40);
-                  }}
-                  className={`px-2.5 py-1 rounded text-[11px] font-medium cursor-pointer transition-colors ${
-                    chatTypeFilter === id
-                      ? "bg-[#F5F4F0] text-[#09090B]"
-                      : "text-[#8B8A84] hover:text-[#F5F4F0]"
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {(
+              [
+                ["all", "All"],
+                ["groups", "Groups"],
+                ["dms", "DMs"],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => {
+                  setChatTypeFilter(id);
+                  setChatLimit(35);
+                }}
+                className={`h-8 px-3 rounded-md text-xs font-medium cursor-pointer transition-colors ${
+                  chatTypeFilter === id
+                    ? "bg-[#F5F4F0] text-[#09090B]"
+                    : "text-[#8B8A84] hover:text-[#F5F4F0] border border-white/[0.08]"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+
             <button
               type="button"
               disabled={contactsSyncing}
               onClick={onSyncContacts}
-              className="px-2 py-1 rounded text-[10px] font-mono border border-[#E8925A]/35 bg-[#E8925A]/10 text-[#E8925A] hover:bg-[#E8925A]/20 flex items-center gap-1 cursor-pointer transition-colors disabled:opacity-40"
+              className="h-8 px-3 rounded-md text-xs font-mono border border-[#E8925A]/35 bg-[#E8925A]/10 text-[#E8925A] hover:bg-[#E8925A]/20 flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-40"
             >
               <RefreshCw
-                className={`h-2.5 w-2.5 ${contactsSyncing ? "animate-spin" : ""}`}
+                className={`h-3 w-3 ${contactsSyncing ? "animate-spin" : ""}`}
                 aria-hidden="true"
               />
-              <span>{contactsSyncing ? "Syncing" : "Sync"}</span>
+              <span>{contactsSyncing ? "Syncing..." : "Sync Contacts"}</span>
             </button>
           </div>
-
-          {contactsNotice ? (
-            <p role="status" className="text-[11px] text-emerald-300 font-mono">
-              {contactsNotice}
-            </p>
-          ) : null}
         </div>
 
-        <div className="flex-1 lg:overflow-y-auto divide-y divide-white/[0.06]">
-          {filteredChats.length === 0 ? (
-            <EmptyState
-              title="No matching chats"
-              description="Clear your search filter or sync contacts."
-            />
-          ) : (
-            filteredChats.slice(0, chatLimit).map((chat) => {
-              const active = chat.chatId === selectedChatId;
-              return (
-                <button
-                  key={chat.chatId}
-                  type="button"
-                  onClick={() => onSelectChat(chat.chatId, chat.historySummary)}
-                  className={`w-full text-left px-4 py-3 transition-colors cursor-pointer space-y-1 ${
-                    active ? "bg-white/[0.07]" : "hover:bg-white/[0.03]"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span
-                      className={`text-xs font-medium truncate ${
-                        active ? "text-[#E8925A]" : "text-[#F5F4F0]"
-                      }`}
-                    >
-                      {chat.name}
-                    </span>
-                    <span className="font-mono text-[10px] tabular-nums text-[#8B8A84] shrink-0">
-                      {chat.messageCount ? `${chat.messageCount}` : chat.isGroup ? "Grp" : "DM"}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-[11px] text-[#8B8A84] truncate">
-                      {chat.lastMessagePreview
-                        ? `${chat.lastSenderName ? `${chat.lastSenderName}: ` : ""}${chat.lastMessagePreview}`
-                        : chat.historySummary || (chat.isGroup ? "WhatsApp Group" : "Direct Chat")}
-                    </p>
-                    {chat.historySummary ? (
-                      <span
-                        title="Dossier indexed"
-                        className="h-1.5 w-1.5 rounded-full bg-emerald-400 shrink-0"
-                      />
-                    ) : null}
-                  </div>
-                </button>
-              );
-            })
-          )}
-
-          {filteredChats.length > chatLimit ? (
-            <div className="p-3">
-              <button
-                type="button"
-                onClick={() => setChatLimit((n) => n + 40)}
-                className="w-full py-2 rounded-md border border-white/[0.08] bg-[#141417] hover:border-[#E8925A]/50 text-[11px] font-mono tabular-nums text-[#B4B2AC] cursor-pointer"
-              >
-                Load more ({filteredChats.length - chatLimit} remaining)
-              </button>
-            </div>
-          ) : null}
-        </div>
+        {contactsNotice ? (
+          <p role="status" className="text-xs text-emerald-300 font-mono">
+            {contactsNotice}
+          </p>
+        ) : null}
       </div>
 
-      {/* Right Pane: Selected Chat Thread + Inline Editable Dossier */}
-      <div
-        className={`lg:col-span-7 xl:col-span-8 flex-col min-h-0 bg-[#09090B] ${
-          selectedChatId ? "flex" : "hidden lg:flex"
-        }`}
-      >
-        {!selectedChatId ? (
-          <div className="flex-1 flex items-center justify-center p-8">
-            <EmptyState
-              title="Select a conversation"
-              description="Click any synced WhatsApp group or DM on the left to inspect its last 60 messages, tone, and A-to-Z dossier."
-            />
-          </div>
+      {/* Single Clean Directory List (Zero Nested Scrollbars!) */}
+      <div className="divide-y divide-white/[0.06]">
+        {filteredChats.length === 0 ? (
+          <EmptyState
+            title="No matching chats found"
+            description="Try clearing your search filter or clicking Sync Contacts."
+          />
         ) : (
-          <>
-            <div className="h-13 px-4 sm:px-5 border-b border-white/[0.08] bg-[#0D0D10] flex items-center justify-between gap-3 shrink-0">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <button
-                  type="button"
-                  aria-label="Back to chat list"
-                  onClick={onClearSelection}
-                  className="lg:hidden p-1.5 rounded-md text-[#B4B2AC] hover:text-white hover:bg-white/[0.06] cursor-pointer"
-                >
-                  <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-                </button>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <h2 className="text-sm font-semibold text-[#F5F4F0] truncate">
-                      {selectedMeta?.name || selectedChatId}
-                    </h2>
-                    {selectedMeta && !selectedMeta.isGroup ? (
+          filteredChats.slice(0, chatLimit).map((chat) => {
+            const isExpanded = expandedChatId === chat.chatId;
+            return (
+              <div key={chat.chatId} className={isExpanded ? "bg-[#0E0E11]" : ""}>
+                {/* Row Summary */}
+                <div className="px-4 sm:px-6 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-white/[0.02] transition-colors">
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <button
                         type="button"
-                        aria-label={`Rename ${selectedMeta.name}`}
-                        title="Rename contact"
-                        onClick={() => onRenameChat(selectedMeta.chatId, selectedMeta.name)}
-                        className="p-1 rounded text-[#8B8A84] hover:text-[#E8925A] cursor-pointer"
+                        onClick={() => handleToggleRow(chat)}
+                        className="text-sm font-medium text-[#F5F4F0] hover:text-[#E8925A] inline-flex items-center gap-1.5 transition-colors cursor-pointer text-left"
                       >
-                        <Pencil className="h-3 w-3" aria-hidden="true" />
+                        <span className="truncate">{chat.name}</span>
+                        {isExpanded ? (
+                          <ChevronUp className="h-3.5 w-3.5 text-[#E8925A] shrink-0" />
+                        ) : (
+                          <ChevronDown className="h-3.5 w-3.5 text-[#8B8A84] shrink-0" />
+                        )}
                       </button>
+
+                      {!chat.isGroup ? (
+                        <button
+                          type="button"
+                          aria-label={`Rename ${chat.name}`}
+                          title="Rename contact"
+                          onClick={() => onRenameChat(chat.chatId, chat.name)}
+                          className="p-1 rounded text-[#8B8A84] hover:text-[#E8925A] cursor-pointer"
+                        >
+                          <Pencil className="h-3 w-3" aria-hidden="true" />
+                        </button>
+                      ) : null}
+
+                      <span className="font-mono text-[10px] text-[#8B8A84]">
+                        {chat.isGroup ? "Group" : "DM"}
+                      </span>
+                      {chat.messageCount ? (
+                        <span className="font-mono text-[10px] tabular-nums text-[#8B8A84]">
+                          · {chat.messageCount.toLocaleString()} msgs
+                        </span>
+                      ) : null}
+                      {chat.historySummary ? (
+                        <span className="font-mono text-[10px] text-emerald-400">· Dossier</span>
+                      ) : null}
+                      {chat.relationshipHint ? (
+                        <span className="font-mono text-[10px] text-[#E8925A]">· Context</span>
+                      ) : null}
+                    </div>
+
+                    {chat.relationshipHint ? (
+                      <p className="text-xs text-[#B4B2AC] truncate">{chat.relationshipHint}</p>
+                    ) : chat.historySummary ? (
+                      <p className="text-xs text-[#8B8A84] line-clamp-1">{chat.historySummary}</p>
+                    ) : chat.lastMessagePreview ? (
+                      <p className="text-xs text-[#8B8A84] truncate">
+                        {chat.lastSenderName ? `${chat.lastSenderName}: ` : ""}
+                        {chat.lastMessagePreview}
+                      </p>
                     ) : null}
                   </div>
-                  <div className="font-mono text-[10px] tabular-nums text-[#8B8A84]">
-                    {selectedMeta?.isGroup ? "Group" : "DM"} · {messages.length} synced messages
-                  </div>
-                </div>
-              </div>
 
-              <div className="flex items-center gap-2 shrink-0">
-                <select
-                  aria-label="Chat tone"
-                  value={selectedMeta?.tone || "auto"}
-                  onChange={(e) => onSetTone(selectedChatId, e.target.value)}
-                  className="rounded-md bg-[#141417] border border-white/10 px-2.5 py-1 text-xs text-[#F5F4F0]"
-                >
-                  <option value="auto">Auto tone</option>
-                  <option value="casual">Casual Hinglish</option>
-                  <option value="professional">Professional</option>
-                </select>
-                <button
-                  type="button"
-                  onClick={() => setDossierOpen((v) => !v)}
-                  className="h-7 px-2.5 rounded-md border border-white/[0.08] bg-[#141417] text-[11px] font-mono text-[#B4B2AC] hover:text-white inline-flex items-center gap-1 cursor-pointer"
-                >
-                  Dossier
-                  {dossierOpen ? (
-                    <ChevronUp className="h-3 w-3" aria-hidden="true" />
-                  ) : (
-                    <ChevronDown className="h-3 w-3" aria-hidden="true" />
-                  )}
-                </button>
-              </div>
-            </div>
-
-            {dossierOpen ? (
-              <div className="px-4 sm:px-5 py-3 border-b border-white/[0.08] bg-[#0E0E11] space-y-2 shrink-0">
-                <div className="flex items-center justify-between">
-                  <label
-                    htmlFor="inline-dossier-textarea"
-                    className="font-mono text-[10px] uppercase tracking-wider text-[#E8925A]"
-                  >
-                    A-to-Z Chat Dossier
-                  </label>
-                  <button
-                    type="button"
-                    onClick={onSaveDossier}
-                    className="text-[11px] font-semibold bg-[#F5F4F0] hover:bg-[#E8925A] text-[#09090B] px-2.5 py-1 rounded cursor-pointer transition-colors"
-                  >
-                    Save
-                  </button>
-                </div>
-                <textarea
-                  id="inline-dossier-textarea"
-                  rows={2}
-                  value={dossierDraft}
-                  onChange={(e) => onChangeDossier(e.target.value)}
-                  placeholder="Ira builds this dossier automatically from chat history, or add custom notes here..."
-                  className="w-full rounded-md bg-[#141417] border border-white/[0.09] p-2.5 text-xs text-[#F5F4F0] placeholder:text-[#8B8A84] leading-relaxed focus:border-[#E8925A]"
-                />
-              </div>
-            ) : null}
-
-            <div className="flex-1 lg:overflow-y-auto p-4 sm:p-5 space-y-2.5">
-              {loadingThread ? (
-                <div className="space-y-3 py-4">
-                  {Array.from({ length: 5 }).map((_, i) => (
-                    <div
-                      key={i}
-                      className="h-12 rounded-md bg-white/[0.04] animate-pulse max-w-md"
-                    />
-                  ))}
-                </div>
-              ) : messages.length === 0 ? (
-                <EmptyState
-                  title="No cached messages yet"
-                  description="New live messages in this chat will appear here automatically."
-                />
-              ) : (
-                messages.map((m, idx) => (
-                  <div
-                    key={idx}
-                    className={`flex flex-col ${m.fromMe ? "items-end" : "items-start"}`}
-                  >
-                    <div
-                      className={`max-w-[82%] rounded-lg px-3.5 py-2 text-xs space-y-0.5 ${
-                        m.fromMe
-                          ? "bg-[#E8925A]/14 border border-[#E8925A]/25 text-[#F5F4F0]"
-                          : "bg-[#141417] border border-white/[0.07] text-[#F5F4F0]"
-                      }`}
+                  <div className="flex items-center gap-2 shrink-0 self-start sm:self-center">
+                    <select
+                      aria-label={`Tone for ${chat.name}`}
+                      value={chat.tone}
+                      onChange={(e) => onSetTone(chat.chatId, e.target.value)}
+                      className="h-8 rounded-md bg-[#141417] border border-white/[0.1] px-2.5 text-xs text-[#F5F4F0]"
                     >
-                      <div className="flex items-center justify-between gap-4 text-[10px] font-mono tabular-nums text-[#8B8A84]">
-                        <span className={m.fromMe ? "text-[#E8925A]" : "text-emerald-400"}>
-                          {m.fromMe ? "You" : m.senderName}
-                        </span>
-                        <span>
-                          {new Date(m.timestamp).toLocaleTimeString([], {
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
-                        </span>
-                      </div>
-                      <p className="leading-relaxed break-words">{m.text}</p>
-                    </div>
+                      <option value="auto">Auto tone</option>
+                      <option value="casual">Casual Hinglish</option>
+                      <option value="professional">Professional</option>
+                    </select>
                   </div>
-                ))
-              )}
-            </div>
-          </>
+                </div>
+
+                {/* Inline Expandable Context Editor (Closeable with ×, clicking row, or Esc!) */}
+                {isExpanded ? (
+                  <div className="px-4 sm:px-6 pb-5 pt-1 border-t border-white/[0.06] space-y-4">
+                    <div className="flex items-center justify-between pt-2">
+                      <span className="font-mono text-[10px] uppercase tracking-wider text-[#E8925A]">
+                        Ira Context &amp; Dossier
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setShowMessagesPeek((v) => !v)}
+                          className="h-7 px-2.5 rounded-md border border-white/[0.1] bg-[#141417] hover:bg-[#1C1C20] text-[11px] font-mono text-[#B4B2AC] hover:text-white inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <MessageSquare className="h-3 w-3" aria-hidden="true" />
+                          <span>
+                            {showMessagesPeek ? "Hide messages" : `Peek msgs (${messages.length})`}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => void handleSave()}
+                          className="h-7 px-3 rounded-md bg-[#F5F4F0] hover:bg-[#E8925A] text-[#09090B] text-xs font-semibold cursor-pointer transition-colors disabled:opacity-40"
+                        >
+                          {saving ? "Saving..." : "Save"}
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Close chat details"
+                          title="Close (Esc)"
+                          onClick={() => {
+                            setShowMessagesPeek(false);
+                            onCloseExpanded();
+                          }}
+                          className="h-7 w-7 rounded-md border border-white/[0.1] text-[#8B8A84] hover:text-white hover:bg-white/[0.06] inline-flex items-center justify-center cursor-pointer"
+                        >
+                          <X className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor={`rel-${chat.chatId}`}
+                          className="block font-mono text-[10px] uppercase tracking-wider text-[#8B8A84]"
+                        >
+                          Relationship &amp; Pronoun Register
+                        </label>
+                        <input
+                          id={`rel-${chat.chatId}`}
+                          type="text"
+                          value={relationshipDraft}
+                          onChange={(e) => onChangeRelationship(e.target.value)}
+                          placeholder="e.g. Younger brother (use tu/chhote) or Senior founder (call Arjun Bhaiya)"
+                          className="w-full h-9 rounded-md bg-[#141417] border border-white/[0.1] px-3 text-xs text-[#F5F4F0] placeholder:text-[#8B8A84] focus:border-[#E8925A]"
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor={`dossier-${chat.chatId}`}
+                          className="block font-mono text-[10px] uppercase tracking-wider text-[#8B8A84]"
+                        >
+                          A-to-Z Chat Dossier
+                        </label>
+                        <textarea
+                          id={`dossier-${chat.chatId}`}
+                          rows={2}
+                          value={dossierDraft}
+                          onChange={(e) => onChangeDossier(e.target.value)}
+                          placeholder="Background context Ira remembers about this chat..."
+                          className="w-full rounded-md bg-[#141417] border border-white/[0.1] p-2.5 text-xs text-[#F5F4F0] placeholder:text-[#8B8A84] leading-relaxed focus:border-[#E8925A]"
+                        />
+                      </div>
+                    </div>
+
+                    {showMessagesPeek ? (
+                      <div className="rounded-md border border-white/[0.08] bg-[#09090B] p-3.5 space-y-2">
+                        <div className="font-mono text-[10px] uppercase tracking-wider text-[#8B8A84]">
+                          Last {Math.min(messages.length, 15)} synced messages (read-only debug)
+                        </div>
+                        {loadingThread ? (
+                          <p className="text-xs font-mono text-[#8B8A84] py-2">Loading...</p>
+                        ) : messages.length === 0 ? (
+                          <p className="text-xs text-[#8B8A84] py-2">No cached messages yet.</p>
+                        ) : (
+                          <div className="space-y-1.5">
+                            {messages.slice(-15).map((m, idx) => (
+                              <div key={idx} className="text-xs flex items-baseline gap-2">
+                                <span className="font-mono text-[10px] tabular-nums text-[#8B8A84] shrink-0">
+                                  {new Date(m.timestamp).toLocaleTimeString([], {
+                                    hour: "2-digit",
+                                    minute: "2-digit",
+                                  })}
+                                </span>
+                                <span
+                                  className={`font-medium shrink-0 ${
+                                    m.fromMe ? "text-[#E8925A]" : "text-emerald-400"
+                                  }`}
+                                >
+                                  {m.fromMe ? "You" : m.senderName}:
+                                </span>
+                                <span className="text-[#B4B2AC] break-words">{m.text}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })
         )}
       </div>
+
+      {filteredChats.length > chatLimit ? (
+        <div className="p-4 border-t border-white/[0.08]">
+          <button
+            type="button"
+            onClick={() => setChatLimit((n) => n + 40)}
+            className="w-full py-2 rounded-md border border-white/[0.08] bg-[#141417] hover:border-[#E8925A]/50 text-xs font-mono tabular-nums text-[#B4B2AC] cursor-pointer"
+          >
+            Load more ({filteredChats.length - chatLimit} remaining)
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }

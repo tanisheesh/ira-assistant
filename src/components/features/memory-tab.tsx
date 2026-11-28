@@ -171,13 +171,14 @@ export function MemoryTab({
         </form>
 
         <div className="flex flex-col sm:flex-row gap-2">
-          <div className="flex-1 flex items-center gap-2 rounded-md bg-[#141417] border border-white/[0.09] px-3 py-1.5">
+          <div className="flex-1 flex items-center gap-2 rounded-md bg-[#141417] border border-white/[0.09] focus-within:border-[#E8925A] focus-within:ring-1 focus-within:ring-[#E8925A]/25 px-3 py-1.5 transition-all">
             <Search className="h-3.5 w-3.5 text-[#8B8A84] shrink-0" aria-hidden="true" />
             <label htmlFor="memory-search-input" className="sr-only">
               Search saved memories
             </label>
             <input
               id="memory-search-input"
+              data-no-focus-ring="true"
               type="text"
               value={memQuery}
               onChange={(e) => {
@@ -185,7 +186,7 @@ export function MemoryTab({
                 setMemLimit(35);
               }}
               placeholder={`Search ${memories.length} memories...`}
-              className="flex-1 bg-transparent text-xs text-[#F5F4F0] placeholder:text-[#8B8A84]"
+              className="flex-1 bg-transparent text-xs text-[#F5F4F0] placeholder:text-[#8B8A84] focus:outline-none"
             />
           </div>
           <div className="flex items-center gap-1 flex-wrap">

@@ -245,11 +245,17 @@ const ACTION_HANDLERS: Record<DashboardPatchType, ActionHandler> = {
 
   async update_dossier({ payload = {} }) {
     const chatId = String(payload.chatId || "");
-    const historySummary = String(payload.historySummary || "").trim();
     if (!chatId) {
       return { status: 400, body: { ok: false, error: "chatId required" } };
     }
-    const meta = await upsertChatMeta(chatId, { historySummary }, true);
+    const patch: { historySummary?: string; relationshipHint?: string } = {};
+    if (typeof payload.historySummary === "string") {
+      patch.historySummary = payload.historySummary.trim();
+    }
+    if (typeof payload.relationshipHint === "string") {
+      patch.relationshipHint = payload.relationshipHint.trim();
+    }
+    const meta = await upsertChatMeta(chatId, patch, true);
     return { status: 200, body: { ok: true, meta } };
   },
 

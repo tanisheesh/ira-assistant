@@ -90,6 +90,7 @@ export interface DashboardState {
       lastSenderName?: string;
       lastMessageAt?: string;
       historySummary?: string;
+      relationshipHint?: string;
       historyDigestedAt?: string;
       historyMessagesIndexed?: number;
       updatedAt: string;

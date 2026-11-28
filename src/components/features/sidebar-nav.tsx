@@ -1,18 +1,7 @@
 "use client";
 
 import React from "react";
-import {
-  Activity,
-  Bell,
-  Brain,
-  LogOut,
-  MessageSquare,
-  MoonStar,
-  Pause,
-  Play,
-  RefreshCw,
-  Settings2,
-} from "lucide-react";
+import { Activity, Bell, Brain, MessageSquare, RefreshCw, Settings2 } from "lucide-react";
 import { DashboardState, NavSection } from "./dashboard-types";
 import { formatUptime } from "./formatters";
 
@@ -26,14 +15,11 @@ interface SidebarNavProps {
   thinking: boolean;
   allChatsCount: number;
   pendingRemindersCount: number;
-  onTogglePause: () => void;
-  onToggleFocus: () => void;
-  onLogout: () => void;
 }
 
 const SECTION_TITLE: Record<NavSection, string> = {
   overview: "Overview",
-  chats: "Inbox",
+  chats: "Chats",
   reminders: "Reminders & Tasks",
   memory: "Memory Vault",
   setup: "Settings",
@@ -49,12 +35,7 @@ export function SidebarNav({
   thinking,
   allChatsCount,
   pendingRemindersCount,
-  onTogglePause,
-  onToggleFocus,
-  onLogout,
 }: SidebarNavProps) {
-  const focusActive = Boolean(data?.focusMode?.active);
-
   const navItems: Array<{
     id: NavSection;
     label: string;
@@ -62,7 +43,7 @@ export function SidebarNav({
     badge?: number;
   }> = [
     { id: "overview", label: "Overview", icon: Activity },
-    { id: "chats", label: "Inbox", icon: MessageSquare, badge: allChatsCount || undefined },
+    { id: "chats", label: "Chats", icon: MessageSquare, badge: allChatsCount || undefined },
     {
       id: "reminders",
       label: "Reminders",
@@ -98,9 +79,9 @@ export function SidebarNav({
 
   return (
     <>
-      <aside className="hidden lg:flex lg:flex-col lg:w-[232px] lg:h-screen lg:shrink-0 border-r border-white/[0.08] bg-[#0D0D10] justify-between overflow-hidden">
-        <div className="flex flex-col min-h-0">
-          {/* Compact Ira Portrait Identity Header */}
+      <aside className="hidden lg:flex lg:flex-col lg:sticky lg:top-0 lg:w-[228px] lg:h-screen lg:shrink-0 border-r border-white/[0.08] bg-[#0D0D10] justify-between">
+        <div>
+          {/* Clean Ira Identity Header */}
           <div className="p-3.5 border-b border-white/[0.08] flex items-center gap-3">
             <div className="relative shrink-0">
               {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -124,7 +105,7 @@ export function SidebarNav({
             </div>
           </div>
 
-          {/* Primary Navigation */}
+          {/* Minimal Primary Navigation (Controls & Logout live cleanly in Settings!) */}
           <nav aria-label="Primary navigation" className="p-2.5 space-y-0.5">
             {navItems.map((item) => {
               const Icon = item.icon;
@@ -160,77 +141,19 @@ export function SidebarNav({
               );
             })}
           </nav>
-
-          {/* Direct Quick Controls (Zero Extra Clicks) */}
-          <div className="px-3 py-3 border-t border-white/[0.08] space-y-1.5">
-            <div className="font-mono text-[10px] uppercase tracking-wider text-[#8B8A84] px-1">
-              Controls
-            </div>
-            <button
-              type="button"
-              onClick={onTogglePause}
-              className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs border border-white/[0.07] bg-[#141417] hover:bg-[#1C1C20] transition-colors cursor-pointer"
-            >
-              <span className="flex items-center gap-2 text-[#B4B2AC]">
-                {isPaused ? (
-                  <Play className="h-3 w-3 text-emerald-400" aria-hidden="true" />
-                ) : (
-                  <Pause className="h-3 w-3 text-[#8B8A84]" aria-hidden="true" />
-                )}
-                <span>Assistant</span>
-              </span>
-              <span
-                className={`font-mono text-[10px] ${
-                  isPaused ? "text-rose-400" : "text-emerald-400"
-                }`}
-              >
-                {isPaused ? "Paused" : "Active"}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={onToggleFocus}
-              className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs border border-white/[0.07] bg-[#141417] hover:bg-[#1C1C20] transition-colors cursor-pointer"
-            >
-              <span className="flex items-center gap-2 text-[#B4B2AC]">
-                <MoonStar
-                  className={`h-3 w-3 ${focusActive ? "text-[#E8925A]" : "text-[#8B8A84]"}`}
-                  aria-hidden="true"
-                />
-                <span>Focus Mode</span>
-              </span>
-              <span
-                className={`font-mono text-[10px] ${
-                  focusActive ? "text-[#E8925A]" : "text-[#8B8A84]"
-                }`}
-              >
-                {focusActive ? "ON · 2h" : "Off"}
-              </span>
-            </button>
-          </div>
         </div>
 
-        {/* Bottom Owner Row */}
-        <div className="p-3 border-t border-white/[0.08] flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className="text-xs font-medium text-[#F5F4F0] truncate">
-              {ownerEmail || "Owner"}
-            </div>
-            <div className="text-[10px] font-mono text-[#8B8A84] truncate">
-              {data?.config?.groqModel || "claude-haiku-4.5"}
-            </div>
+        {/* Quiet Owner Indicator (Clicking jumps to Settings) */}
+        <button
+          type="button"
+          onClick={() => setSection("setup")}
+          className="p-3.5 border-t border-white/[0.08] text-left hover:bg-white/[0.03] transition-colors cursor-pointer"
+        >
+          <div className="text-xs font-medium text-[#F5F4F0] truncate">{ownerEmail || "Owner"}</div>
+          <div className="text-[10px] font-mono text-[#8B8A84] truncate mt-0.5">
+            {data?.config?.groqModel || "claude-haiku-4.5"}
           </div>
-          <button
-            type="button"
-            onClick={onLogout}
-            aria-label="Sign out"
-            title="Sign out"
-            className="p-1.5 rounded-md text-[#8B8A84] hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer shrink-0"
-          >
-            <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
-        </div>
+        </button>
       </aside>
 
       {/* Mobile Bottom 5-Tab Bar */}
@@ -268,8 +191,6 @@ interface WorkspaceHeaderProps {
   totalMessagesRead: number;
   allChatsCount: number;
   onRefresh: () => void;
-  onTogglePause: () => void;
-  onLogout: () => void;
 }
 
 export function WorkspaceHeader({
@@ -279,11 +200,9 @@ export function WorkspaceHeader({
   totalMessagesRead,
   allChatsCount,
   onRefresh,
-  onTogglePause,
-  onLogout,
 }: WorkspaceHeaderProps) {
   return (
-    <header className="h-13 shrink-0 bg-[#0D0D10] border-b border-white/[0.08] px-4 sm:px-6 flex items-center justify-between gap-4">
+    <header className="h-13 shrink-0 sticky top-0 z-30 bg-[#0D0D10]/95 backdrop-blur-md border-b border-white/[0.08] px-4 sm:px-6 flex items-center justify-between gap-4">
       <div className="flex items-center gap-3 min-w-0">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
@@ -305,35 +224,14 @@ export function WorkspaceHeader({
         </span>
       </div>
 
-      <div className="flex items-center gap-2 shrink-0">
-        <button
-          type="button"
-          onClick={onRefresh}
-          className="h-7 px-2.5 rounded-md border border-white/[0.08] bg-[#141417] hover:bg-[#1C1C20] text-[#B4B2AC] hover:text-white text-[11px] font-mono flex items-center gap-1.5 transition-colors cursor-pointer"
-        >
-          <RefreshCw className="h-3 w-3" aria-hidden="true" />
-          <span className="hidden sm:inline">Sync</span>
-        </button>
-        <button
-          type="button"
-          onClick={onTogglePause}
-          className={`lg:hidden h-7 px-2.5 rounded-md text-[11px] font-medium border cursor-pointer ${
-            isPaused
-              ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
-              : "border-white/10 bg-[#141417] text-[#B4B2AC]"
-          }`}
-        >
-          {isPaused ? "Resume" : "Pause"}
-        </button>
-        <button
-          type="button"
-          onClick={onLogout}
-          aria-label="Sign out"
-          className="lg:hidden h-7 w-7 rounded-md border border-white/[0.08] bg-[#141417] text-[#B4B2AC] flex items-center justify-center"
-        >
-          <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-        </button>
-      </div>
+      <button
+        type="button"
+        onClick={onRefresh}
+        className="h-7 px-2.5 rounded-md border border-white/[0.08] bg-[#141417] hover:bg-[#1C1C20] text-[#B4B2AC] hover:text-white text-[11px] font-mono flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+      >
+        <RefreshCw className="h-3 w-3" aria-hidden="true" />
+        <span className="hidden sm:inline">Sync</span>
+      </button>
     </header>
   );
 }

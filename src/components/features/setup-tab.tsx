@@ -1,10 +1,13 @@
 "use client";
 
 import React, { useState } from "react";
+import { LogOut, Pause, Play } from "lucide-react";
 import { DashboardState } from "./dashboard-types";
 
 interface SetupTabProps {
   data: DashboardState | null;
+  ownerEmail: string | null;
+  isPaused: boolean;
   voiceDraft: string;
   voiceDirty: boolean;
   onChangeVoiceDraft: (val: string) => void;
@@ -12,12 +15,16 @@ interface SetupTabProps {
   onReanalyzeStyle: () => Promise<void>;
   onTrainSamples: (samplesText: string) => Promise<void>;
   onUpdateDefaultTone: (tone: string) => Promise<void>;
+  onTogglePause: () => Promise<void>;
   onToggleFocus: () => Promise<void>;
   onToggleMorningBrief: () => Promise<void>;
+  onLogout: () => Promise<void>;
 }
 
 export function SetupTab({
   data,
+  ownerEmail,
+  isPaused,
   voiceDraft,
   voiceDirty,
   onChangeVoiceDraft,
@@ -25,8 +32,10 @@ export function SetupTab({
   onReanalyzeStyle,
   onTrainSamples,
   onUpdateDefaultTone,
+  onTogglePause,
   onToggleFocus,
   onToggleMorningBrief,
+  onLogout,
 }: SetupTabProps) {
   const [sampleBatch, setSampleBatch] = useState("");
   const [voiceBusy, setVoiceBusy] = useState(false);
@@ -52,7 +61,7 @@ export function SetupTab({
   };
 
   return (
-    <div className="grid grid-cols-1 xl:grid-cols-12 min-h-full">
+    <div className="grid grid-cols-1 xl:grid-cols-12">
       {/* Left: Voice DNA & Training */}
       <section className="xl:col-span-7 xl:border-r border-white/[0.08] p-5 sm:p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -133,14 +142,46 @@ export function SetupTab({
         </div>
       </section>
 
-      {/* Right: Automation Switches + 6-Layer Anti-Ban Spec */}
+      {/* Right: Controls, Automations, Anti-Ban & Account Sign Out */}
       <div className="xl:col-span-5 bg-[#0B0B0E] border-t xl:border-t-0 border-white/[0.08] divide-y divide-white/[0.08]">
         <section className="p-5 sm:p-6 space-y-4">
           <h2 className="font-mono text-[11px] uppercase tracking-wider text-[#8B8A84]">
-            Automations
+            Controls &amp; Automations
           </h2>
 
+          {/* Assistant Kill Switch */}
           <div className="flex items-center justify-between gap-3">
+            <div>
+              <div className="text-sm font-medium text-[#F5F4F0]">Assistant Status</div>
+              <p className="text-xs text-[#8B8A84] mt-0.5">
+                {isPaused
+                  ? "Paused — Ira ignores all incoming triggers until resumed."
+                  : "Active — Ira responds to your triggers across WhatsApp."}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void onTogglePause()}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 ${
+                isPaused
+                  ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25"
+                  : "bg-rose-500/12 text-rose-300 border border-rose-500/30 hover:bg-rose-500/20"
+              }`}
+            >
+              {isPaused ? (
+                <>
+                  <Play className="h-3 w-3 fill-current" aria-hidden="true" /> Resume
+                </>
+              ) : (
+                <>
+                  <Pause className="h-3 w-3" aria-hidden="true" /> Pause
+                </>
+              )}
+            </button>
+          </div>
+
+          {/* Focus Mode */}
+          <div className="flex items-center justify-between gap-3 pt-3 border-t border-white/[0.06]">
             <div>
               <div className="text-sm font-medium text-[#F5F4F0]">Focus / Exam Mode</div>
               <p className="text-xs text-[#8B8A84] mt-0.5">
@@ -160,6 +201,7 @@ export function SetupTab({
             </button>
           </div>
 
+          {/* Morning Brief */}
           <div className="flex items-center justify-between gap-3 pt-3 border-t border-white/[0.06]">
             <div>
               <div className="text-sm font-medium text-[#F5F4F0]">Daily Morning Brief</div>
@@ -187,6 +229,7 @@ export function SetupTab({
           </p>
         </section>
 
+        {/* 6-Layer Anti-Ban Shield */}
         <section className="p-5 sm:p-6 space-y-3">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <h2 className="font-mono text-[11px] uppercase tracking-wider text-[#8B8A84]">
@@ -220,6 +263,26 @@ export function SetupTab({
               </div>
             ))}
           </div>
+        </section>
+
+        {/* Account & Sign Out */}
+        <section className="p-5 sm:p-6 flex items-center justify-between gap-4">
+          <div className="min-w-0">
+            <div className="font-mono text-[10px] uppercase tracking-wider text-[#8B8A84]">
+              Signed-in Owner
+            </div>
+            <div className="text-sm font-medium text-[#F5F4F0] truncate mt-0.5">
+              {ownerEmail || "Authorized Owner"}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void onLogout()}
+            className="h-8 px-3 rounded-md border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+          >
+            <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Sign out</span>
+          </button>
         </section>
       </div>
     </div>
