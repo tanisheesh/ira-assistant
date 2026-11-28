@@ -92,15 +92,18 @@ export async function dispatchWhatsAppMessage(payload: {
 
   const workerUrl = process.env.WA_WORKER_URL;
   const secret = process.env.BRIDGE_SECRET || "ira-super-secret-key-change-me";
+  const hfToken = process.env.WA_WORKER_HF_TOKEN;
 
   if (workerUrl) {
     try {
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+        "x-bridge-secret": secret,
+        Authorization: hfToken ? `Bearer ${hfToken}` : `Bearer ${secret}`,
+      };
       const res = await fetch(`${workerUrl.replace(/\/$/, "")}/send`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${secret}`,
-        },
+        headers,
         body: JSON.stringify(payload),
       });
       if (res.ok) return true;

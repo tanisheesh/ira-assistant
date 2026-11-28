@@ -879,7 +879,11 @@ const server = http.createServer(async (req, res) => {
 
   if (req.url === "/send" && req.method === "POST") {
     const authHeader = req.headers.authorization || "";
-    if (authHeader !== `Bearer ${bridgeSecret}`) {
+    const bridgeHeader = req.headers["x-bridge-secret"] || "";
+    if (
+      authHeader !== `Bearer ${bridgeSecret}` &&
+      bridgeHeader !== bridgeSecret
+    ) {
       res.writeHead(401, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ error: "Unauthorized" }));
       return;
