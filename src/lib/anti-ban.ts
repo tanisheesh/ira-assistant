@@ -35,15 +35,12 @@ export function setWorkerLockOwnerLabel(owner: string | null) {
 }
 
 /**
- * Layer 1: Authentic standard browser/desktop tuples (never advertises "Bot" or "AI").
- * - Web tuple for standard linked sessions (`syncFullHistory: false`)
- * - Desktop tuple for full A-to-Z history sync sessions (`syncFullHistory: true`, matches WhatsApp Desktop subplatform)
+ * Layer 1: Authentic standard Chrome browser tuple (never advertises "Bot" or "AI").
+ * Uses Ubuntu Chrome (`WEB_BROWSER` subplatform) which works with `syncFullHistory: true`
+ * without triggering WhatsApp's 428 Desktop subplatform rejection.
  */
-export function getAuthenticBrowserTuple(fullHistoryDesktop = false): [string, string, string] {
-  if (fullHistoryDesktop) {
-    return ["Mac OS", "Desktop", "14.4.1"];
-  }
-  return ["Windows", "Chrome", "131.0.6778.109"];
+export function getAuthenticBrowserTuple(): [string, string, string] {
+  return ["Ubuntu", "Chrome", "22.04.4"];
 }
 
 /**

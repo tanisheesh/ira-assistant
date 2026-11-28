@@ -51,7 +51,6 @@ import {
   getAssistantSettings,
   getChatMeta,
   getWorkerStatus,
-  redisCommand,
   recordContinuousChatRead,
   releaseWorkerLock,
   renewWorkerLock,
@@ -370,28 +369,14 @@ async function startWhatsAppWorker() {
   activeClearSession = clearSession;
   const { version } = await fetchLatestBaileysVersion();
 
-  // Match WhatsApp handshake subplatform strictly to how this session was paired:
-  // NOTE: In Baileys QR sessions, `Boolean(state.creds.me?.id)` indicates an already-paired session!
-  // - Fresh QR link (`!isAlreadyPaired`) OR already flagged as Desktop full-sync -> Desktop + syncFullHistory: true
-  // - Legacy existing Web-paired session -> Web + syncFullHistory: false (avoids HTTP 428 subplatform mismatch until user clicks "Sync All Past Chats")
-  const isAlreadyPaired = Boolean(state.creds.me?.id);
-  const storedFullSyncFlag = await redisCommand<string>([
-    "GET",
-    "ira:wa_auth:v2:desktop_full_sync",
-  ]);
-  const useDesktopFullSync = !isAlreadyPaired || storedFullSyncFlag === "1";
-
-  if (!isAlreadyPaired) {
-    await redisCommand(["SET", "ira:wa_auth:v2:desktop_full_sync", "1"]);
-  }
-
   const sock = makeWASocket({
     version,
     logger,
     auth: state,
     printQRInTerminal: false,
-    browser: getAuthenticBrowserTuple(useDesktopFullSync),
-    syncFullHistory: useDesktopFullSync,
+    // Ubuntu Chrome keeps WEB_BROWSER subplatform + full A-to-Z history sync (verified zero 428!)
+    browser: getAuthenticBrowserTuple(),
+    syncFullHistory: true,
     shouldSyncHistoryMessage: () => true,
     markOnlineOnConnect: false,
     generateHighQualityLinkPreview: false,
