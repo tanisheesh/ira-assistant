@@ -1,5 +1,6 @@
 import { callAIJson } from "./ai-client";
 import { sleep } from "./anti-ban";
+import { parseWhatsAppTxtExport } from "./history-txt-parser";
 import { logger } from "./logger";
 import { getOwnerName } from "./mentions";
 import { analyzeAndUpdateVoiceDna, isGoodStyleSample } from "./persona";
@@ -499,7 +500,6 @@ export async function importWhatsAppTxtExport(params: {
   styleSamplesAdded: number;
 }> {
   const ownerName = getOwnerName();
-  const ownerLower = ownerName.toLowerCase();
   const cleanChatName =
     params.chatName
       .replace(/^WhatsApp Chat with\s+/i, "")
@@ -507,83 +507,13 @@ export async function importWhatsAppTxtExport(params: {
       .trim() || "Imported Chat";
   const chatId = `import_${cleanChatName.toLowerCase().replace(/[^a-z0-9]+/g, "_")}@imported`;
 
-  // Matches both Android ("12/05/2025, 2:15 pm - Tanish: hello") and iOS ("[12/05/25, 2:15:30 PM] Tanish: hello")
-  const lineRegex =
-    /^(?:\[)?(\d{1,2}\/\d{1,2}\/\d{2,4}),?\s+(\d{1,2}:\d{2}(?::\d{2})?(?:\s*[aApP][mM])?)(?:\]\s*|\s*-\s*)([^:]+):\s*(.+)$/;
-
-  const lines = params.rawText.split(/\r?\n/);
-  const parsed: HistoricalMessageRecord[] = [];
-  let idx = 0;
-
-  for (const rawLine of lines) {
-    const line = rawLine.replace(/^\u200e/, "").trim();
-    if (!line) continue;
-    const match = line.match(lineRegex);
-    if (!match) {
-      // Continuation line of previous multi-line message
-      if (parsed.length > 0 && parsed[parsed.length - 1].text.length < 400) {
-        parsed[parsed.length - 1].text += ` ${line}`;
-      }
-      continue;
-    }
-
-    const [, dateStr, timeStr, rawSender, body] = match;
-    if (
-      /<media omitted>|this message was deleted|messages and calls are end-to-end encrypted/i.test(
-        body
-      )
-    ) {
-      continue;
-    }
-
-    const senderName = rawSender.trim();
-    const fromMe =
-      senderName.toLowerCase().includes(ownerLower) || senderName.toLowerCase() === "you";
-
-    // Parse dd/mm/yy (India/default) vs mm/dd/yy (US) + real message time!
-    let timestampISO = new Date().toISOString();
-    const dateParts = dateStr.split("/").map((n) => parseInt(n, 10));
-    if (dateParts.length === 3) {
-      const yr = dateParts[2] < 100 ? 2000 + dateParts[2] : dateParts[2];
-      // If second number > 12, it's US MM/DD/YY; otherwise default to Indian DD/MM/YY
-      const isUSFormat = dateParts[1] > 12 && dateParts[0] <= 12;
-      const month = isUSFormat ? dateParts[0] : dateParts[1];
-      const day = isUSFormat ? dateParts[1] : dateParts[0];
-
-      // Parse timeStr (e.g. "2:15 pm", "14:30:05")
-      let hh = 12;
-      let mm = 0;
-      const tm = timeStr.match(/(\d{1,2}):(\d{2})(?::\d{2})?\s*([aApP][mM])?/);
-      if (tm) {
-        hh = parseInt(tm[1], 10);
-        mm = parseInt(tm[2], 10);
-        const mer = tm[3]?.toLowerCase();
-        if (mer === "pm" && hh < 12) hh += 12;
-        if (mer === "am" && hh === 12) hh = 0;
-      }
-
-      const parsedDate = new Date(
-        `${yr}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}T${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}:00+05:30`
-      );
-      if (!Number.isNaN(parsedDate.getTime())) {
-        timestampISO = parsedDate.toISOString();
-      }
-    }
-
-    parsed.push({
-      messageId: `txt_${Date.now()}_${idx++}`,
-      chatId,
-      chatName: cleanChatName,
-      isGroup: params.isGroup ?? true,
-      senderName: fromMe ? ownerName : senderName,
-      senderJid: fromMe
-        ? "owner@imported"
-        : `${senderName.toLowerCase().replace(/\s+/g, "_")}@imported`,
-      fromMe,
-      text: body.trim(),
-      timestampISO,
-    });
-  }
+  const parsed = parseWhatsAppTxtExport({
+    chatId,
+    chatName: cleanChatName,
+    rawText: params.rawText,
+    isGroup: params.isGroup ?? true,
+    ownerName,
+  });
 
   if (parsed.length === 0) {
     return { messagesParsed: 0, memoriesSaved: 0, styleSamplesAdded: 0 };

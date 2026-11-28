@@ -2,7 +2,6 @@ import "dotenv/config";
 import os from "os";
 import makeWASocket, {
   DisconnectReason,
-  downloadMediaMessage,
   fetchLatestBaileysVersion,
   jidNormalizedUser,
   WAMessage,
@@ -10,7 +9,6 @@ import makeWASocket, {
 import pino from "pino";
 import QRCode from "qrcode";
 import qrcodeTerminal from "qrcode-terminal";
-import { transcribeAudioWithGroqWhisper } from "../lib/ai-client";
 import {
   calculateReadingDelayMs,
   calculateTypingDelayMs,
@@ -35,6 +33,7 @@ import {
   resolveFormattedPhone,
   resolveSavedDisplayName,
 } from "../lib/contacts";
+import { validateProductionEnv } from "../lib/env";
 import {
   HistoricalMessageRecord,
   ingestHistoricalBatch,
@@ -71,16 +70,23 @@ import {
   getHistorySyncState,
   getWorkerStatus,
   healStoredChatsAndFeed,
-  isRedisConfigured,
   recordContinuousChatRead,
-  redisCommand,
   releaseWorkerLock,
   renewWorkerLock,
   updateHistorySyncState,
   updateWorkerStatus,
   upsertChatMeta,
 } from "../lib/store";
+import {
+  groupMetaCache,
+  hydrateAllParticipatingGroups,
+  markContactUpsertReceived,
+  resolveContactName,
+  resolveGroupInfo,
+  syncPhonebookFromWhatsApp,
+} from "./group-sync";
 import { createWorkerHttpServer } from "./http-bridge";
+import { extractLiveMediaAttachments } from "./media-handler";
 import { extractMessageDetails, isIgnoredChatJid } from "./message-extractor";
 
 const logger = pino({ level: "silent" });
@@ -99,233 +105,8 @@ let totalMessagesRead = 0;
 let lastMessageReadAt: string | null = null;
 let statusMetricsDirty = false;
 let lastOnDemandBackfillAt = 0;
-let lastContactUpsertAt = 0;
 const backfilledThisSession = new Set<string>();
 const focusAutoRepliedChats = new Map<string, number>();
-
-const groupMetaCache = new Map<
-  string,
-  {
-    name: string;
-    participants: Record<string, string>;
-    participantJids: string[];
-    fetchedAt: number;
-  }
->();
-const GROUP_META_TTL_MS = 6 * 3600_000;
-
-function resolveContactName(jid?: string | null, pushName?: string | null): string | undefined {
-  if (jid && pushName && pushName.trim()) {
-    registerContactRecord({ id: jid, notify: pushName.trim() });
-  }
-  if (jid) {
-    const saved = resolveSavedDisplayName(jid);
-    if (saved) return saved;
-  }
-  return pushName?.trim() && /[a-zA-Z]/.test(pushName) ? pushName.trim() : undefined;
-}
-
-/**
- * Pulls a fresh snapshot of Tanish's ENTIRE WhatsApp phonebook (`critical_unblock_low`)
- * with event-settle debounce (waits until contacts.upsert finishes streaming!) + heals
- * ALL numeric LID DM names AND numeric @LID mentions inside all 249 dossiers!
- */
-async function syncPhonebookFromWhatsApp(sock: ReturnType<typeof makeWASocket>): Promise<{
-  savedPhonebookNames: number;
-  chatsHealed: number;
-  dossiersHealed: number;
-  feedHealed: number;
-}> {
-  try {
-    console.log("📒 [Phonebook Sync] Resyncing saved contacts snapshot...");
-    await sock.authState.keys.set({
-      "app-state-sync-version": { critical_unblock_low: null },
-    });
-    await sock.resyncAppState(["critical_unblock_low"], true);
-
-    // Event-settle debounce: wait until contacts.upsert stops arriving for 2s (max 12s)
-    const waitStart = Date.now();
-    await sleep(1800);
-    while (Date.now() - lastContactUpsertAt < 1800 && Date.now() - waitStart < 12_000) {
-      await sleep(500);
-    }
-
-    await flushContactBook();
-    const healed = await healStoredChatsAndFeed(
-      (cid) => resolveSavedDisplayName(cid) || resolveFormattedPhone(cid),
-      (summary, pNames) => humanizeTextMentions(summary, pNames || {})
-    );
-    const stats = getContactBookStats();
-    console.log(
-      `📒 [Phonebook Sync] Done! savedNames=${stats.savedPhonebookNames}, chatsHealed=${healed.chatsHealed}, dossiersHealed=${healed.dossiersHealed}, feedHealed=${healed.feedHealed}`
-    );
-    return {
-      savedPhonebookNames: stats.savedPhonebookNames,
-      ...healed,
-    };
-  } catch (err) {
-    console.warn("[Phonebook Sync] Error:", err);
-    return {
-      savedPhonebookNames: getContactBookStats().savedPhonebookNames,
-      chatsHealed: 0,
-      dossiersHealed: 0,
-      feedHealed: 0,
-    };
-  }
-}
-
-const GROUP_HYDRATION_INTERVAL_MS = 24 * 3600_000;
-const GROUP_HYDRATION_REDIS_KEY = "ira:worker:groups:hydratedAt";
-
-async function hydrateAllParticipatingGroups(sock: ReturnType<typeof makeWASocket>) {
-  try {
-    // Anti-Ban Shield: avoid firing heavy groupFetchAllParticipating() IQ query on every reconnect!
-    const existingMeta = await getAllChatMeta(false);
-    const cachedGroups = Object.values(existingMeta).filter((m) => m.isGroup);
-    if (cachedGroups.length > 0 && isRedisConfigured()) {
-      const lastHydratedRaw = await redisCommand<string>(["GET", GROUP_HYDRATION_REDIS_KEY]);
-      const lastHydratedMs = lastHydratedRaw ? Number(lastHydratedRaw) : 0;
-      if (lastHydratedMs > 0 && Date.now() - lastHydratedMs < GROUP_HYDRATION_INTERVAL_MS) {
-        // Hydrate RAM groupMetaCache from Redis with ZERO WhatsApp IQ traffic!
-        for (const g of cachedGroups) {
-          groupMetaCache.set(g.chatId, {
-            name: g.name,
-            participants: g.participantNames || {},
-            participantJids: g.participantJids || [],
-            fetchedAt: lastHydratedMs,
-          });
-        }
-        console.log(
-          `📚 Loaded ${cachedGroups.length} cached WhatsApp groups from Redis (0 IQ calls).`
-        );
-        return;
-      }
-    }
-
-    const groups = await sock.groupFetchAllParticipating();
-    let count = 0;
-    for (const [jid, meta] of Object.entries(groups)) {
-      if (!jid || !meta?.subject) continue;
-      const participants: Record<string, string> = {};
-      const participantJids: string[] = [];
-      for (const p of meta.participants || []) {
-        registerContactRecord({
-          id: p.id,
-          lid: p.lid,
-          jid: p.jid,
-          name: p.name,
-          notify: p.notify,
-          verifiedName: p.verifiedName,
-        });
-        const norm = normalizeJid(p.id);
-        participantJids.push(norm);
-        const bare = getBareIdFromJid(norm);
-        const known =
-          resolveSavedDisplayName(norm) ||
-          resolveSavedDisplayName(p.lid) ||
-          resolveSavedDisplayName(p.jid);
-        if (known) {
-          participants[norm] = known;
-          participants[bare] = known;
-        }
-      }
-      groupMetaCache.set(jid, {
-        name: meta.subject,
-        participants,
-        participantJids,
-        fetchedAt: Date.now(),
-      });
-      await upsertChatMeta(
-        jid,
-        {
-          name: meta.subject,
-          isGroup: true,
-          participantNames: participants,
-          participantJids,
-        },
-        false
-      );
-      count++;
-    }
-    await flushDirtyChatHistories();
-    await flushContactBook();
-    if (isRedisConfigured()) {
-      await redisCommand(["SET", GROUP_HYDRATION_REDIS_KEY, String(Date.now()), "EX", 48 * 3600]);
-    }
-    console.log(`📚 Hydrated ${count} WhatsApp groups into live context registry.`);
-  } catch (err) {
-    console.warn("[IraWorker] Group hydration skipped:", err);
-  }
-}
-
-async function resolveGroupInfo(
-  sock: ReturnType<typeof makeWASocket>,
-  chatId: string
-): Promise<{
-  name: string;
-  participants: Record<string, string>;
-  participantJids: string[];
-}> {
-  const cached = groupMetaCache.get(chatId);
-  if (cached && Date.now() - cached.fetchedAt < GROUP_META_TTL_MS) {
-    return {
-      name: cached.name,
-      participants: cached.participants,
-      participantJids: cached.participantJids,
-    };
-  }
-
-  try {
-    const meta = await sock.groupMetadata(chatId);
-    const participants: Record<string, string> = {};
-    const participantJids: string[] = [];
-    for (const p of meta.participants || []) {
-      registerContactRecord({
-        id: p.id,
-        lid: p.lid,
-        jid: p.jid,
-        name: p.name,
-        notify: p.notify,
-        verifiedName: p.verifiedName,
-      });
-      const norm = normalizeJid(p.id);
-      participantJids.push(norm);
-      const bare = getBareIdFromJid(norm);
-      const known =
-        resolveSavedDisplayName(norm) ||
-        resolveSavedDisplayName(p.lid) ||
-        resolveSavedDisplayName(p.jid);
-      if (known) {
-        participants[norm] = known;
-        participants[bare] = known;
-      }
-    }
-    const entry = {
-      name: meta.subject || `Group (${chatId.slice(0, 8)})`,
-      participants,
-      participantJids,
-      fetchedAt: Date.now(),
-    };
-    groupMetaCache.set(chatId, entry);
-    await upsertChatMeta(
-      chatId,
-      {
-        name: entry.name,
-        isGroup: true,
-        participantNames: participants,
-        participantJids,
-      },
-      false
-    );
-    return { name: entry.name, participants, participantJids };
-  } catch {
-    return {
-      name: cached?.name || `Group (${chatId.slice(0, 8)})`,
-      participants: cached?.participants || {},
-      participantJids: cached?.participantJids || [],
-    };
-  }
-}
 
 /**
  * Anti-Ban Protected Outgoing WhatsApp Message Dispatcher (with Per-Chat Async Send Mutex + Optional Quoted Reply!)
@@ -394,31 +175,6 @@ async function sendSafeWhatsAppMessage(payload: {
       return false;
     }
   });
-}
-
-/**
- * Helper to download a WhatsApp audio or image media buffer safely (caps at 12MB)
- */
-async function downloadMediaBufferSafe(
-  msgObj: WAMessage,
-  sock: ReturnType<typeof makeWASocket>
-): Promise<Buffer | null> {
-  try {
-    const buf = (await downloadMediaMessage(
-      msgObj,
-      "buffer",
-      {},
-      {
-        logger,
-        reuploadRequest: sock.updateMediaMessage,
-      }
-    )) as Buffer;
-    if (!buf || buf.length === 0 || buf.length > 12 * 1024 * 1024) return null;
-    return buf;
-  } catch (err) {
-    console.warn("[IraMedia] Media download failed:", err);
-    return null;
-  }
 }
 
 async function startWhatsAppWorker() {
@@ -501,7 +257,7 @@ async function startWhatsAppWorker() {
   sock.ev.on("creds.update", saveCreds);
 
   sock.ev.on("contacts.upsert", (contacts) => {
-    lastContactUpsertAt = Date.now();
+    markContactUpsertReceived();
     for (const c of contacts) {
       registerContactRecord({
         id: c.id,
@@ -515,7 +271,7 @@ async function startWhatsAppWorker() {
   });
 
   sock.ev.on("contacts.update", (updates) => {
-    lastContactUpsertAt = Date.now();
+    markContactUpsertReceived();
     for (const c of updates) {
       registerContactRecord({
         id: c.id,
@@ -566,7 +322,7 @@ async function startWhatsAppWorker() {
       const ownerJid = sock.user?.id ? jidNormalizedUser(sock.user.id) : undefined;
 
       if (contacts && contacts.length > 0) {
-        lastContactUpsertAt = Date.now();
+        markContactUpsertReceived();
         for (const c of contacts) {
           registerContactRecord({
             id: c.id,
@@ -915,83 +671,21 @@ async function startWhatsAppWorker() {
           }
         }
 
-        // 🎙️ Voice Note Transcription (Groq Whisper FREE!):
-        // - If Tanish sends a live voice note -> transcribe so he can speak "Ira remind..." directly!
-        // - If Tanish quotes someone's voice note & writes "ira" -> transcribe the quoted voice note!
-        let voiceTranscript: string | undefined;
-        let quotedVoiceTranscript: string | undefined;
-        let imageBase64: string | undefined;
-        let imageMimeType: string | undefined;
-
-        if (!isHistoricalCatchup && fromMe && details.hasAudio) {
-          const buf = await downloadMediaBufferSafe(msg, sock);
-          if (buf) {
-            const tr = await transcribeAudioWithGroqWhisper(buf, details.audioMimeType);
-            if (tr) {
-              voiceTranscript = tr;
-              console.log(`🎙️ [Whisper Voice Command] "${tr.slice(0, 90)}"`);
-            }
-          }
-        }
-
-        if (
-          !isHistoricalCatchup &&
-          fromMe &&
-          details.quotedHasAudio &&
-          details.quotedMsg &&
-          /\bira\b/i.test(details.text || "")
-        ) {
-          const syntheticQuoted = {
-            key: {
-              remoteJid: chatId,
-              id: details.quotedStanzaId || `q_${msgId}`,
-              participant: details.quotedSenderJid,
-            },
-            message: details.quotedMsg,
-          } as WAMessage;
-          const buf = await downloadMediaBufferSafe(syntheticQuoted, sock);
-          if (buf) {
-            const tr = await transcribeAudioWithGroqWhisper(
-              buf,
-              details.quotedMsg.audioMessage?.mimetype || "audio/ogg"
-            );
-            if (tr) {
-              quotedVoiceTranscript = tr;
-              console.log(`🎙️ [Whisper Quoted Voice] "${tr.slice(0, 90)}"`);
-            }
-          }
-        }
-
-        // 📸 Image / Screenshot Vision (when Tanish invokes Ira with an image or quoting an image!)
-        const invokesIraText =
-          /\bira\b/i.test(details.text || "") ||
-          (!isGroup &&
-            ((ownerJid && normalizeJid(chatId) === ownerJid) ||
-              (ownerLid && normalizeJid(chatId) === ownerLid)));
-
-        if (!isHistoricalCatchup && fromMe && invokesIraText) {
-          if (details.hasImage) {
-            const buf = await downloadMediaBufferSafe(msg, sock);
-            if (buf) {
-              imageBase64 = buf.toString("base64");
-              imageMimeType = details.imageMimeType;
-            }
-          } else if (details.quotedHasImage && details.quotedMsg) {
-            const syntheticQuoted = {
-              key: {
-                remoteJid: chatId,
-                id: details.quotedStanzaId || `qi_${msgId}`,
-                participant: details.quotedSenderJid,
-              },
-              message: details.quotedMsg,
-            } as WAMessage;
-            const buf = await downloadMediaBufferSafe(syntheticQuoted, sock);
-            if (buf) {
-              imageBase64 = buf.toString("base64");
-              imageMimeType = details.quotedImageMime;
-            }
-          }
-        }
+        // 🎙️ Voice Note Transcription (Groq Whisper FREE) & 📸 Image/Screenshot Vision
+        const { voiceTranscript, quotedVoiceTranscript, imageBase64, imageMimeType } =
+          await extractLiveMediaAttachments({
+            msg,
+            msgId,
+            chatId,
+            isGroup,
+            fromMe,
+            isHistoricalCatchup,
+            details,
+            ownerJid,
+            ownerLid,
+            sock,
+            baileysLogger: logger,
+          });
 
         const displayBody = voiceTranscript
           ? `[Voice]: ${voiceTranscript}`
@@ -1325,6 +1019,12 @@ process.on("SIGINT", () => void gracefulShutdown("SIGINT"));
 process.on("SIGTERM", () => void gracefulShutdown("SIGTERM"));
 
 server.listen(port, "0.0.0.0", () => {
+  const envCheck = validateProductionEnv();
+  if (!envCheck.ok) {
+    appLogger.warn("IraWorker", "Missing production env vars", {
+      missing: envCheck.missing.join(", "),
+    });
+  }
   console.log(`🌐 Ira Worker HTTP Health & Bridge listening on 0.0.0.0:${port}`);
   startWhatsAppWorker().catch(console.error);
 });
