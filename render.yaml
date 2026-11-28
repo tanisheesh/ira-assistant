@@ -4,7 +4,7 @@ services:
     runtime: node
     region: singapore
     plan: free
-    buildCommand: npm install --no-audit --no-fund
+    buildCommand: corepack enable && pnpm install --frozen-lockfile
     startCommand: node --import tsx src/worker/index.ts
     healthCheckPath: /health
     envVars:

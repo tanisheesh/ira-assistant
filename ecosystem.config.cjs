@@ -2,8 +2,8 @@ module.exports = {
   apps: [
     {
       name: "ira-whatsapp-worker",
-      script: "npm",
-      args: "run worker",
+      script: "node",
+      args: "--import tsx src/worker/index.ts",
       cwd: __dirname,
       instances: 1, // CRITICAL (Anti-Ban): NEVER run >1 instance for the same WhatsApp account
       exec_mode: "fork",

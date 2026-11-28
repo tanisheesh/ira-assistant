@@ -1,22 +1,21 @@
 # Lightweight Node.js 22 Alpine image for 24/7 Ira WhatsApp Worker
-# Optimized for HuggingFace Spaces (Docker UID 1000, port 7860), VPS, or Cloud Run
 FROM node:22-alpine
 
 WORKDIR /app
 
-RUN apk add --no-cache git
+RUN apk add --no-cache git && corepack enable
 
-COPY package.json ./
-RUN npm install --omit=dev --no-audit --no-fund
+COPY package.json pnpm-lock.yaml ./
+RUN pnpm install --prod --frozen-lockfile
 
 COPY tsconfig.json ./
 COPY src ./src
 
-# Make writable for non-root UID 1000 used by HuggingFace Spaces
+# Make writable for non-root UID 1000 containers
 RUN mkdir -p /app/.data && chmod -R 777 /app/.data
 
-ENV PORT=7860
+ENV PORT=4000
 ENV NODE_ENV=production
-EXPOSE 7860
+EXPOSE 4000
 
-CMD ["npm", "run", "worker"]
+CMD ["node", "--import", "tsx", "src/worker/index.ts"]
