@@ -1,0 +1,161 @@
+import crypto from "crypto";
+import http from "http";
+import { z } from "zod";
+import { logger } from "../lib/logger";
+
+const MAX_BODY_BYTES = 64 * 1024;
+
+const workerSendSchema = z.object({
+  chatId: z.string().trim().min(1).max(200),
+  text: z.string().trim().min(1).max(16_000),
+  mentions: z.array(z.string().trim().min(1).max(160)).max(100).optional(),
+});
+
+export interface WorkerBridgeDeps {
+  getHealthPayload: () => Record<string, unknown>;
+  isConnected: () => boolean;
+  onSyncContacts: () => Promise<Record<string, unknown>>;
+  onHealDossiers: () => Promise<Record<string, unknown>>;
+  onRelinkFullSync: () => Promise<Record<string, unknown>>;
+  onSendMessage: (payload: {
+    chatId: string;
+    text: string;
+    mentions?: string[];
+  }) => Promise<boolean>;
+}
+
+function isAuthorizedBridge(req: http.IncomingMessage): boolean {
+  const expected = process.env.BRIDGE_SECRET?.trim();
+  if (!expected) return false;
+
+  const safeEq = (candidate?: string): boolean => {
+    if (!candidate) return false;
+    const a = Buffer.from(candidate, "utf-8");
+    const b = Buffer.from(expected, "utf-8");
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  };
+
+  const authHeader = typeof req.headers.authorization === "string" ? req.headers.authorization : "";
+  const bearerToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+  const bridgeHeader =
+    typeof req.headers["x-bridge-secret"] === "string" ? req.headers["x-bridge-secret"].trim() : "";
+
+  return safeEq(bearerToken) || safeEq(bridgeHeader);
+}
+
+function readJsonBody(req: http.IncomingMessage): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    let size = 0;
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        reject(new Error("Payload too large"));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      try {
+        const raw = Buffer.concat(chunks).toString("utf-8");
+        resolve(raw ? JSON.parse(raw) : {});
+      } catch {
+        reject(new Error("Invalid JSON body"));
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+function sendJson(res: http.ServerResponse, status: number, body: Record<string, unknown>) {
+  res.writeHead(status, { "Content-Type": "application/json" });
+  res.end(JSON.stringify(body));
+}
+
+export function createWorkerHttpServer(deps: WorkerBridgeDeps): http.Server {
+  const allowedOrigin = process.env.NEXT_PUBLIC_APP_URL?.trim() || "https://ira.tanisheesh.in";
+
+  return http.createServer(async (req, res) => {
+    const origin = typeof req.headers.origin === "string" ? req.headers.origin : "";
+    if (origin && (origin === allowedOrigin || origin.startsWith("http://localhost:"))) {
+      res.setHeader("Access-Control-Allow-Origin", origin);
+      res.setHeader("Vary", "Origin");
+    }
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization, x-bridge-secret");
+
+    if (req.method === "OPTIONS") {
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+
+    const pathname = new URL(req.url || "/", "http://127.0.0.1").pathname;
+
+    // Public read-only liveness endpoint for Render & QStash keep-alive
+    if (req.method === "GET" && (pathname === "/health" || pathname === "/")) {
+      sendJson(res, 200, deps.getHealthPayload());
+      return;
+    }
+
+    // Central fail-closed bridge auth gate for ALL mutating worker routes
+    if (!isAuthorizedBridge(req)) {
+      sendJson(res, 401, { ok: false, error: "Unauthorized" });
+      return;
+    }
+
+    if (req.method !== "POST") {
+      sendJson(res, 405, { ok: false, error: "Method not allowed" });
+      return;
+    }
+
+    try {
+      if (pathname === "/sync-contacts") {
+        if (!deps.isConnected()) {
+          sendJson(res, 503, { ok: false, error: "WhatsApp not connected" });
+          return;
+        }
+        const result = await deps.onSyncContacts();
+        sendJson(res, 200, { ok: true, ...result });
+        return;
+      }
+
+      if (pathname === "/heal-dossiers") {
+        const result = await deps.onHealDossiers();
+        sendJson(res, 200, { ok: true, ...result });
+        return;
+      }
+
+      if (pathname === "/relink-full-sync") {
+        const result = await deps.onRelinkFullSync();
+        sendJson(res, 200, { ok: true, ...result });
+        return;
+      }
+
+      if (pathname === "/send") {
+        const raw = await readJsonBody(req);
+        const parsed = workerSendSchema.safeParse(raw);
+        if (!parsed.success) {
+          sendJson(res, 400, {
+            ok: false,
+            error: parsed.error.issues[0]?.message || "Invalid message payload",
+          });
+          return;
+        }
+        if (!deps.isConnected()) {
+          sendJson(res, 503, { ok: false, error: "WhatsApp socket not connected" });
+          return;
+        }
+        const ok = await deps.onSendMessage(parsed.data);
+        sendJson(res, ok ? 200 : 429, { ok });
+        return;
+      }
+
+      sendJson(res, 404, { ok: false, error: "Not found" });
+    } catch (err) {
+      logger.error("WorkerBridge", "Bridge request failed", err);
+      sendJson(res, 500, { ok: false, error: "Internal worker error" });
+    }
+  });
+}

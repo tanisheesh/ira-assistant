@@ -1,5 +1,4 @@
-import fs from "fs";
-import path from "path";
+import { logger } from "./logger";
 import {
   ActivityLog,
   AssistantSettings,
@@ -56,8 +55,7 @@ const KEYS = {
 const DEFAULT_PERSONA: PersonaProfile = {
   voiceDna:
     "Warm, sharp urban Indian English with effortless Hinglish cadence—short punchy replies, respectful 'Bhaiya' for seniors, witty banter with peers, zero robotic fluff.",
-  defaultTone:
-    process.env.DEFAULT_TONE === "professional" ? "professional" : "casual",
+  defaultTone: process.env.DEFAULT_TONE === "professional" ? "professional" : "casual",
   styleSamples: [],
   samplesSinceAnalysis: 0,
   lastAnalyzedAt: null,
@@ -119,14 +117,10 @@ const DEFAULT_HISTORY_SYNC: HistorySyncState = {
 };
 
 export function isRedisConfigured(): boolean {
-  return Boolean(
-    process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN
-  );
+  return Boolean(process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN);
 }
 
-export async function redisCommand<T = unknown>(
-  command: (string | number)[]
-): Promise<T | null> {
+export async function redisCommand<T = unknown>(command: (string | number)[]): Promise<T | null> {
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
   if (!url || !token) return null;
@@ -146,28 +140,19 @@ export async function redisCommand<T = unknown>(
     const data = (await res.json()) as { result: T };
     return data.result ?? null;
   } catch (err) {
-    console.error("[IraStore] Redis command error:", err);
+    logger.error("IraStore", "Redis command failed", err);
     return null;
   }
 }
 
-function getLocalStoreDir(): string {
-  try {
-    const dir = path.join(process.cwd(), ".data", "ira-store");
-    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-    return dir;
-  } catch {
-    const tmpDir = path.join("/tmp", "ira-store");
-    if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
-    return tmpDir;
-  }
-}
+const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
-function keyToFilename(key: string): string {
-  return `${key.replace(/[^a-zA-Z0-9_-]/g, "_")}.json`;
+export function isSafeRecordKey(key: string): boolean {
+  return Boolean(key) && !FORBIDDEN_KEYS.has(key);
 }
 
 const l1Cache = new Map<string, { value: unknown; loadedAt: number }>();
+const memoryKvStore = new Map<string, string>();
 
 async function readKey<T>(
   key: string,
@@ -188,21 +173,21 @@ async function readKey<T>(
         const parsed = JSON.parse(raw) as T;
         l1Cache.set(key, { value: parsed, loadedAt: now });
         return parsed;
-      } catch {
-        // fallback below
+      } catch (err) {
+        logger.warn("IraStore", "Failed to parse Redis payload", { key, err: String(err) });
       }
     }
-  }
-
-  try {
-    const filePath = path.join(getLocalStoreDir(), keyToFilename(key));
-    if (fs.existsSync(filePath)) {
-      const parsed = JSON.parse(fs.readFileSync(filePath, "utf-8")) as T;
-      l1Cache.set(key, { value: parsed, loadedAt: now });
-      return parsed;
+  } else {
+    const rawMem = memoryKvStore.get(key);
+    if (rawMem) {
+      try {
+        const parsed = JSON.parse(rawMem) as T;
+        l1Cache.set(key, { value: parsed, loadedAt: now });
+        return parsed;
+      } catch (err) {
+        logger.warn("IraStore", "Failed to parse memory store payload", { key, err: String(err) });
+      }
     }
-  } catch {
-    // ignore
   }
 
   const cloned = structuredClone(fallback);
@@ -214,15 +199,10 @@ async function writeKey<T>(key: string, value: T): Promise<void> {
   l1Cache.set(key, { value, loadedAt: Date.now() });
   const serialized = JSON.stringify(value);
 
-  try {
-    const filePath = path.join(getLocalStoreDir(), keyToFilename(key));
-    fs.writeFileSync(filePath, serialized, "utf-8");
-  } catch {
-    // ignore on read-only serverless fs
-  }
-
   if (isRedisConfigured()) {
     await redisCommand(["SET", key, serialized]);
+  } else {
+    memoryKvStore.set(key, serialized);
   }
 }
 
@@ -259,10 +239,7 @@ export async function acquireWorkerLock(
   return { acquired: false, currentOwner: existing };
 }
 
-export async function renewWorkerLock(
-  instanceId: string,
-  ttlSeconds = 25
-): Promise<boolean> {
+export async function renewWorkerLock(instanceId: string, ttlSeconds = 25): Promise<boolean> {
   if (!isRedisConfigured()) return true;
   const existing = await redisCommand<string | null>(["GET", KEYS.workerLock]);
   if (!existing || existing === instanceId) {
@@ -312,20 +289,11 @@ export async function acquireReminderFireLock(
 // SETTINGS & KILL SWITCH
 // ==========================================================
 
-export async function getAssistantSettings(
-  forceRefresh = false
-): Promise<AssistantSettings> {
-  return readKey<AssistantSettings>(
-    KEYS.settings,
-    DEFAULT_SETTINGS,
-    forceRefresh,
-    3000
-  );
+export async function getAssistantSettings(forceRefresh = false): Promise<AssistantSettings> {
+  return readKey<AssistantSettings>(KEYS.settings, DEFAULT_SETTINGS, forceRefresh, 3000);
 }
 
-export async function setAssistantPaused(
-  paused: boolean
-): Promise<AssistantSettings> {
+export async function setAssistantPaused(paused: boolean): Promise<AssistantSettings> {
   const next: AssistantSettings = {
     paused,
     updatedAt: new Date().toISOString(),
@@ -338,9 +306,7 @@ export async function setAssistantPaused(
 // FOCUS MODE & MISSED PINGS + MORNING BRIEF CONFIG
 // ==========================================================
 
-export async function getFocusMode(
-  forceRefresh = false
-): Promise<FocusModeState> {
+export async function getFocusMode(forceRefresh = false): Promise<FocusModeState> {
   const state = await readKey<FocusModeState>(
     KEYS.focusMode,
     DEFAULT_FOCUS_MODE,
@@ -356,9 +322,7 @@ export async function getFocusMode(
   return state;
 }
 
-export async function setFocusMode(
-  patch: Partial<FocusModeState>
-): Promise<FocusModeState> {
+export async function setFocusMode(patch: Partial<FocusModeState>): Promise<FocusModeState> {
   const cur = await getFocusMode(true);
   const next: FocusModeState = { ...cur, ...patch };
   await writeKey(KEYS.focusMode, next);
@@ -369,9 +333,7 @@ export async function listMissedPings(): Promise<MissedPing[]> {
   return readKey<MissedPing[]>(KEYS.missedPings, [], true);
 }
 
-export async function addMissedPing(
-  ping: Omit<MissedPing, "id">
-): Promise<void> {
+export async function addMissedPing(ping: Omit<MissedPing, "id">): Promise<void> {
   const all = await listMissedPings();
   all.unshift({
     id: `ping_${Date.now().toString(36)}`,
@@ -384,9 +346,7 @@ export async function clearMissedPings(): Promise<void> {
   await writeKey(KEYS.missedPings, []);
 }
 
-export async function getMorningBriefConfig(
-  forceRefresh = false
-): Promise<MorningBriefConfig> {
+export async function getMorningBriefConfig(forceRefresh = false): Promise<MorningBriefConfig> {
   return readKey<MorningBriefConfig>(
     KEYS.morningBrief,
     DEFAULT_MORNING_BRIEF,
@@ -414,12 +374,7 @@ export async function listReminders(
 ): Promise<ScheduledReminder[]> {
   const all = await readKey<ScheduledReminder[]>(KEYS.reminders, [], true);
   return all.filter((r) => {
-    if (
-      chatId &&
-      chatId !== "all" &&
-      r.chatId !== chatId &&
-      r.targetChatId !== chatId
-    ) {
+    if (chatId && chatId !== "all" && r.chatId !== chatId && r.targetChatId !== chatId) {
       return false;
     }
     if (status && r.status !== status) return false;
@@ -427,23 +382,17 @@ export async function listReminders(
   });
 }
 
-export async function addReminder(
-  reminder: ScheduledReminder
-): Promise<ScheduledReminder> {
+export async function addReminder(reminder: ScheduledReminder): Promise<ScheduledReminder> {
   const all = await readKey<ScheduledReminder[]>(KEYS.reminders, [], true);
   all.unshift(reminder);
   await writeKey(KEYS.reminders, all.slice(0, 300));
   return reminder;
 }
 
-export async function getDueReminders(
-  now = new Date()
-): Promise<ScheduledReminder[]> {
+export async function getDueReminders(now = new Date()): Promise<ScheduledReminder[]> {
   const all = await readKey<ScheduledReminder[]>(KEYS.reminders, [], true);
   const nowMs = now.getTime();
-  return all.filter(
-    (r) => r.status === "pending" && new Date(r.triggerAt).getTime() <= nowMs
-  );
+  return all.filter((r) => r.status === "pending" && new Date(r.triggerAt).getTime() <= nowMs);
 }
 
 export async function updateReminder(
@@ -474,10 +423,7 @@ export async function updateReminderStatus(
 // MASTER TASK LIST
 // ==========================================================
 
-export async function listTasks(
-  chatId?: string,
-  status?: TaskItem["status"]
-): Promise<TaskItem[]> {
+export async function listTasks(chatId?: string, status?: TaskItem["status"]): Promise<TaskItem[]> {
   const all = await readKey<TaskItem[]>(KEYS.tasks, [], true);
   return all.filter((t) => {
     if (chatId && chatId !== "all" && t.chatId !== chatId) return false;
@@ -501,9 +447,7 @@ export async function updateTaskStatus(
   const all = await readKey<TaskItem[]>(KEYS.tasks, [], true);
   const q = queryOrId.trim().toLowerCase();
 
-  const scoped = all.filter(
-    (t) => !chatId || chatId === "all" || t.chatId === chatId
-  );
+  const scoped = all.filter((t) => !chatId || chatId === "all" || t.chatId === chatId);
 
   let target: TaskItem | undefined;
   const numIdx = Number(q);
@@ -580,9 +524,7 @@ export async function settleExpense(
 // 3-LAYER LONG-TERM MEMORIES
 // ==========================================================
 
-export async function listAllMemories(
-  category?: MemoryCategory
-): Promise<MemoryNote[]> {
+export async function listAllMemories(category?: MemoryCategory): Promise<MemoryNote[]> {
   const all = await readKey<MemoryNote[]>(KEYS.memories, [], true);
   if (!category) return all;
   return all.filter((m) => m.category === category);
@@ -596,9 +538,7 @@ export async function upsertMemoryNote(note: MemoryNote): Promise<MemoryNote> {
   const all = await readKey<MemoryNote[]>(KEYS.memories, [], true);
   const normalizedKey = note.key.trim().toLowerCase();
   const idx = all.findIndex(
-    (m) =>
-      m.key.trim().toLowerCase() === normalizedKey &&
-      (m.chatId || "") === (note.chatId || "")
+    (m) => m.key.trim().toLowerCase() === normalizedKey && (m.chatId || "") === (note.chatId || "")
   );
 
   if (idx !== -1) {
@@ -617,9 +557,7 @@ export async function upsertMemoryNote(note: MemoryNote): Promise<MemoryNote> {
   return idx !== -1 ? all[idx] : note;
 }
 
-export async function deleteMemoryNote(
-  idOrQuery: string
-): Promise<MemoryNote | null> {
+export async function deleteMemoryNote(idOrQuery: string): Promise<MemoryNote | null> {
   const all = await readKey<MemoryNote[]>(KEYS.memories, [], true);
   const q = idOrQuery.trim().toLowerCase();
   const target = all.find(
@@ -640,9 +578,7 @@ export async function deleteMemoryNote(
 // PERSONA & STYLE DNA
 // ==========================================================
 
-export async function getPersonaProfile(
-  forceRefresh = false
-): Promise<PersonaProfile> {
+export async function getPersonaProfile(forceRefresh = false): Promise<PersonaProfile> {
   const loaded = await readKey<Partial<PersonaProfile>>(
     KEYS.persona,
     DEFAULT_PERSONA,
@@ -659,24 +595,16 @@ export async function getPersonaProfile(
   };
 }
 
-export async function savePersonaProfile(
-  patch: Partial<PersonaProfile>
-): Promise<PersonaProfile> {
+export async function savePersonaProfile(patch: Partial<PersonaProfile>): Promise<PersonaProfile> {
   const current = await getPersonaProfile(true);
   const updated: PersonaProfile = { ...current, ...patch };
   await writeKey(KEYS.persona, updated);
   return updated;
 }
 
-export async function appendStyleSample(
-  sample: StyleSample
-): Promise<PersonaProfile> {
+export async function appendStyleSample(sample: StyleSample): Promise<PersonaProfile> {
   const current = await getPersonaProfile();
-  if (
-    current.styleSamples.some(
-      (s) => s.text.toLowerCase() === sample.text.toLowerCase()
-    )
-  ) {
+  if (current.styleSamples.some((s) => s.text.toLowerCase() === sample.text.toLowerCase())) {
     return current;
   }
   const nextSamples = [sample, ...current.styleSamples].slice(0, 80);
@@ -693,7 +621,7 @@ export async function appendStyleSample(
 // ATOMIC PER-CHAT METADATA (Redis Hash) + LIVE FEED + CHAT RING BUFFER
 // ==========================================================
 
-let chatsMetaRam: Record<string, ChatMeta> | null = null;
+let chatsMetaRam: Map<string, ChatMeta> | null = null;
 const dirtyMetaChatIds = new Set<string>();
 
 let liveFeedRam: LiveFeedItem[] | null = null;
@@ -704,43 +632,60 @@ const chatHistoryRam = new Map<string, ChatHistoryEntry[]>();
 const dirtyChatIds = new Set<string>();
 const MAX_MESSAGES_PER_CHAT = 60;
 
+function chatsMetaMapToRecord(map: Map<string, ChatMeta>): Record<string, ChatMeta> {
+  const out: Record<string, ChatMeta> = Object.create(null);
+  for (const [k, v] of map.entries()) {
+    if (isSafeRecordKey(k)) {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+function recordToChatsMetaMap(record: Record<string, ChatMeta>): Map<string, ChatMeta> {
+  const map = new Map<string, ChatMeta>();
+  for (const [k, v] of Object.entries(record)) {
+    if (isSafeRecordKey(k) && v) {
+      map.set(k, v);
+    }
+  }
+  return map;
+}
+
 /**
  * Reads all ChatMeta atomically from Redis Hash (`ira:chats:meta:h:v2`),
  * seamlessly migrating once from legacy `ira:chats:meta:v2` JSON blob if needed!
  */
-export async function getAllChatMeta(
-  forceRefresh = false
-): Promise<Record<string, ChatMeta>> {
+export async function getAllChatMeta(forceRefresh = false): Promise<Record<string, ChatMeta>> {
   if (!forceRefresh && chatsMetaRam) {
-    return chatsMetaRam;
+    return chatsMetaMapToRecord(chatsMetaRam);
   }
 
   if (isRedisConfigured()) {
     const rawHash = await redisCommand<string[]>(["HGETALL", KEYS.chatsMetaHash]);
     if (Array.isArray(rawHash) && rawHash.length >= 2) {
-      const parsedMap: Record<string, ChatMeta> = {};
+      const parsedMap = new Map<string, ChatMeta>();
       for (let i = 0; i < rawHash.length; i += 2) {
         const cid = rawHash[i];
         const val = rawHash[i + 1];
-        if (!cid || !val) continue;
+        if (!cid || !val || !isSafeRecordKey(cid)) continue;
         try {
-          parsedMap[cid] = JSON.parse(val) as ChatMeta;
-        } catch {
-          // skip corrupt entry
+          parsedMap.set(cid, JSON.parse(val) as ChatMeta);
+        } catch (err) {
+          logger.warn("IraStore", "Skipping corrupt chatMeta hash entry", {
+            cid,
+            err: String(err),
+          });
         }
       }
       chatsMetaRam = parsedMap;
-      return chatsMetaRam;
+      return chatsMetaMapToRecord(chatsMetaRam);
     }
 
     // One-time seamless migration from legacy single JSON key into atomic Redis Hash
-    const legacy = await readKey<Record<string, ChatMeta>>(
-      KEYS.chatsMetaLegacy,
-      {},
-      true,
-      5000
-    );
-    const entries = Object.entries(legacy);
+    const legacy = await readKey<Record<string, ChatMeta>>(KEYS.chatsMetaLegacy, {}, true, 5000);
+    const map = recordToChatsMetaMap(legacy);
+    const entries = Array.from(map.entries());
     if (entries.length > 0) {
       for (let i = 0; i < entries.length; i += 40) {
         const chunk = entries.slice(i, i + 40);
@@ -751,32 +696,34 @@ export async function getAllChatMeta(
         await redisCommand(args);
       }
     }
-    chatsMetaRam = legacy;
-    return chatsMetaRam;
+    chatsMetaRam = map;
+    return chatsMetaMapToRecord(chatsMetaRam);
   }
 
-  chatsMetaRam = await readKey<Record<string, ChatMeta>>(
+  const stored = await readKey<Record<string, ChatMeta>>(
     KEYS.chatsMetaLegacy,
     {},
     forceRefresh,
     5000
   );
-  return chatsMetaRam;
+  chatsMetaRam = recordToChatsMetaMap(stored);
+  return chatsMetaMapToRecord(chatsMetaRam);
 }
 
 export async function getChatMeta(chatId: string): Promise<ChatMeta | null> {
-  if (chatsMetaRam && chatsMetaRam[chatId]) {
-    return chatsMetaRam[chatId];
+  if (!isSafeRecordKey(chatId)) return null;
+  if (chatsMetaRam?.has(chatId)) {
+    return chatsMetaRam.get(chatId) || null;
   }
   if (isRedisConfigured()) {
     const raw = await redisCommand<string>(["HGET", KEYS.chatsMetaHash, chatId]);
     if (raw) {
       try {
         const parsed = JSON.parse(raw) as ChatMeta;
-        if (chatsMetaRam) chatsMetaRam[chatId] = parsed;
+        if (chatsMetaRam) chatsMetaRam.set(chatId, parsed);
         return parsed;
-      } catch {
-        // fallback below
+      } catch (err) {
+        logger.warn("IraStore", "Corrupt single chatMeta entry", { chatId, err: String(err) });
       }
     }
   }
@@ -808,9 +755,7 @@ export async function upsertChatMeta(
 
   const base: ChatMeta = existing || {
     chatId,
-    name: chatId.endsWith("@g.us")
-      ? `Group (${chatId.slice(0, 8)})`
-      : "Direct Chat",
+    name: chatId.endsWith("@g.us") ? `Group (${chatId.slice(0, 8)})` : "Direct Chat",
     isGroup: chatId.endsWith("@g.us"),
     tone: "auto" as ChatToneMode,
     participantNames: {},
@@ -826,8 +771,7 @@ export async function upsertChatMeta(
     /^\+?\d{7,}$/.test(s.replace(/[\s\-()]/g, ""));
 
   const nextName =
-    patch.name &&
-    (!isNumericOrPlaceholder(patch.name) || isNumericOrPlaceholder(base.name))
+    patch.name && (!isNumericOrPlaceholder(patch.name) || isNumericOrPlaceholder(base.name))
       ? patch.name
       : base.name;
 
@@ -841,22 +785,23 @@ export async function upsertChatMeta(
     },
     participantJids:
       patch.participantJids && patch.participantJids.length > 0
-        ? Array.from(
-            new Set([...(base.participantJids || []), ...patch.participantJids])
-          )
+        ? Array.from(new Set([...(base.participantJids || []), ...patch.participantJids]))
         : base.participantJids || [],
     updatedAt: new Date().toISOString(),
   };
 
-  if (!chatsMetaRam) chatsMetaRam = {};
-  chatsMetaRam[chatId] = merged;
+  if (!isSafeRecordKey(chatId)) {
+    throw new Error("Invalid chatId");
+  }
+  if (!chatsMetaRam) chatsMetaRam = new Map<string, ChatMeta>();
+  chatsMetaRam.set(chatId, merged);
 
   if (flushImmediately) {
     dirtyMetaChatIds.delete(chatId);
     if (isRedisConfigured()) {
       await redisCommand(["HSET", KEYS.chatsMetaHash, chatId, JSON.stringify(merged)]);
     } else {
-      await writeKey(KEYS.chatsMetaLegacy, chatsMetaRam);
+      await writeKey(KEYS.chatsMetaLegacy, chatsMetaMapToRecord(chatsMetaRam));
     }
   } else {
     dirtyMetaChatIds.add(chatId);
@@ -899,7 +844,7 @@ export async function recordContinuousChatRead(params: {
     liveFeedRam.unshift({
       id: params.messageId,
       chatId: params.chatId,
-      chatName: chatsMetaRam?.[params.chatId]?.name || params.chatName,
+      chatName: chatsMetaRam?.get(params.chatId)?.name || params.chatName,
       isGroup: params.isGroup,
       senderName: params.senderName,
       fromMe: params.fromMe,
@@ -950,10 +895,7 @@ export async function healStoredChatsAndFeed(
     }
 
     if (humanizeDossier && meta.historySummary) {
-      const cleanedSummary = humanizeDossier(
-        meta.historySummary,
-        meta.participantNames
-      );
+      const cleanedSummary = humanizeDossier(meta.historySummary, meta.participantNames);
       if (cleanedSummary !== meta.historySummary) {
         nextMeta.historySummary = cleanedSummary;
         dossiersHealed++;
@@ -969,7 +911,7 @@ export async function healStoredChatsAndFeed(
   }
 
   if (toSave.length > 0) {
-    chatsMetaRam = allMeta;
+    chatsMetaRam = recordToChatsMetaMap(allMeta);
     if (isRedisConfigured()) {
       for (let i = 0; i < toSave.length; i += 40) {
         const chunk = toSave.slice(i, i + 40);
@@ -980,7 +922,7 @@ export async function healStoredChatsAndFeed(
         await redisCommand(args);
       }
     } else {
-      await writeKey(KEYS.chatsMetaLegacy, allMeta);
+      await writeKey(KEYS.chatsMetaLegacy, chatsMetaMapToRecord(chatsMetaRam));
     }
   }
 
@@ -1011,12 +953,7 @@ export async function appendChatHistory(
 ): Promise<void> {
   let list = chatHistoryRam.get(chatId);
   if (!list) {
-    list = await readKey<ChatHistoryEntry[]>(
-      `${KEYS.chatPrefix}${chatId}`,
-      [],
-      false,
-      60_000
-    );
+    list = await readKey<ChatHistoryEntry[]>(`${KEYS.chatPrefix}${chatId}`, [], false, 60_000);
     chatHistoryRam.set(chatId, list);
   }
 
@@ -1025,9 +962,7 @@ export async function appendChatHistory(
     last &&
     last.text === entry.text &&
     last.senderJid === entry.senderJid &&
-    Math.abs(
-      new Date(last.timestamp).getTime() - new Date(entry.timestamp).getTime()
-    ) < 2000
+    Math.abs(new Date(last.timestamp).getTime() - new Date(entry.timestamp).getTime()) < 2000
   ) {
     return;
   }
@@ -1052,12 +987,7 @@ export async function mergeHistoricalChatMessages(
 
   let existing = chatHistoryRam.get(chatId);
   if (!existing) {
-    existing = await readKey<ChatHistoryEntry[]>(
-      `${KEYS.chatPrefix}${chatId}`,
-      [],
-      false,
-      60_000
-    );
+    existing = await readKey<ChatHistoryEntry[]>(`${KEYS.chatPrefix}${chatId}`, [], false, 60_000);
   }
 
   const seen = new Set<string>();
@@ -1069,9 +999,7 @@ export async function mergeHistoricalChatMessages(
     combined.push(m);
   }
 
-  combined.sort(
-    (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
-  );
+  combined.sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
 
   const trimmed = combined.slice(-MAX_MESSAGES_PER_CHAT);
   chatHistoryRam.set(chatId, trimmed);
@@ -1079,9 +1007,7 @@ export async function mergeHistoricalChatMessages(
   return incoming.length;
 }
 
-export async function getHistorySyncState(
-  forceRefresh = false
-): Promise<HistorySyncState> {
+export async function getHistorySyncState(forceRefresh = false): Promise<HistorySyncState> {
   const loaded = await readKey<Partial<HistorySyncState>>(
     KEYS.historySync,
     DEFAULT_HISTORY_SYNC,
@@ -1107,26 +1033,16 @@ export async function updateHistorySyncState(
   return next;
 }
 
-export async function getChatHistory(
-  chatId: string,
-  limit = 30
-): Promise<ChatHistoryEntry[]> {
+export async function getChatHistory(chatId: string, limit = 30): Promise<ChatHistoryEntry[]> {
   let list = chatHistoryRam.get(chatId);
   if (!list) {
-    list = await readKey<ChatHistoryEntry[]>(
-      `${KEYS.chatPrefix}${chatId}`,
-      [],
-      true,
-      5000
-    );
+    list = await readKey<ChatHistoryEntry[]>(`${KEYS.chatPrefix}${chatId}`, [], true, 5000);
     chatHistoryRam.set(chatId, list);
   }
   return list.slice(-limit);
 }
 
-export async function flushDirtyChatHistories(
-  specificChatIds?: string[]
-): Promise<number> {
+export async function flushDirtyChatHistories(specificChatIds?: string[]): Promise<number> {
   const targets = specificChatIds
     ? specificChatIds.filter((id) => dirtyChatIds.has(id))
     : Array.from(dirtyChatIds);
@@ -1144,8 +1060,8 @@ export async function flushDirtyChatHistories(
   // Flush ONLY dirty chatMeta entries atomically via Redis HSET (zero full-map overwrite!)
   if (!specificChatIds && dirtyMetaChatIds.size > 0 && chatsMetaRam) {
     const dirtyEntries = Array.from(dirtyMetaChatIds)
-      .map((cid) => [cid, chatsMetaRam![cid]] as const)
-      .filter(([, val]) => Boolean(val));
+      .map((cid) => [cid, chatsMetaRam?.get(cid)] as const)
+      .filter((entry): entry is readonly [string, ChatMeta] => Boolean(entry[1]));
     dirtyMetaChatIds.clear();
 
     if (dirtyEntries.length > 0) {
@@ -1159,7 +1075,7 @@ export async function flushDirtyChatHistories(
           await redisCommand(args);
         }
       } else {
-        await writeKey(KEYS.chatsMetaLegacy, chatsMetaRam);
+        await writeKey(KEYS.chatsMetaLegacy, chatsMetaMapToRecord(chatsMetaRam));
       }
     }
   }
@@ -1176,9 +1092,7 @@ export async function flushDirtyChatHistories(
 // ACTIVITY LOGS & WORKER STATUS
 // ==========================================================
 
-export async function appendActivityLog(
-  log: Omit<ActivityLog, "id" | "timestamp">
-): Promise<void> {
+export async function appendActivityLog(log: Omit<ActivityLog, "id" | "timestamp">): Promise<void> {
   const all = await readKey<ActivityLog[]>(KEYS.logs, [], false, 5000);
   all.unshift({
     id: `log_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,

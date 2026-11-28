@@ -1,8 +1,7 @@
 import crypto from "crypto";
-import fs from "fs";
-import path from "path";
 import nodemailer from "nodemailer";
 import { NextRequest } from "next/server";
+import { logger } from "./logger";
 import { getAssistantName, getOwnerName } from "./mentions";
 import { isRedisConfigured, redisCommand } from "./store";
 
@@ -29,14 +28,11 @@ export interface SessionPayload {
 let ephemeralDevAuthSecret: string | null = null;
 
 function getAuthSecret(): string {
-  const configured =
-    process.env.AUTH_SECRET?.trim() || process.env.BRIDGE_SECRET?.trim();
+  const configured = process.env.AUTH_SECRET?.trim() || process.env.BRIDGE_SECRET?.trim();
   if (configured) return configured;
 
   if (process.env.NODE_ENV === "production") {
-    throw new Error(
-      "AUTH_SECRET or BRIDGE_SECRET must be configured in production."
-    );
+    throw new Error("AUTH_SECRET or BRIDGE_SECRET must be configured in production.");
   }
 
   if (!ephemeralDevAuthSecret) {
@@ -50,10 +46,7 @@ export function getBridgeSecret(): string | null {
 }
 
 export function getAllowedEmails(): string[] {
-  const raw =
-    process.env.DASHBOARD_ALLOWED_EMAILS ||
-    process.env.SMTP_USER ||
-    "";
+  const raw = process.env.DASHBOARD_ALLOWED_EMAILS || process.env.SMTP_USER || "";
   return raw
     .split(",")
     .map((e) => e.trim().toLowerCase())
@@ -73,10 +66,7 @@ function sha256Hex(value: string): string {
 }
 
 function hmacSign(payloadB64: string): string {
-  return crypto
-    .createHmac("sha256", getAuthSecret())
-    .update(payloadB64)
-    .digest("base64url");
+  return crypto.createHmac("sha256", getAuthSecret()).update(payloadB64).digest("base64url");
 }
 
 export function createSessionToken(email: string): string {
@@ -86,9 +76,7 @@ export function createSessionToken(email: string): string {
     iat: nowSec,
     exp: nowSec + SESSION_TTL_SECONDS,
   };
-  const payloadB64 = Buffer.from(JSON.stringify(payload), "utf-8").toString(
-    "base64url"
-  );
+  const payloadB64 = Buffer.from(JSON.stringify(payload), "utf-8").toString("base64url");
   const sig = hmacSign(payloadB64);
   return `${payloadB64}.${sig}`;
 }
@@ -139,42 +127,26 @@ export function hasValidBridgeSecret(req: NextRequest, bodySecret?: string): boo
   };
 
   const authHeader = req.headers.get("authorization") || "";
-  const bearerToken = authHeader.startsWith("Bearer ")
-    ? authHeader.slice(7).trim()
-    : "";
+  const bearerToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
   const bridgeHeader = req.headers.get("x-bridge-secret") || "";
 
   return safeEq(bearerToken) || safeEq(bridgeHeader) || safeEq(bodySecret);
 }
 
 // ==========================================================
-// OTP PERSISTENCE (Upstash Redis with 10m TTL + Local File Fallback)
+// OTP PERSISTENCE (Upstash Redis with 10m TTL + Memory Fallback)
 // ==========================================================
 
-function getLocalOtpPath(emailHash: string): string {
-  const dir = path.join(process.cwd(), ".data", "ira-otp");
-  try {
-    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-    return path.join(dir, `${emailHash}.json`);
-  } catch {
-    const tmpDir = path.join("/tmp", "ira-otp");
-    if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
-    return path.join(tmpDir, `${emailHash}.json`);
-  }
-}
+const memoryOtpStore = new Map<string, StoredOtpRecord>();
 
 async function saveOtpRecord(email: string, record: StoredOtpRecord) {
   const hash = sha256Hex(email.toLowerCase());
   const redisKey = `ira:auth:otp:${hash}`;
-  const serialized = JSON.stringify(record);
 
   if (isRedisConfigured()) {
-    await redisCommand(["SET", redisKey, serialized, "EX", OTP_TTL_SECONDS]);
-  }
-  try {
-    fs.writeFileSync(getLocalOtpPath(hash), serialized, "utf-8");
-  } catch {
-    // ignore on read-only serverless fs
+    await redisCommand(["SET", redisKey, JSON.stringify(record), "EX", OTP_TTL_SECONDS]);
+  } else {
+    memoryOtpStore.set(hash, record);
   }
 }
 
@@ -187,21 +159,15 @@ async function loadOtpRecord(email: string): Promise<StoredOtpRecord | null> {
     if (raw) {
       try {
         return JSON.parse(raw) as StoredOtpRecord;
-      } catch {
+      } catch (err) {
+        logger.warn("IraAuth", "Failed to parse stored OTP record", { err: String(err) });
         return null;
       }
     }
+    return null;
   }
 
-  try {
-    const p = getLocalOtpPath(hash);
-    if (fs.existsSync(p)) {
-      return JSON.parse(fs.readFileSync(p, "utf-8")) as StoredOtpRecord;
-    }
-  } catch {
-    // ignore
-  }
-  return null;
+  return memoryOtpStore.get(hash) ?? null;
 }
 
 async function deleteOtpRecord(email: string) {
@@ -209,12 +175,8 @@ async function deleteOtpRecord(email: string) {
   const redisKey = `ira:auth:otp:${hash}`;
   if (isRedisConfigured()) {
     await redisCommand(["DEL", redisKey]);
-  }
-  try {
-    const p = getLocalOtpPath(hash);
-    if (fs.existsSync(p)) fs.unlinkSync(p);
-  } catch {
-    // ignore
+  } else {
+    memoryOtpStore.delete(hash);
   }
 }
 
@@ -222,7 +184,10 @@ async function deleteOtpRecord(email: string) {
 // EMAIL DELIVERY (Gmail SMTP via Nodemailer)
 // ==========================================================
 
-async function sendOtpEmail(toEmail: string, code: string): Promise<{
+async function sendOtpEmail(
+  toEmail: string,
+  code: string
+): Promise<{
   sentViaEmail: boolean;
   error?: string;
 }> {
@@ -233,9 +198,7 @@ async function sendOtpEmail(toEmail: string, code: string): Promise<{
 
   if (!smtpUser || !smtpPass) {
     if (process.env.NODE_ENV !== "production") {
-      console.log(
-        `\n🔐 [${assistantName} Dev Login OTP] Email: ${toEmail} | Code: ${code}\n`
-      );
+      logger.info("IraAuth", "Dev login OTP generated", { code });
       return { sentViaEmail: false };
     }
     return { sentViaEmail: false, error: "SMTP credentials not configured" };
@@ -273,7 +236,7 @@ async function sendOtpEmail(toEmail: string, code: string): Promise<{
     });
 
     if (process.env.NODE_ENV !== "production") {
-      console.log(`📧 [${assistantName} Login OTP] Sent to ${toEmail}`);
+      logger.info("IraAuth", "Login OTP email dispatched");
     }
 
     return { sentViaEmail: true };
@@ -305,9 +268,7 @@ export async function requestEmailOtp(rawEmail: string): Promise<{
   const existing = await loadOtpRecord(email);
   const now = Date.now();
   if (existing && now - existing.createdAt < OTP_COOLDOWN_SECONDS * 1000) {
-    const waitSec = Math.ceil(
-      (OTP_COOLDOWN_SECONDS * 1000 - (now - existing.createdAt)) / 1000
-    );
+    const waitSec = Math.ceil((OTP_COOLDOWN_SECONDS * 1000 - (now - existing.createdAt)) / 1000);
     return {
       ok: false,
       status: 429,

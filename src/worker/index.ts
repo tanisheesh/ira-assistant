@@ -1,13 +1,10 @@
 import "dotenv/config";
-import crypto from "crypto";
-import http from "http";
 import os from "os";
 import makeWASocket, {
   DisconnectReason,
   downloadMediaMessage,
   fetchLatestBaileysVersion,
   jidNormalizedUser,
-  proto,
   WAMessage,
 } from "@whiskeysockets/baileys";
 import pino from "pino";
@@ -44,6 +41,7 @@ import {
   maybeConnectNewMessagesToDossier,
 } from "../lib/history-sync";
 import { processIncomingMessage } from "../lib/ira-brain";
+import { logger as appLogger, sanitizeLogValue } from "../lib/logger";
 import { compactAndCleanMemories, maybeLearnFromPassiveChat } from "../lib/memory";
 import {
   appendAssistantSignature,
@@ -79,6 +77,8 @@ import {
   updateWorkerStatus,
   upsertChatMeta,
 } from "../lib/store";
+import { createWorkerHttpServer } from "./http-bridge";
+import { extractMessageDetails, isIgnoredChatJid } from "./message-extractor";
 
 const logger = pino({ level: "silent" });
 const workerStartTime = Date.now();
@@ -111,125 +111,7 @@ const groupMetaCache = new Map<
 >();
 const GROUP_META_TTL_MS = 6 * 3600_000;
 
-function isIgnoredChatJid(chatId?: string | null): boolean {
-  if (!chatId) return true;
-  return (
-    chatId === "status@broadcast" ||
-    chatId.endsWith("@broadcast") ||
-    chatId.endsWith("@newsletter")
-  );
-}
-
-interface ExtractedMessageDetails {
-  text: string;
-  mediaMarker?: string;
-  hasAudio: boolean;
-  audioMimeType?: string;
-  hasImage: boolean;
-  imageMimeType?: string;
-  mentionedJids: string[];
-  quotedText?: string;
-  quotedSenderJid?: string;
-  quotedMsg?: proto.IMessage | null;
-  quotedHasAudio: boolean;
-  quotedHasImage: boolean;
-  quotedImageMime?: string;
-  quotedStanzaId?: string;
-}
-
-function extractMessageDetails(
-  message?: proto.IMessage | null
-): ExtractedMessageDetails {
-  if (!message) {
-    return {
-      text: "",
-      hasAudio: false,
-      hasImage: false,
-      mentionedJids: [],
-      quotedHasAudio: false,
-      quotedHasImage: false,
-    };
-  }
-
-  const unwrapped =
-    message.ephemeralMessage?.message ||
-    message.viewOnceMessage?.message ||
-    message.viewOnceMessageV2?.message ||
-    message.editedMessage?.message?.protocolMessage?.editedMessage ||
-    message;
-
-  const text =
-    unwrapped.conversation ||
-    unwrapped.extendedTextMessage?.text ||
-    unwrapped.imageMessage?.caption ||
-    unwrapped.videoMessage?.caption ||
-    unwrapped.documentMessage?.caption ||
-    "";
-
-  const hasAudio = Boolean(unwrapped.audioMessage);
-  const audioMimeType = unwrapped.audioMessage?.mimetype || "audio/ogg";
-  const hasImage = Boolean(unwrapped.imageMessage);
-  const imageMimeType = unwrapped.imageMessage?.mimetype || "image/jpeg";
-
-  let mediaMarker: string | undefined;
-  if (!text) {
-    if (hasAudio) mediaMarker = "[sent a voice note]";
-    else if (hasImage) mediaMarker = "[sent a photo]";
-    else if (unwrapped.videoMessage) mediaMarker = "[sent a video]";
-    else if (unwrapped.documentMessage) {
-      mediaMarker = `[sent file: ${unwrapped.documentMessage.fileName || "document"}]`;
-    } else if (unwrapped.stickerMessage) mediaMarker = "[sent a sticker]";
-    else if (unwrapped.pollCreationMessage) {
-      mediaMarker = `[created poll: ${unwrapped.pollCreationMessage.name || "poll"}]`;
-    }
-  }
-
-  const contextInfo =
-    unwrapped.extendedTextMessage?.contextInfo ||
-    unwrapped.imageMessage?.contextInfo ||
-    unwrapped.videoMessage?.contextInfo ||
-    unwrapped.documentMessage?.contextInfo ||
-    unwrapped.audioMessage?.contextInfo;
-
-  const mentionedJids = (contextInfo?.mentionedJid || []).filter(Boolean);
-
-  const quotedMsg = contextInfo?.quotedMessage || null;
-  const quotedText =
-    quotedMsg?.conversation ||
-    quotedMsg?.extendedTextMessage?.text ||
-    quotedMsg?.imageMessage?.caption ||
-    quotedMsg?.videoMessage?.caption ||
-    quotedMsg?.documentMessage?.caption ||
-    undefined;
-
-  const quotedSenderJid = contextInfo?.participant || undefined;
-  const quotedHasAudio = Boolean(quotedMsg?.audioMessage);
-  const quotedHasImage = Boolean(quotedMsg?.imageMessage);
-  const quotedImageMime = quotedMsg?.imageMessage?.mimetype || "image/jpeg";
-  const quotedStanzaId = contextInfo?.stanzaId || undefined;
-
-  return {
-    text,
-    mediaMarker,
-    hasAudio,
-    audioMimeType,
-    hasImage,
-    imageMimeType,
-    mentionedJids,
-    quotedText,
-    quotedSenderJid,
-    quotedMsg,
-    quotedHasAudio,
-    quotedHasImage,
-    quotedImageMime,
-    quotedStanzaId,
-  };
-}
-
-function resolveContactName(
-  jid?: string | null,
-  pushName?: string | null
-): string | undefined {
+function resolveContactName(jid?: string | null, pushName?: string | null): string | undefined {
   if (jid && pushName && pushName.trim()) {
     registerContactRecord({ id: jid, notify: pushName.trim() });
   }
@@ -237,9 +119,7 @@ function resolveContactName(
     const saved = resolveSavedDisplayName(jid);
     if (saved) return saved;
   }
-  return pushName?.trim() && /[a-zA-Z]/.test(pushName)
-    ? pushName.trim()
-    : undefined;
+  return pushName?.trim() && /[a-zA-Z]/.test(pushName) ? pushName.trim() : undefined;
 }
 
 /**
@@ -247,9 +127,7 @@ function resolveContactName(
  * with event-settle debounce (waits until contacts.upsert finishes streaming!) + heals
  * ALL numeric LID DM names AND numeric @LID mentions inside all 249 dossiers!
  */
-async function syncPhonebookFromWhatsApp(
-  sock: ReturnType<typeof makeWASocket>
-): Promise<{
+async function syncPhonebookFromWhatsApp(sock: ReturnType<typeof makeWASocket>): Promise<{
   savedPhonebookNames: number;
   chatsHealed: number;
   dossiersHealed: number;
@@ -265,10 +143,7 @@ async function syncPhonebookFromWhatsApp(
     // Event-settle debounce: wait until contacts.upsert stops arriving for 2s (max 12s)
     const waitStart = Date.now();
     await sleep(1800);
-    while (
-      Date.now() - lastContactUpsertAt < 1800 &&
-      Date.now() - waitStart < 12_000
-    ) {
+    while (Date.now() - lastContactUpsertAt < 1800 && Date.now() - waitStart < 12_000) {
       await sleep(500);
     }
 
@@ -296,9 +171,7 @@ async function syncPhonebookFromWhatsApp(
   }
 }
 
-async function hydrateAllParticipatingGroups(
-  sock: ReturnType<typeof makeWASocket>
-) {
+async function hydrateAllParticipatingGroups(sock: ReturnType<typeof makeWASocket>) {
   try {
     const groups = await sock.groupFetchAllParticipating();
     let count = 0;
@@ -440,9 +313,10 @@ async function sendSafeWhatsAppMessage(payload: {
 
     const slot = await checkAndReserveSendSlot(payload.chatId);
     if (!slot.allowed) {
-      console.warn(
-        `[AntiBan Shield] Blocked send to ${payload.chatId}: ${slot.reason}`
-      );
+      appLogger.warn("AntiBan", "Blocked outgoing send", {
+        chatId: sanitizeLogValue(payload.chatId, 80),
+        reason: slot.reason || "rate_limit",
+      });
       await appendActivityLog({
         type: "antiban",
         chatId: payload.chatId,
@@ -453,19 +327,20 @@ async function sendSafeWhatsAppMessage(payload: {
 
     try {
       await sleep(calculateReadingDelayMs());
-      await activeSocket
-        .sendPresenceUpdate("composing", payload.chatId)
-        .catch(() => {});
+      try {
+        await activeSocket.sendPresenceUpdate("composing", payload.chatId);
+      } catch (presenceErr) {
+        appLogger.warn("IraWorker", "Presence composing update failed", {
+          err: sanitizeLogValue(presenceErr, 80),
+        });
+      }
       await sleep(calculateTypingDelayMs(payload.text));
 
       const sent = await activeSocket.sendMessage(
         payload.chatId,
         {
           text: payload.text,
-          mentions:
-            payload.mentions && payload.mentions.length > 0
-              ? payload.mentions
-              : undefined,
+          mentions: payload.mentions && payload.mentions.length > 0 ? payload.mentions : undefined,
         },
         payload.quotedMsg ? { quoted: payload.quotedMsg } : undefined
       );
@@ -474,9 +349,13 @@ async function sendSafeWhatsAppMessage(payload: {
         markMessageSentByIra(sent.key.id);
       }
 
-      await activeSocket
-        .sendPresenceUpdate("paused", payload.chatId)
-        .catch(() => {});
+      try {
+        await activeSocket.sendPresenceUpdate("paused", payload.chatId);
+      } catch (presenceErr) {
+        appLogger.warn("IraWorker", "Presence paused update failed", {
+          err: sanitizeLogValue(presenceErr, 80),
+        });
+      }
       return true;
     } catch (err) {
       console.error("[IraWorker] Failed to send message:", err);
@@ -626,11 +505,7 @@ async function startWhatsAppWorker() {
         registerContactRecord({ id: ch.id, name: ch.name });
       }
       if (ch.name) {
-        void upsertChatMeta(
-          ch.id,
-          { name: ch.name, isGroup: ch.id.endsWith("@g.us") },
-          false
-        );
+        void upsertChatMeta(ch.id, { name: ch.name, isGroup: ch.id.endsWith("@g.us") }, false);
       }
     }
   });
@@ -714,10 +589,7 @@ async function startWhatsAppWorker() {
             (senderJid !== "unknown" ? getBareIdFromJid(senderJid) : "Member");
 
         const rawTs = Number(hm.messageTimestamp || 0);
-        const tsIso =
-          rawTs > 0
-            ? new Date(rawTs * 1000).toISOString()
-            : new Date().toISOString();
+        const tsIso = rawTs > 0 ? new Date(rawTs * 1000).toISOString() : new Date().toISOString();
 
         const chatName = isGroup
           ? groupMetaCache.get(chatId)?.name || `Group (${chatId.slice(0, 8)})`
@@ -726,9 +598,7 @@ async function startWhatsAppWorker() {
             getBareIdFromJid(chatId);
 
         batch.push({
-          messageId:
-            hm.key?.id ||
-            `hist_${rawTs}_${Math.random().toString(36).slice(2, 6)}`,
+          messageId: hm.key?.id || `hist_${rawTs}_${Math.random().toString(36).slice(2, 6)}`,
           chatId,
           chatName,
           isGroup,
@@ -822,13 +692,10 @@ async function startWhatsAppWorker() {
 
     if (connection === "close") {
       activeSocket = null;
-      const statusCode = (
-        lastDisconnect?.error as { output?: { statusCode?: number } }
-      )?.output?.statusCode;
+      const statusCode = (lastDisconnect?.error as { output?: { statusCode?: number } })?.output
+        ?.statusCode;
 
-      console.warn(
-        `⚠️ WhatsApp closed (status=${statusCode}, attempt=${reconnectAttempts + 1})`
-      );
+      console.warn(`⚠️ WhatsApp closed (status=${statusCode}, attempt=${reconnectAttempts + 1})`);
 
       await updateWorkerStatus({
         state: "disconnected",
@@ -858,9 +725,7 @@ async function startWhatsAppWorker() {
 
       const isQrWaitingTimeout =
         statusCode === DisconnectReason.timedOut && !Boolean(state.creds.me?.id);
-      const delayMs = isQrWaitingTimeout
-        ? 6000
-        : computeReconnectDelayMs(reconnectAttempts);
+      const delayMs = isQrWaitingTimeout ? 6000 : computeReconnectDelayMs(reconnectAttempts);
       if (!isQrWaitingTimeout) {
         reconnectAttempts++;
         totalReconnects++;
@@ -893,10 +758,7 @@ async function startWhatsAppWorker() {
 
         const details = extractMessageDetails(msg.message);
         const hasAnyContent = Boolean(
-          details.text.trim() ||
-            details.mediaMarker ||
-            details.hasAudio ||
-            details.hasImage
+          details.text.trim() || details.mediaMarker || details.hasAudio || details.hasImage
         );
         if (!hasAnyContent) continue;
         if (details.text && isAssistantOwnOutput(details.text)) continue;
@@ -905,14 +767,11 @@ async function startWhatsAppWorker() {
         const isGroup = chatId.endsWith("@g.us");
 
         const msgTimestampMs =
-          typeof msg.messageTimestamp === "number"
-            ? msg.messageTimestamp * 1000
-            : Date.now();
+          typeof msg.messageTimestamp === "number" ? msg.messageTimestamp * 1000 : Date.now();
         const msgTimestampIso = new Date(msgTimestampMs).toISOString();
 
         // Bug #3 Fix: Messages from `append` OR older than 90s are historical catch-up -> NEVER auto-reply!
-        const isHistoricalCatchup =
-          type !== "notify" || Date.now() - msgTimestampMs > 90_000;
+        const isHistoricalCatchup = type !== "notify" || Date.now() - msgTimestampMs > 90_000;
 
         // Cross-link LID <-> PN whenever WhatsApp provides both
         if (msg.key.senderLid && msg.key.senderPn) {
@@ -928,10 +787,7 @@ async function startWhatsAppWorker() {
         const senderJid = fromMe
           ? ownerJid || "me"
           : isGroup
-            ? msg.key.participant ||
-              msg.key.participantLid ||
-              msg.key.participantPn ||
-              "unknown"
+            ? msg.key.participant || msg.key.participantLid || msg.key.participantPn || "unknown"
             : chatId;
 
         const senderName = fromMe
@@ -996,10 +852,7 @@ async function startWhatsAppWorker() {
           if (focus.active) {
             const mentionsOwner = details.mentionedJids.some((mj) => {
               const norm = normalizeJid(mj);
-              return (
-                (ownerJid && norm === ownerJid) ||
-                (ownerLid && norm === ownerLid)
-              );
+              return (ownerJid && norm === ownerJid) || (ownerLid && norm === ownerLid);
             });
             if (!isGroup || mentionsOwner) {
               await addMissedPing({
@@ -1039,10 +892,7 @@ async function startWhatsAppWorker() {
         if (!isHistoricalCatchup && fromMe && details.hasAudio) {
           const buf = await downloadMediaBufferSafe(msg, sock);
           if (buf) {
-            const tr = await transcribeAudioWithGroqWhisper(
-              buf,
-              details.audioMimeType
-            );
+            const tr = await transcribeAudioWithGroqWhisper(buf, details.audioMimeType);
             if (tr) {
               voiceTranscript = tr;
               console.log(`🎙️ [Whisper Voice Command] "${tr.slice(0, 90)}"`);
@@ -1109,10 +959,9 @@ async function startWhatsAppWorker() {
           }
         }
 
-        const displayBody =
-          voiceTranscript
-            ? `[Voice]: ${voiceTranscript}`
-            : details.text || details.mediaMarker || "";
+        const displayBody = voiceTranscript
+          ? `[Voice]: ${voiceTranscript}`
+          : details.text || details.mediaMarker || "";
         const humanizedText = humanizeTextMentions(displayBody, mentionNames);
 
         totalMessagesRead++;
@@ -1192,9 +1041,12 @@ async function startWhatsAppWorker() {
             backfilledThisSession.add(chatId);
             lastOnDemandBackfillAt = Date.now();
             void upsertChatMeta(chatId, { backfillRequested: true }, false);
-            sock
-              .fetchMessageHistory(50, msg.key, msg.messageTimestamp)
-              .catch(() => {});
+            void sock.fetchMessageHistory(50, msg.key, msg.messageTimestamp).catch((histErr) => {
+              appLogger.warn("IraWorker", "On-demand history backfill skipped", {
+                chatId: sanitizeLogValue(chatId, 60),
+                err: sanitizeLogValue(histErr, 80),
+              });
+            });
           } else {
             backfilledThisSession.add(chatId);
           }
@@ -1211,8 +1063,7 @@ async function startWhatsAppWorker() {
             // Bug #9 Fix: Quote the triggering message in busy groups so replies stay anchored!
             quotedMsg: result.shouldQuoteOriginal ? msg : undefined,
             bypassPauseCheck:
-              result.actionTaken === "pause_assistant" ||
-              result.actionTaken === "resume_assistant",
+              result.actionTaken === "pause_assistant" || result.actionTaken === "resume_assistant",
           });
         }
       } catch (err) {
@@ -1235,9 +1086,7 @@ setInterval(async () => {
   try {
     const fired = await processDueReminders();
     for (const r of fired) {
-      console.log(
-        `⏰ [Reminder Fired] -> ${r.targetChatName || r.chatName}: ${r.taskDescription}`
-      );
+      console.log(`⏰ [Reminder Fired] -> ${r.targetChatName || r.chatName}: ${r.taskDescription}`);
     }
   } catch (err) {
     console.error("[IraWorker] Reminder ticker error:", err);
@@ -1335,107 +1184,35 @@ setInterval(async () => {
 
 const port = Number(process.env.PORT || 4000);
 
-function isAuthorizedBridge(req: http.IncomingMessage): boolean {
-  const expected = process.env.BRIDGE_SECRET?.trim();
-  if (!expected) return false;
-
-  const safeEq = (candidate?: string): boolean => {
-    if (!candidate) return false;
-    const a = Buffer.from(candidate, "utf-8");
-    const b = Buffer.from(expected, "utf-8");
-    return a.length === b.length && crypto.timingSafeEqual(a, b);
-  };
-
-  const authHeader =
-    typeof req.headers.authorization === "string"
-      ? req.headers.authorization
-      : "";
-  const bearerToken = authHeader.startsWith("Bearer ")
-    ? authHeader.slice(7).trim()
-    : "";
-  const bridgeHeader =
-    typeof req.headers["x-bridge-secret"] === "string"
-      ? req.headers["x-bridge-secret"].trim()
-      : "";
-
-  return safeEq(bearerToken) || safeEq(bridgeHeader);
-}
-
-const server = http.createServer(async (req, res) => {
-  res.setHeader("Access-Control-Allow-Origin", "*");
-  res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
-  res.setHeader(
-    "Access-Control-Allow-Headers",
-    "Content-Type, Authorization, x-bridge-secret"
-  );
-
-  if (req.method === "OPTIONS") {
-    res.writeHead(204);
-    res.end();
-    return;
-  }
-
-  if (req.url === "/health" || req.url === "/") {
-    res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(
-      JSON.stringify({
-        ok: true,
-        service: "ira-whatsapp-worker",
-        instanceId,
-        hasWorkerLock,
-        connected: Boolean(activeSocket?.user),
-        totalMessagesRead,
-        lastMessageReadAt,
-        uptimeSeconds: Math.floor((Date.now() - workerStartTime) / 1000),
-        reconnectCount: totalReconnects,
-        antiBan: getAntiBanMetrics(),
-        timestamp: new Date().toISOString(),
-      })
-    );
-    return;
-  }
-
-  if (req.url === "/sync-contacts" && req.method === "POST") {
-    if (!isAuthorizedBridge(req)) {
-      res.writeHead(401, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ error: "Unauthorized" }));
-      return;
-    }
-    if (!activeSocket?.user) {
-      res.writeHead(503, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ ok: false, error: "WhatsApp not connected" }));
-      return;
-    }
-    const result = await syncPhonebookFromWhatsApp(activeSocket);
-    res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ ok: true, ...result }));
-    return;
-  }
-
-  if (req.url === "/heal-dossiers" && req.method === "POST") {
-    if (!isAuthorizedBridge(req)) {
-      res.writeHead(401, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ error: "Unauthorized" }));
-      return;
-    }
+const server = createWorkerHttpServer({
+  getHealthPayload: () => ({
+    ok: true,
+    service: "ira-whatsapp-worker",
+    instanceId,
+    hasWorkerLock,
+    connected: Boolean(activeSocket?.user),
+    totalMessagesRead,
+    lastMessageReadAt,
+    uptimeSeconds: Math.floor((Date.now() - workerStartTime) / 1000),
+    reconnectCount: totalReconnects,
+    antiBan: getAntiBanMetrics(),
+    timestamp: new Date().toISOString(),
+  }),
+  isConnected: () => Boolean(activeSocket?.user),
+  onSyncContacts: async () => {
+    if (!activeSocket) return { synced: false };
+    return syncPhonebookFromWhatsApp(activeSocket);
+  },
+  onHealDossiers: async () => {
     await loadContactBook(true);
-    const healed = await healStoredChatsAndFeed(
+    return healStoredChatsAndFeed(
       (cid) => resolveSavedDisplayName(cid) || resolveFormattedPhone(cid),
       (summary, pNames) => humanizeTextMentions(summary, pNames || {})
     );
-    res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ ok: true, ...healed }));
-    return;
-  }
-
-  if (req.url === "/relink-full-sync" && req.method === "POST") {
-    if (!isAuthorizedBridge(req)) {
-      res.writeHead(401, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ error: "Unauthorized" }));
-      return;
-    }
+  },
+  onRelinkFullSync: async () => {
+    isRelinkingFullSync = true;
     try {
-      isRelinkingFullSync = true;
       await updateHistorySyncState({
         phase: "awaiting_qr",
         waSyncProgress: 0,
@@ -1467,61 +1244,20 @@ const server = http.createServer(async (req, res) => {
 
       setTimeout(() => {
         isRelinkingFullSync = false;
-        startWhatsAppWorker().catch(console.error);
+        startWhatsAppWorker().catch((err) =>
+          appLogger.error("IraWorker", "Relink restart failed", err)
+        );
       }, 2000);
 
-      res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(
-        JSON.stringify({
-          ok: true,
-          message:
-            "Session reset for Full A-to-Z History Sync! Fresh QR will appear in ~3s.",
-        })
-      );
+      return {
+        message: "Session reset for Full A-to-Z History Sync! Fresh QR will appear in ~3s.",
+      };
     } catch (err) {
       isRelinkingFullSync = false;
-      res.writeHead(500, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ ok: false, error: String(err) }));
+      throw err;
     }
-    return;
-  }
-
-  if (req.url === "/send" && req.method === "POST") {
-    if (!isAuthorizedBridge(req)) {
-      res.writeHead(401, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ error: "Unauthorized" }));
-      return;
-    }
-
-    let body = "";
-    req.on("data", (chunk) => {
-      body += chunk;
-    });
-    req.on("end", async () => {
-      try {
-        const payload = JSON.parse(body) as {
-          chatId: string;
-          text: string;
-          mentions?: string[];
-        };
-        if (!activeSocket) {
-          res.writeHead(503, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ error: "WhatsApp socket not connected" }));
-          return;
-        }
-        const ok = await sendSafeWhatsAppMessage(payload);
-        res.writeHead(ok ? 200 : 429, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ ok }));
-      } catch (err) {
-        res.writeHead(500, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ error: String(err) }));
-      }
-    });
-    return;
-  }
-
-  res.writeHead(404, { "Content-Type": "application/json" });
-  res.end(JSON.stringify({ error: "Not found" }));
+  },
+  onSendMessage: (payload) => sendSafeWhatsAppMessage(payload),
 });
 
 process.on("unhandledRejection", (reason) => {

@@ -1,10 +1,8 @@
 import { callAIJson } from "./ai-client";
 import { sleep } from "./anti-ban";
+import { logger } from "./logger";
 import { getOwnerName } from "./mentions";
-import {
-  analyzeAndUpdateVoiceDna,
-  isGoodStyleSample,
-} from "./persona";
+import { analyzeAndUpdateVoiceDna, isGoodStyleSample } from "./persona";
 import {
   appendActivityLog,
   appendStyleSample,
@@ -19,11 +17,7 @@ import {
   upsertChatMeta,
   upsertMemoryNote,
 } from "./store";
-import {
-  ChatHistoryEntry,
-  ChatMeta,
-  MemoryCategory,
-} from "./types";
+import { ChatHistoryEntry, ChatMeta, MemoryCategory } from "./types";
 
 export interface HistoricalMessageRecord {
   messageId: string;
@@ -90,10 +84,7 @@ export async function ingestHistoricalBatch(params: {
   let totalIngested = 0;
 
   for (const [chatId, records] of byChat.entries()) {
-    records.sort(
-      (a, b) =>
-        new Date(a.timestampISO).getTime() - new Date(b.timestampISO).getTime()
-    );
+    records.sort((a, b) => new Date(a.timestampISO).getTime() - new Date(b.timestampISO).getTime());
 
     const latest = records[records.length - 1];
     const entries: ChatHistoryEntry[] = records.map((r) => ({
@@ -110,10 +101,7 @@ export async function ingestHistoricalBatch(params: {
 
     // 2. Register chat in chatsMeta with real name, messageCount, & latest preview
     const existingMeta = await getChatMeta(chatId);
-    const nextMsgCount = Math.max(
-      existingMeta?.messageCount || 0,
-      records.length
-    );
+    const nextMsgCount = Math.max(existingMeta?.messageCount || 0, records.length);
 
     await upsertChatMeta(
       chatId,
@@ -141,9 +129,7 @@ export async function ingestHistoricalBatch(params: {
     });
 
     // 3. Collect real historical messages sent by Tanish to calibrate Voice DNA immediately!
-    const ownerMsgs = records.filter(
-      (r) => r.fromMe && isGoodStyleSample(r.text)
-    );
+    const ownerMsgs = records.filter((r) => r.fromMe && isGoodStyleSample(r.text));
     // Pick up to 8 diverse samples per chat (spread across old & recent)
     const step = Math.max(1, Math.floor(ownerMsgs.length / 8));
     for (let i = 0; i < ownerMsgs.length && styleSamplesAdded < 80; i += step) {
@@ -159,13 +145,10 @@ export async function ingestHistoricalBatch(params: {
     // 4. Queue chat for deep A-to-Z historical summary & memory extraction if it has enough substance
     if (entries.length >= 4) {
       const existingJob = digestQueue.get(chatId);
-      const mergedForJob = existingJob
-        ? [...existingJob.messages, ...entries]
-        : entries;
+      const mergedForJob = existingJob ? [...existingJob.messages, ...entries] : entries;
       // Keep chronologically sorted and capped per job so RAM stays tiny on 512MB servers
       mergedForJob.sort(
-        (a, b) =>
-          new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
+        (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
       );
       digestQueue.set(chatId, {
         chatId,
@@ -371,8 +354,7 @@ async function runDigestQueueWorker() {
   try {
     while (digestQueue.size > 0) {
       const firstEntry = digestQueue.entries().next().value as
-        | [string, PendingDigestJob]
-        | undefined;
+        [string, PendingDigestJob] | undefined;
       if (!firstEntry) break;
       const [chatId, job] = firstEntry;
       digestQueue.delete(chatId);
@@ -388,14 +370,18 @@ async function runDigestQueueWorker() {
         await updateHistorySyncState({
           chatsDigested: cur.chatsDigested + 1,
           memoriesExtracted: cur.memoriesExtracted + res.memoriesSaved,
-          currentChatBeingRead:
-            digestQueue.size > 0 ? job.chatName : null,
+          currentChatBeingRead: digestQueue.size > 0 ? job.chatName : null,
         });
-        console.log(
-          `📖 [History Sync] Digested "${job.chatName}" (${job.messages.length} msgs -> ${res.memoriesSaved} memories)`
-        );
+        logger.info("HistorySync", "Digested chat history", {
+          chat: job.chatName,
+          messages: job.messages.length,
+          memoriesSaved: res.memoriesSaved,
+        });
       } catch (err) {
-        console.warn(`[History Sync] Digest error for ${job.chatName}:`, err);
+        logger.warn("HistorySync", "Digest failed", {
+          chat: job.chatName,
+          err: String(err),
+        });
       }
 
       // Gentle 2.5s pause between chats so live commands stay <400ms instant
@@ -505,10 +491,11 @@ export async function importWhatsAppTxtExport(params: {
 }> {
   const ownerName = getOwnerName();
   const ownerLower = ownerName.toLowerCase();
-  const cleanChatName = params.chatName
-    .replace(/^WhatsApp Chat with\s+/i, "")
-    .replace(/\.txt$/i, "")
-    .trim() || "Imported Chat";
+  const cleanChatName =
+    params.chatName
+      .replace(/^WhatsApp Chat with\s+/i, "")
+      .replace(/\.txt$/i, "")
+      .trim() || "Imported Chat";
   const chatId = `import_${cleanChatName.toLowerCase().replace(/[^a-z0-9]+/g, "_")}@imported`;
 
   // Matches both Android ("12/05/2025, 2:15 pm - Tanish: hello") and iOS ("[12/05/25, 2:15:30 PM] Tanish: hello")
@@ -542,8 +529,7 @@ export async function importWhatsAppTxtExport(params: {
 
     const senderName = rawSender.trim();
     const fromMe =
-      senderName.toLowerCase().includes(ownerLower) ||
-      senderName.toLowerCase() === "you";
+      senderName.toLowerCase().includes(ownerLower) || senderName.toLowerCase() === "you";
 
     // Parse dd/mm/yy (India/default) vs mm/dd/yy (US) + real message time!
     let timestampISO = new Date().toISOString();
@@ -581,7 +567,9 @@ export async function importWhatsAppTxtExport(params: {
       chatName: cleanChatName,
       isGroup: params.isGroup ?? true,
       senderName: fromMe ? ownerName : senderName,
-      senderJid: fromMe ? "owner@imported" : `${senderName.toLowerCase().replace(/\s+/g, "_")}@imported`,
+      senderJid: fromMe
+        ? "owner@imported"
+        : `${senderName.toLowerCase().replace(/\s+/g, "_")}@imported`,
       fromMe,
       text: body.trim(),
       timestampISO,

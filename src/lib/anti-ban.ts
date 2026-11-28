@@ -25,16 +25,16 @@ const processedMessageIds = new Set<string>();
  * Serializes outgoing sends per chat (async mutex) so two simultaneous commands
  * in the same group NEVER collide or bypass the 3s per-chat cooldown!
  */
-export async function runWithChatSendLock<T>(
-  chatId: string,
-  fn: () => Promise<T>
-): Promise<T> {
+export async function runWithChatSendLock<T>(chatId: string, fn: () => Promise<T>): Promise<T> {
   const prev = perChatQueues.get(chatId) || Promise.resolve();
   let release!: () => void;
   const next = new Promise<void>((res) => {
     release = res;
   });
-  const chained = prev.then(() => next);
+  const chained = (async () => {
+    await prev;
+    await next;
+  })();
   perChatQueues.set(chatId, chained);
 
   await prev;

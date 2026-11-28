@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionFromRequest, hasValidBridgeSecret } from "@/lib/auth";
 import { processIncomingMessage } from "@/lib/ira-brain";
+import { logger } from "@/lib/logger";
 import { getOwnerName } from "@/lib/mentions";
+import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { dispatchWhatsAppMessage } from "@/lib/scheduler";
 import { IncomingWhatsAppMessage } from "@/lib/types";
 import { webhookMessageSchema } from "@/lib/validators";
@@ -20,9 +22,19 @@ export async function POST(req: NextRequest) {
     const session = getSessionFromRequest(req);
     const bridgeOk = hasValidBridgeSecret(req, rawSecret);
     if (!session && !bridgeOk) {
+      return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+    }
+
+    const rl = await checkRateLimit({
+      bucket: "webhook_post",
+      identifier: session?.email || getClientIp(req),
+      limit: 30,
+      windowSeconds: 60,
+    });
+    if (!rl.allowed) {
       return NextResponse.json(
-        { ok: false, error: "Unauthorized" },
-        { status: 401 }
+        { ok: false, error: "Rate limit exceeded" },
+        { status: 429, headers: { "Retry-After": String(rl.retryAfterSeconds) } }
       );
     }
 
@@ -32,8 +44,7 @@ export async function POST(req: NextRequest) {
         {
           ok: false,
           error:
-            parsed.error.issues[0]?.message ||
-            "Missing or invalid required fields: text, chatId",
+            parsed.error.issues[0]?.message || "Missing or invalid required fields: text, chatId",
         },
         { status: 400 }
       );
@@ -75,9 +86,9 @@ export async function POST(req: NextRequest) {
       ...result,
     });
   } catch (err) {
-    console.error("[Webhook API Error]:", err);
+    logger.error("WebhookAPI", "Incoming webhook processing failed", err);
     return NextResponse.json(
-      { ok: false, error: String(err) },
+      { ok: false, error: "Failed to process incoming message" },
       { status: 500 }
     );
   }

@@ -1,11 +1,7 @@
 import { callAIJson } from "./ai-client";
+import { logger } from "./logger";
 import { getOwnerName } from "./mentions";
-import {
-  getChatHistory,
-  listAllMemories,
-  replaceAllMemories,
-  upsertMemoryNote,
-} from "./store";
+import { getChatHistory, listAllMemories, replaceAllMemories, upsertMemoryNote } from "./store";
 import { ChatHistoryEntry, MemoryCategory, MemoryNote } from "./types";
 
 // Semantic synonym groups so "trip" finds "flight", "exam" finds "CT/paper", "boss" finds "founder/senior", etc.
@@ -65,10 +61,7 @@ export async function retrieveRelevantMemories(params: {
   const expandedTokenSet = expandSemanticTokens(tokens);
 
   const activeNames = new Set(
-    [
-      ...(params.mentionedNames || []),
-      ...(params.recentChat || []).map((m) => m.senderName),
-    ]
+    [...(params.mentionedNames || []), ...(params.recentChat || []).map((m) => m.senderName)]
       .filter(Boolean)
       .map((n) => n.toLowerCase())
   );
@@ -89,7 +82,8 @@ export async function retrieveRelevantMemories(params: {
       }
     }
 
-    const hay = `${mem.key} ${mem.content} ${mem.tags.join(" ")} ${mem.personName || ""}`.toLowerCase();
+    const hay =
+      `${mem.key} ${mem.content} ${mem.tags.join(" ")} ${mem.personName || ""}`.toLowerCase();
     for (const tok of directTokenSet) {
       if (hay.includes(tok)) score += 3.5;
     }
@@ -98,8 +92,7 @@ export async function retrieveRelevantMemories(params: {
     }
 
     const ageDays =
-      (Date.now() - new Date(mem.updatedAt || mem.createdAt).getTime()) /
-      (1000 * 3600 * 24);
+      (Date.now() - new Date(mem.updatedAt || mem.createdAt).getTime()) / (1000 * 3600 * 24);
     if (ageDays < 7) score += 1.5;
 
     return { mem, score };
@@ -150,12 +143,15 @@ export async function maybeLearnFromPassiveChat(params: {
       recentChat,
     });
     if (saved > 0) {
-      console.log(
-        `🧠 [Continuous Learner] Saved ${saved} auto-memory fact(s) from "${params.chatName || params.chatId}"`
-      );
+      logger.info("MemoryLearner", "Saved auto-memory facts", {
+        count: saved,
+        chat: params.chatName || params.chatId,
+      });
     }
   } catch (err) {
-    console.warn("[Continuous Learner] Error:", err);
+    logger.warn("MemoryLearner", "Passive memory extraction failed", {
+      err: String(err),
+    });
   }
 }
 
