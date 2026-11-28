@@ -1,14 +1,5 @@
 <p align="center">
-  <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24"
-       fill="none" stroke="#E8925A" stroke-width="1.5"
-       stroke-linecap="round" stroke-linejoin="round">
-    <path d="M12 6V2H8"/>
-    <path d="m8 18-4 4V8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2Z"/>
-    <path d="M2 12h2"/>
-    <path d="M9 11v2"/>
-    <path d="M15 11v2"/>
-    <path d="M20 12h2"/>
-  </svg>
+  <img src="src/app/icon.svg" width="64" height="64" alt="Ira logo">
 </p>
 
 <h1 align="center">Ira</h1>
@@ -20,6 +11,7 @@
 <p align="center">
   <a href="https://ira.tanisheesh.in"><strong>Live Demo</strong></a> ·
   <a href="https://ira.tanisheesh.in/api-docs">API Docs</a> ·
+  <a href="docs/USAGE.md">Usage</a> ·
   <a href="docs/ARCHITECTURE.md">Architecture</a> ·
   <a href="docs/SETUP.md">Setup</a> ·
   <a href="docs/DECISIONS.md">Decisions</a>
@@ -110,6 +102,7 @@ Moving from REST-based Upstash Redis commands to a persistent Redis TCP connecti
 | [PRD](docs/PRD.md) | Product requirements — problem baseline, acceptance criteria, edge cases, unit economics |
 | [Architecture](docs/ARCHITECTURE.md) | System topology (Mermaid), split-brain AI pipeline, Redis schema, API contracts, scale ceilings |
 | [Decisions](docs/DECISIONS.md) | Technical ADRs — comparison matrices, tradeoffs, and reversal triggers |
+| [Usage](docs/USAGE.md) | WhatsApp command reference, GitHub PR automation, Zero-Trace controls, and API examples |
 | [Setup](docs/SETUP.md) | Local dev onboarding, full env matrix, test commands, and troubleshooting |
 | [Deploy](docs/DEPLOY.md) | Vercel + Render + Upstash + QStash production topology, smoke checks, and incident runbooks |
 | [Contributing](CONTRIBUTING.md) | Branching, PR gates, emoji commit style, and AI contribution rules |

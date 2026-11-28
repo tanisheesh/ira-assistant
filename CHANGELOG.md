@@ -47,11 +47,6 @@ This format is based on [Keep a Changelog](https://keepachangelog.com), and rele
 
 ---
 
-[Unreleased]: https://github.com/tanisheesh/ira-assistant/compare/v2.0.0...HEAD
-[2.0.0]: https://github.com/tanisheesh/ira-assistant/releases/tag/v2.0.0
-
----
-
 <div align="center">
 
 <h3>Tanish Poddar</h3>
