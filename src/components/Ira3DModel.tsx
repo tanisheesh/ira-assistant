@@ -79,13 +79,13 @@ export function Ira3DModel({
       0.05,
       30
     );
-    // Hero shows full bust; sidebar/compact zooms gently closer to her head & shoulders
+    // Hero shows full waist-up 3D bust; sidebar/compact frames head & turtleneck shoulders cleanly
     if (variant === "hero") {
-      camera.position.set(0, 0.08, 2.25);
+      camera.position.set(0, 0.1, 2.25);
     } else if (variant === "sidebar") {
-      camera.position.set(0, 0.22, 1.55);
+      camera.position.set(0, 0.25, 1.38);
     } else {
-      camera.position.set(0, 0.24, 1.45);
+      camera.position.set(0, 0.26, 1.28);
     }
 
     // 3-Point Studio Lighting (Ivory Key + Cool Fill + Warm Terracotta Rim)
@@ -128,7 +128,7 @@ export function Ira3DModel({
     controls.maxDistance = 3.4;
     controls.minPolarAngle = Math.PI * 0.34;
     controls.maxPolarAngle = Math.PI * 0.62;
-    controls.target.set(0, variant === "hero" ? 0.04 : 0.16, 0);
+    controls.target.set(0, variant === "hero" ? 0.06 : 0.22, 0);
     controls.update();
 
     let isUserDragging = false;
@@ -159,15 +159,17 @@ export function Ira3DModel({
         box.getCenter(center);
 
         const maxDim = Math.max(size.x, size.y, size.z) || 1;
-        const scale = 1.05 / maxDim;
+        const scale = 1.08 / maxDim;
         root.scale.setScalar(scale);
+        // SF3D exports front face along -Z -> rotate 180° on Y so Ira faces dead-center straight at camera (+Z)!
+        root.rotation.y = Math.PI;
         root.position.set(
-          -center.x * scale,
+          center.x * scale,
           -center.y * scale,
-          -center.z * scale
+          center.z * scale
         );
 
-        // Enhance PBR material finish so texture colors pop cleanly under studio lights
+        // Tune PBR finish for soft cinema skin/hair/knit (not plastic shiny)
         root.traverse((obj) => {
           if ((obj as THREE.Mesh).isMesh) {
             const mesh = obj as THREE.Mesh;
@@ -176,9 +178,9 @@ export function Ira3DModel({
               : [mesh.material];
             for (const m of mats) {
               if (m instanceof THREE.MeshStandardMaterial) {
-                m.roughness = Math.min(m.roughness, 0.72);
-                m.metalness = Math.min(m.metalness, 0.08);
-                m.envMapIntensity = 0.75;
+                m.roughness = Math.max(m.roughness, 0.62);
+                m.metalness = Math.min(m.metalness, 0.04);
+                m.envMapIntensity = 0.55;
                 if (m.map) {
                   m.map.colorSpace = THREE.SRGBColorSpace;
                   m.map.anisotropy = renderer.capabilities.getMaxAnisotropy();
@@ -361,16 +363,16 @@ export function Ira3DModel({
       )}
 
       {!hideCaption && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-[#0B0B0D] via-[#0B0B0D]/60 to-transparent px-3.5 pt-7 pb-3 flex items-end justify-between gap-2">
-          <div className="flex items-center gap-2">
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-[#0B0B0D] via-[#0B0B0D]/75 to-transparent px-3.5 pt-6 pb-2.5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             <span className={`h-2 w-2 rounded-full shrink-0 ${dotColor}`} />
-            <span className="font-mono text-[10px] uppercase tracking-wider text-zinc-200">
+            <span className="font-mono text-[10px] leading-none uppercase tracking-wider text-zinc-200 truncate">
               {statusLabel || defaultLabel}
             </span>
           </div>
           {variant === "hero" && (
-            <span className="font-mono text-[10px] text-zinc-400">
-              Ira · GLB
+            <span className="font-mono text-[10px] leading-none text-zinc-400 shrink-0">
+              Ira · 3D
             </span>
           )}
         </div>
