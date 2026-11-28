@@ -8,7 +8,7 @@
   },
   "headers": [
     {
-      "source": "/models/(.*)",
+      "source": "/ira-(hero|companion)\\.png",
       "headers": [
         {
           "key": "Cache-Control",
