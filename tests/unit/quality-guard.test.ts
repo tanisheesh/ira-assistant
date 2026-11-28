@@ -102,6 +102,27 @@ describe("conversational quality guard and anti-repetition engine", () => {
     expect(burst).toHaveLength(2);
     expect(burst[0].text).toBe("ira kya naam hai tera?");
     expect(burst[1].text).toBe("ira buddhu");
+
+    // Once Ira has already replied, extractSpeakerTargetBurst never jumps behind Ira's reply to stale msgs!
+    const afterReply: ChatHistoryEntry[] = [
+      ...history,
+      {
+        senderName: "Tanish (Ira)",
+        senderJid: "owner",
+        text: "Buddhu toh nahi hu.",
+        timestamp: "2026-11-28T13:43:45.000Z",
+        fromMe: true,
+        isAssistantReply: true,
+      },
+      {
+        senderName: "Tanish",
+        senderJid: "owner",
+        text: "ira",
+        timestamp: "2026-11-28T13:55:00.000Z",
+        fromMe: true,
+      },
+    ];
+    expect(extractSpeakerTargetBurst(afterReply, "Ira")).toHaveLength(0);
   });
 
   it("flags robot clichés, pronoun clashes, sibling bhaiya slips, and body-count misfires", () => {

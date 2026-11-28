@@ -1213,8 +1213,18 @@ process.on("uncaughtException", (err) => {
 async function gracefulShutdown(signal: string) {
   if (isShuttingDown) return;
   isShuttingDown = true;
-  console.log(`\n🛑 Received ${signal}. Flushing buffers & releasing lock immediately...`);
+  console.log(`\n🛑 Received ${signal}. Closing socket, settling keys & releasing lock...`);
   try {
+    // Close WhatsApp socket FIRST so no in-flight Signal ratchet updates get truncated on exit!
+    if (activeSocket) {
+      try {
+        activeSocket.end(new Error(`Graceful shutdown (${signal})`));
+      } catch {
+        // ignore
+      }
+      activeSocket = null;
+    }
+    await sleep(600);
     await flushDirtyChatHistories();
     await flushContactBook();
     await releaseWorkerLock(instanceId);

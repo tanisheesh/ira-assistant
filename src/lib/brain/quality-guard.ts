@@ -210,7 +210,17 @@ export function extractSpeakerTargetBurst(
   recentChat: ChatHistoryEntry[],
   assistantName = getAssistantName()
 ): ChatHistoryEntry[] {
-  const nonIra = recentChat.filter(
+  // Only inspect messages AFTER Ira's latest reply so we never jump back to stale, already-answered messages!
+  let lastIraIdx = -1;
+  for (let i = recentChat.length - 1; i >= 0; i--) {
+    if (isIraHistoryEntry(recentChat[i], assistantName)) {
+      lastIraIdx = i;
+      break;
+    }
+  }
+  const afterLastIra = lastIraIdx >= 0 ? recentChat.slice(lastIraIdx + 1) : recentChat;
+
+  const nonIra = afterLastIra.filter(
     (m) => !isIraHistoryEntry(m, assistantName) && !isBareWakeText(m.text, assistantName)
   );
   let lastIdx = -1;

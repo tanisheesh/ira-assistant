@@ -12,7 +12,9 @@ import {
 } from "./redis-core";
 
 let chatsMetaRam: Map<string, ChatMeta> | null = null;
+const chatsMetaFreshAt = new Map<string, number>();
 const dirtyMetaChatIds = new Set<string>();
+const CHAT_META_REFRESH_TTL_MS = 60_000;
 
 let liveFeedRam: LiveFeedItem[] | null = null;
 let liveFeedDirty = false;
@@ -102,19 +104,28 @@ export async function getAllChatMeta(forceRefresh = false): Promise<Record<strin
 
 export async function getChatMeta(chatId: string): Promise<ChatMeta | null> {
   if (!isSafeRecordKey(chatId)) return null;
-  if (chatsMetaRam?.has(chatId)) return chatsMetaRam.get(chatId) || null;
+  const now = Date.now();
+  const lastFresh = chatsMetaFreshAt.get(chatId) || 0;
+  if (
+    chatsMetaRam?.has(chatId) &&
+    (dirtyMetaChatIds.has(chatId) || now - lastFresh < CHAT_META_REFRESH_TTL_MS)
+  ) {
+    return chatsMetaRam.get(chatId) || null;
+  }
   if (isRedisConfigured()) {
     const raw = await redisCommand<string>(["HGET", STORE_KEYS.chatsMetaHash, chatId]);
     if (raw) {
       try {
         const parsed = JSON.parse(raw) as ChatMeta;
         if (chatsMetaRam) chatsMetaRam.set(chatId, parsed);
+        chatsMetaFreshAt.set(chatId, now);
         return parsed;
       } catch (err) {
         logger.warn("IraStore", "Corrupt single chatMeta entry", { chatId, err: String(err) });
       }
     }
   }
+  if (chatsMetaRam?.has(chatId)) return chatsMetaRam.get(chatId) || null;
   const all = await getAllChatMeta();
   return all[chatId] || null;
 }
@@ -338,6 +349,9 @@ export async function appendChatHistory(
   }
 
   list.push(entry);
+  if (last && Date.parse(entry.timestamp) < Date.parse(last.timestamp)) {
+    list.sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp));
+  }
   if (list.length > MAX_MESSAGES_PER_CHAT) {
     list.splice(0, list.length - MAX_MESSAGES_PER_CHAT);
   }
