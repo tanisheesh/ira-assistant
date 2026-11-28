@@ -7,28 +7,27 @@ import {
 } from "./store";
 import { ChatMeta, PersonaProfile } from "./types";
 
-const AUTO_ANALYZE_EVERY_N_SAMPLES = 15;
+const FIRST_ANALYSIS_THRESHOLD = 5;
+const SUBSEQUENT_ANALYSIS_EVERY_N = 10;
 
 /**
  * Checks whether an outgoing message from Tanish is a good natural speaking-style sample.
- * Filters out: URLs-only, commands to Ira, Ira's own replies, very short 1-word acks ("ok", "k"),
- * and pasted long code/forwards.
+ * Captures authentic short Hinglish messages (>= 6 chars) while skipping bare URLs/1-word acks.
  */
 export function isGoodStyleSample(text: string): boolean {
   const clean = text.trim();
-  if (clean.length < 12 || clean.length > 260) return false;
+  if (clean.length < 6 || clean.length > 260) return false;
   if (isAssistantOwnOutput(clean)) return false;
   if (/^https?:\/\/\S+$/i.test(clean)) return false;
-  if (/^(ok|okay|hmm|haan|yes|no|kk|done|nice|lol|haha)$/i.test(clean)) {
+  if (/^(ok|okay|hmm|hm|yes|no|kk|done|nice|lol|haha|yup|nah)$/i.test(clean)) {
     return false;
   }
   return true;
 }
 
 /**
- * Silently captures Tanish's genuine outgoing WhatsApp messages so Ira naturally learns
+ * Silently captures Tanish's genuine outgoing WhatsApp messages so Ira continuously learns
  * his Hinglish vocabulary, sentence length, punctuation, and emoji rhythm.
- * Triggers an async Voice DNA refresh every 15 new samples (0ms impact on chat latency!).
  */
 export async function captureOwnerStyleSample(
   text: string,
@@ -43,11 +42,14 @@ export async function captureOwnerStyleSample(
       chatType: isGroup ? "group" : "dm",
     });
 
+    const threshold = updated.lastAnalyzedAt
+      ? SUBSEQUENT_ANALYSIS_EVERY_N
+      : FIRST_ANALYSIS_THRESHOLD;
+
     if (
-      updated.styleSamples.length >= 6 &&
-      updated.samplesSinceAnalysis >= AUTO_ANALYZE_EVERY_N_SAMPLES
+      updated.styleSamples.length >= FIRST_ANALYSIS_THRESHOLD &&
+      updated.samplesSinceAnalysis >= threshold
     ) {
-      // Run Voice DNA distillation asynchronously so it never blocks message handling
       void analyzeAndUpdateVoiceDna(false);
     }
   } catch (err) {
@@ -55,9 +57,6 @@ export async function captureOwnerStyleSample(
   }
 }
 
-/**
- * Allows pasting multiple sample messages at once (from Web Dashboard) to instantly train Ira.
- */
 export async function ingestBulkStyleSamples(
   rawLines: string[],
   chatType: "group" | "dm" = "dm"
@@ -65,7 +64,7 @@ export async function ingestBulkStyleSamples(
   let added = 0;
   for (const line of rawLines) {
     const cleaned = line.trim();
-    if (cleaned.length >= 8 && cleaned.length <= 300) {
+    if (cleaned.length >= 6 && cleaned.length <= 300) {
       await appendStyleSample({
         text: cleaned,
         capturedAt: new Date().toISOString(),
@@ -79,10 +78,6 @@ export async function ingestBulkStyleSamples(
   return { added, profile };
 }
 
-/**
- * Uses the ultra-fast model (`openai/gpt-oss-20b` @ 1000 t/s) to analyze Tanish's
- * captured WhatsApp messages and distill a compact "Voice DNA Profile".
- */
 export async function analyzeAndUpdateVoiceDna(
   force = false
 ): Promise<PersonaProfile> {
@@ -91,7 +86,11 @@ export async function analyzeAndUpdateVoiceDna(
     return profile;
   }
 
-  if (!force && profile.samplesSinceAnalysis < AUTO_ANALYZE_EVERY_N_SAMPLES) {
+  const threshold = profile.lastAnalyzedAt
+    ? SUBSEQUENT_ANALYSIS_EVERY_N
+    : FIRST_ANALYSIS_THRESHOLD;
+
+  if (!force && profile.samplesSinceAnalysis < threshold) {
     return profile;
   }
 
@@ -135,10 +134,6 @@ Rules:
   });
 }
 
-/**
- * Builds the exact Persona & Tone block injected into Ira's system prompt
- * for every command and contextual reply.
- */
 export function buildPersonaPromptSection(
   persona: PersonaProfile,
   chatMeta?: ChatMeta | null
@@ -150,7 +145,7 @@ export function buildPersonaPromptSection(
       : persona.defaultTone;
 
   const fewShotSamples = persona.styleSamples
-    .slice(0, 10)
+    .slice(0, 12)
     .map((s) => `  - "${s.text}"`)
     .join("\n");
 

@@ -77,6 +77,9 @@ export default function IraAppPage() {
   // Dashboard state
   const [data, setData] = useState<DashboardState | null>(null);
   const [section, setSection] = useState<NavSection>("overview");
+  const [overviewFeedMode, setOverviewFeedMode] = useState<
+    "reader" | "commands"
+  >("reader");
   const [firingId, setFiringId] = useState<string | null>(null);
 
   // Quick private Ask Ira prompt bar on Overview
@@ -606,13 +609,22 @@ export default function IraAppPage() {
                 </div>
 
                 {/* Clean Typographic Telemetry Strip (No Box Soup!) */}
-                <div className="flex items-center gap-8 shrink-0">
+                <div className="flex items-center gap-7 shrink-0">
                   <div>
                     <div className="font-serif text-3xl text-[#F5F2EC] leading-none">
-                      {pendingReminders.length}
+                      {data?.workerStatus?.totalMessagesRead ?? 0}
                     </div>
                     <div className="text-[11px] font-mono text-[#9B948A] mt-1">
-                      Reminders
+                      Msgs Read
+                    </div>
+                  </div>
+                  <div className="h-8 w-px bg-[#F5F2EC]/10" />
+                  <div>
+                    <div className="font-serif text-3xl text-[#F5F2EC] leading-none">
+                      {chatsList.length}
+                    </div>
+                    <div className="text-[11px] font-mono text-[#9B948A] mt-1">
+                      Chats Synced
                     </div>
                   </div>
                   <div className="h-8 w-px bg-[#F5F2EC]/10" />
@@ -627,13 +639,10 @@ export default function IraAppPage() {
                   <div className="h-8 w-px bg-[#F5F2EC]/10" />
                   <div>
                     <div className="font-serif text-3xl text-[#F5F2EC] leading-none">
-                      {data?.antiBan?.sentLastHour ?? 0}
-                      <span className="text-base text-[#9B948A]">
-                        /{data?.antiBan?.maxPerHour ?? 40}
-                      </span>
+                      {pendingReminders.length}
                     </div>
                     <div className="text-[11px] font-mono text-[#9B948A] mt-1">
-                      Hourly Safe Cap
+                      Reminders
                     </div>
                   </div>
                 </div>
@@ -694,12 +703,33 @@ export default function IraAppPage() {
                 )}
               </div>
 
-              {/* Real-Time WhatsApp Stream */}
+              {/* Continuous Live Chat Stream & Ira Commands */}
               <div className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <h2 className="font-mono text-xs uppercase tracking-[0.18em] text-[#9B948A]">
-                    Live WhatsApp Activity
-                  </h2>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => setOverviewFeedMode("reader")}
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-mono transition cursor-pointer flex items-center gap-2 ${
+                        overviewFeedMode === "reader"
+                          ? "bg-[#F5F2EC] text-[#0D0C0B] font-medium"
+                          : "bg-[#151311] text-[#9B948A] hover:text-[#F5F2EC] border border-[#F5F2EC]/8"
+                      }`}
+                    >
+                      <span className="h-1.5 w-1.5 rounded-full bg-[#4ADE80]" />
+                      Live Chat Reader ({data?.liveFeed?.length || 0})
+                    </button>
+                    <button
+                      onClick={() => setOverviewFeedMode("commands")}
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-mono transition cursor-pointer ${
+                        overviewFeedMode === "commands"
+                          ? "bg-[#F5F2EC] text-[#0D0C0B] font-medium"
+                          : "bg-[#151311] text-[#9B948A] hover:text-[#F5F2EC] border border-[#F5F2EC]/8"
+                      }`}
+                    >
+                      Ira Commands ({data?.logs?.length || 0})
+                    </button>
+                  </div>
+
                   <button
                     onClick={fetchDashboard}
                     className="text-xs font-mono text-[#9B948A] hover:text-[#F5F2EC] flex items-center gap-1.5 cursor-pointer"
@@ -708,16 +738,62 @@ export default function IraAppPage() {
                   </button>
                 </div>
 
-                {(!data?.logs || data.logs.length === 0) ? (
+                {overviewFeedMode === "reader" ? (
+                  !data?.liveFeed || data.liveFeed.length === 0 ? (
+                    <div className="rounded-2xl border border-[#F5F2EC]/8 bg-[#151311]/70 p-6 sm:p-8 space-y-3">
+                      <p className="font-serif text-2xl text-[#F5F2EC]">
+                        Listening continuously across all WhatsApp chats.
+                      </p>
+                      <p className="text-sm text-[#9B948A] leading-relaxed max-w-xl">
+                        Every incoming and outgoing message across your groups
+                        and DMs streams here automatically as Ira builds context,
+                        learns your Voice DNA, and extracts memories in the
+                        background.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="divide-y divide-[#F5F2EC]/8 border-y border-[#F5F2EC]/8">
+                      {data.liveFeed.slice(0, 30).map((item) => (
+                        <div key={item.id} className="py-3.5 space-y-1">
+                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span
+                                className={`font-mono text-[10px] uppercase tracking-wider shrink-0 ${
+                                  item.fromMe
+                                    ? "text-[#E8925A]"
+                                    : "text-[#4ADE80]"
+                                }`}
+                              >
+                                {item.fromMe ? "YOU" : item.senderName}
+                              </span>
+                              <span className="text-[#9B948A]">in</span>
+                              <span className="text-xs font-medium text-[#F5F2EC] truncate">
+                                {item.chatName}
+                              </span>
+                            </div>
+                            <span className="font-mono text-[10px] text-[#9B948A] shrink-0">
+                              {new Date(item.timestamp).toLocaleTimeString([], {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
+                            </span>
+                          </div>
+                          <p className="text-sm text-[#F5F2EC]/85 leading-relaxed break-words">
+                            {item.text}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )
+                ) : !data?.logs || data.logs.length === 0 ? (
                   <div className="rounded-2xl border border-[#F5F2EC]/8 bg-[#151311]/70 p-6 sm:p-8 space-y-4">
                     <p className="font-serif text-2xl text-[#F5F2EC]">
-                      Waiting for your first WhatsApp command.
+                      No Ira commands triggered yet.
                     </p>
                     <p className="text-sm text-[#9B948A] leading-relaxed max-w-xl">
                       Open any WhatsApp group, DM, or &quot;Message Yourself&quot; and
                       start a message with{" "}
                       <span className="font-mono text-[#E8925A]">Ira</span>.
-                      Every action, reminder, and learned fact streams here live.
                     </p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 font-mono text-xs">
                       <div className="rounded-xl bg-[#0D0C0B] border border-[#F5F2EC]/8 px-3.5 py-2.5 text-[#F5F2EC]/85">
@@ -1203,9 +1279,25 @@ export default function IraAppPage() {
                           <div className="text-sm text-[#F5F2EC] truncate">
                             {chat.name}
                           </div>
-                          <div className="font-mono text-[10px] text-[#9B948A]">
-                            {chat.isGroup ? "Group" : "Direct"}
+                          <div className="font-mono text-[10px] text-[#9B948A] flex items-center gap-1.5 flex-wrap">
+                            <span>{chat.isGroup ? "Group" : "Direct"}</span>
+                            {chat.messageCount ? (
+                              <>
+                                <span>·</span>
+                                <span className="text-[#E8925A]">
+                                  {chat.messageCount} msgs read
+                                </span>
+                              </>
+                            ) : null}
                           </div>
+                          {chat.lastMessagePreview && (
+                            <p className="text-xs text-[#9B948A] truncate mt-0.5 max-w-md">
+                              {chat.lastSenderName
+                                ? `${chat.lastSenderName}: `
+                                : ""}
+                              {chat.lastMessagePreview}
+                            </p>
+                          )}
                         </div>
                         <select
                           value={chat.tone}

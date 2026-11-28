@@ -6,6 +6,7 @@ import {
   ChatHistoryEntry,
   ChatMeta,
   ChatToneMode,
+  LiveFeedItem,
   MemoryCategory,
   MemoryNote,
   PersonaProfile,
@@ -18,12 +19,13 @@ import {
 /**
  * Split-Key Persistent Store (Upstash Redis Free Tier + Local File Fallback)
  *
- * Why Split-Key + RAM Ring Buffer?
- * - Each domain lives in its own lightweight Redis key (`ira:reminders`, `ira:memories`, etc.)
- *   so updating one reminder never rewrites all chat logs or memories.
- * - Chat history (`ira:chat:<chatId>`) stays in a fast RAM buffer and flushes to Redis lazily
- *   (every 60s or on command / shutdown) -> 95% fewer Redis writes, easily stays inside Upstash Free Tier forever!
- * - Distributed Worker Lock (`ira:worker:lock`) prevents two worker instances from fighting over one WhatsApp account.
+ * Continuous Reading Architecture:
+ * - Every incoming & outgoing WhatsApp message updates RAM buffers in 0ms:
+ *   1. `chatHistoryRam` (50 msgs/chat)
+ *   2. `chatsMetaRam` (real group/contact names, messageCount, lastMessagePreview, tone)
+ *   3. `liveFeedRam` (last 45 live messages across ALL WhatsApp chats)
+ * - Dirty buffers flush cleanly to Upstash Redis every ~12s -> Live Dashboard sees
+ *   continuous real-time reading while staying well inside Upstash Free Tier!
  */
 
 const KEYS = {
@@ -32,6 +34,7 @@ const KEYS = {
   memories: "ira:memories:v2",
   persona: "ira:persona:v2",
   chatsMeta: "ira:chats:meta:v2",
+  liveFeed: "ira:live:feed:v2",
   logs: "ira:logs:v2",
   workerStatus: "ira:worker:status:v2",
   settings: "ira:settings:v2",
@@ -63,6 +66,9 @@ const DEFAULT_WORKER_STATUS: WorkerConnectionStatus = {
   uptimeSeconds: 0,
   reconnectCount: 0,
   paused: false,
+  totalMessagesRead: 0,
+  activeChatsCount: 0,
+  lastMessageReadAt: null,
 };
 
 const DEFAULT_SETTINGS: AssistantSettings = {
@@ -105,15 +111,11 @@ export async function redisCommand<T = unknown>(
 function getLocalStoreDir(): string {
   try {
     const dir = path.join(process.cwd(), ".data", "ira-store");
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
     return dir;
   } catch {
     const tmpDir = path.join("/tmp", "ira-store");
-    if (!fs.existsSync(tmpDir)) {
-      fs.mkdirSync(tmpDir, { recursive: true });
-    }
+    if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
     return tmpDir;
   }
 }
@@ -122,7 +124,6 @@ function keyToFilename(key: string): string {
   return `${key.replace(/[^a-zA-Z0-9_-]/g, "_")}.json`;
 }
 
-// L1 RAM cache with short TTL per key
 const l1Cache = new Map<string, { value: unknown; loadedAt: number }>();
 
 async function readKey<T>(
@@ -137,7 +138,6 @@ async function readKey<T>(
     return cached.value as T;
   }
 
-  // 1. Try Upstash Redis
   if (isRedisConfigured()) {
     const raw = await redisCommand<string>(["GET", key]);
     if (raw) {
@@ -151,7 +151,6 @@ async function readKey<T>(
     }
   }
 
-  // 2. Fallback to local file
   try {
     const filePath = path.join(getLocalStoreDir(), keyToFilename(key));
     if (fs.existsSync(filePath)) {
@@ -176,7 +175,7 @@ async function writeKey<T>(key: string, value: T): Promise<void> {
     const filePath = path.join(getLocalStoreDir(), keyToFilename(key));
     fs.writeFileSync(filePath, serialized, "utf-8");
   } catch {
-    // ignore read-only fs errors in serverless
+    // ignore read-only fs in serverless
   }
 
   if (isRedisConfigured()) {
@@ -185,7 +184,7 @@ async function writeKey<T>(key: string, value: T): Promise<void> {
 }
 
 // ==========================================================
-// DISTRIBUTED WORKER LOCK (Anti-Ban Layer 4: No Dual-Session Fight)
+// DISTRIBUTED WORKER LOCK
 // ==========================================================
 
 export async function acquireWorkerLock(
@@ -378,9 +377,7 @@ export async function updateTaskStatus(
     nextList = all.filter((t) => t.id !== target!.id);
   } else {
     target.status = status;
-    if (status === "done") {
-      target.completedAt = new Date().toISOString();
-    }
+    if (status === "done") target.completedAt = new Date().toISOString();
   }
 
   await writeKey(KEYS.tasks, nextList);
@@ -480,8 +477,11 @@ export async function savePersonaProfile(
 
 export async function appendStyleSample(sample: StyleSample): Promise<PersonaProfile> {
   const current = await getPersonaProfile();
-  // Deduplicate identical recent samples
-  if (current.styleSamples.some((s) => s.text.toLowerCase() === sample.text.toLowerCase())) {
+  if (
+    current.styleSamples.some(
+      (s) => s.text.toLowerCase() === sample.text.toLowerCase()
+    )
+  ) {
     return current;
   }
   const nextSamples = [sample, ...current.styleSamples].slice(0, 80);
@@ -495,18 +495,33 @@ export async function appendStyleSample(sample: StyleSample): Promise<PersonaPro
 }
 
 // ==========================================================
-// CHAT METADATA (Real Group Names, Participant Names, Per-Chat Tone)
+// CONTINUOUS CHAT METADATA + LIVE FEED + RAM RING BUFFER
 // ==========================================================
+
+let chatsMetaRam: Record<string, ChatMeta> | null = null;
+let chatsMetaDirty = false;
+
+let liveFeedRam: LiveFeedItem[] | null = null;
+let liveFeedDirty = false;
+const MAX_LIVE_FEED = 50;
+
+const chatHistoryRam = new Map<string, ChatHistoryEntry[]>();
+const dirtyChatIds = new Set<string>();
+const MAX_MESSAGES_PER_CHAT = 50;
 
 export async function getAllChatMeta(
   forceRefresh = false
 ): Promise<Record<string, ChatMeta>> {
-  return readKey<Record<string, ChatMeta>>(
+  if (!forceRefresh && chatsMetaRam) {
+    return chatsMetaRam;
+  }
+  chatsMetaRam = await readKey<Record<string, ChatMeta>>(
     KEYS.chatsMeta,
     {},
     forceRefresh,
-    10_000
+    5000
   );
+  return chatsMetaRam;
 }
 
 export async function getChatMeta(chatId: string): Promise<ChatMeta | null> {
@@ -516,21 +531,34 @@ export async function getChatMeta(chatId: string): Promise<ChatMeta | null> {
 
 export async function upsertChatMeta(
   chatId: string,
-  patch: Partial<Omit<ChatMeta, "chatId">>
+  patch: Partial<Omit<ChatMeta, "chatId">>,
+  flushImmediately = true
 ): Promise<ChatMeta> {
-  const all = await getAllChatMeta();
+  const all = await getAllChatMeta(flushImmediately);
   const existing = all[chatId] || {
     chatId,
-    name: chatId.endsWith("@g.us") ? `Group (${chatId.slice(0, 8)})` : "Direct Chat",
+    name: chatId.endsWith("@g.us")
+      ? `Group (${chatId.slice(0, 8)})`
+      : "Direct Chat",
     isGroup: chatId.endsWith("@g.us"),
     tone: "auto" as ChatToneMode,
     participantNames: {},
+    messageCount: 0,
     updatedAt: new Date().toISOString(),
   };
+
+  // Don't overwrite a resolved real name with a generic placeholder
+  const nextName =
+    patch.name &&
+    (!patch.name.startsWith("Group (") || existing.name.startsWith("Group (")) &&
+    (patch.name !== "Direct Chat" || existing.name === "Direct Chat")
+      ? patch.name
+      : existing.name;
 
   const merged: ChatMeta = {
     ...existing,
     ...patch,
+    name: nextName,
     participantNames: {
       ...(existing.participantNames || {}),
       ...(patch.participantNames || {}),
@@ -539,17 +567,76 @@ export async function upsertChatMeta(
   };
 
   all[chatId] = merged;
-  await writeKey(KEYS.chatsMeta, all);
+  chatsMetaRam = all;
+
+  if (flushImmediately) {
+    chatsMetaDirty = false;
+    await writeKey(KEYS.chatsMeta, all);
+  } else {
+    chatsMetaDirty = true;
+  }
   return merged;
 }
 
-// ==========================================================
-// RAM-BUFFERED PER-CHAT CONTEXT HISTORY (Saves 95% Redis Writes!)
-// ==========================================================
+/**
+ * Records EVERY incoming/outgoing WhatsApp message into:
+ * 1. `chatsMetaRam` (live chat count, last preview, real name)
+ * 2. `liveFeedRam` (global continuous reader feed visible on Dashboard!)
+ * Zero Redis blocking — flushed in batch every ~12s!
+ */
+export async function recordContinuousChatRead(params: {
+  messageId: string;
+  chatId: string;
+  chatName: string;
+  isGroup: boolean;
+  senderName: string;
+  fromMe: boolean;
+  text: string;
+  timestampISO: string;
+}): Promise<void> {
+  const allMeta = await getAllChatMeta(false);
+  const existing = allMeta[params.chatId];
+  const prevCount = existing?.messageCount || 0;
 
-const chatHistoryRam = new Map<string, ChatHistoryEntry[]>();
-const dirtyChatIds = new Set<string>();
-const MAX_MESSAGES_PER_CHAT = 35;
+  await upsertChatMeta(
+    params.chatId,
+    {
+      name: params.chatName,
+      isGroup: params.isGroup,
+      messageCount: prevCount + 1,
+      lastMessagePreview: params.text.slice(0, 140),
+      lastSenderName: params.senderName,
+      lastMessageAt: params.timestampISO,
+    },
+    false
+  );
+
+  if (!liveFeedRam) {
+    liveFeedRam = await readKey<LiveFeedItem[]>(KEYS.liveFeed, [], false, 5000);
+  }
+
+  // Deduplicate by messageId
+  if (!liveFeedRam.some((item) => item.id === params.messageId)) {
+    liveFeedRam.unshift({
+      id: params.messageId,
+      chatId: params.chatId,
+      chatName: (chatsMetaRam?.[params.chatId]?.name) || params.chatName,
+      isGroup: params.isGroup,
+      senderName: params.senderName,
+      fromMe: params.fromMe,
+      text: params.text.slice(0, 260),
+      timestamp: params.timestampISO,
+    });
+    if (liveFeedRam.length > MAX_LIVE_FEED) {
+      liveFeedRam.length = MAX_LIVE_FEED;
+    }
+    liveFeedDirty = true;
+  }
+}
+
+export async function listLiveFeed(): Promise<LiveFeedItem[]> {
+  return readKey<LiveFeedItem[]>(KEYS.liveFeed, [], true);
+}
 
 export async function appendChatHistory(
   chatId: string,
@@ -567,7 +654,6 @@ export async function appendChatHistory(
     chatHistoryRam.set(chatId, list);
   }
 
-  // Prevent exact duplicate back-to-back messages
   const last = list[list.length - 1];
   if (
     last &&
@@ -594,7 +680,7 @@ export async function appendChatHistory(
 
 export async function getChatHistory(
   chatId: string,
-  limit = 25
+  limit = 30
 ): Promise<ChatHistoryEntry[]> {
   let list = chatHistoryRam.get(chatId);
   if (!list) {
@@ -616,8 +702,6 @@ export async function flushDirtyChatHistories(
     ? specificChatIds.filter((id) => dirtyChatIds.has(id))
     : Array.from(dirtyChatIds);
 
-  if (targets.length === 0) return 0;
-
   let flushed = 0;
   for (const chatId of targets) {
     const list = chatHistoryRam.get(chatId);
@@ -627,6 +711,17 @@ export async function flushDirtyChatHistories(
       flushed++;
     }
   }
+
+  if (!specificChatIds && chatsMetaDirty && chatsMetaRam) {
+    await writeKey(KEYS.chatsMeta, chatsMetaRam);
+    chatsMetaDirty = false;
+  }
+
+  if (!specificChatIds && liveFeedDirty && liveFeedRam) {
+    await writeKey(KEYS.liveFeed, liveFeedRam);
+    liveFeedDirty = false;
+  }
+
   return flushed;
 }
 
@@ -675,21 +770,28 @@ export async function updateWorkerStatus(
   return next;
 }
 
-/**
- * Convenience loader for the Vercel Dashboard API
- */
 export async function loadDashboardSnapshot() {
-  const [reminders, tasks, memories, persona, chatsMeta, logs, workerStatus, settings] =
-    await Promise.all([
-      listReminders(),
-      listTasks("all"),
-      listAllMemories(),
-      getPersonaProfile(true),
-      getAllChatMeta(true),
-      listActivityLogs(),
-      getWorkerStatus(),
-      getAssistantSettings(true),
-    ]);
+  const [
+    reminders,
+    tasks,
+    memories,
+    persona,
+    chatsMeta,
+    liveFeed,
+    logs,
+    workerStatus,
+    settings,
+  ] = await Promise.all([
+    listReminders(),
+    listTasks("all"),
+    listAllMemories(),
+    getPersonaProfile(true),
+    getAllChatMeta(true),
+    listLiveFeed(),
+    listActivityLogs(),
+    getWorkerStatus(),
+    getAssistantSettings(true),
+  ]);
 
   return {
     reminders,
@@ -697,6 +799,7 @@ export async function loadDashboardSnapshot() {
     memories,
     persona,
     chatsMeta,
+    liveFeed,
     logs,
     workerStatus,
     settings,

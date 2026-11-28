@@ -33,6 +33,9 @@ export interface DashboardState {
     lastHeartbeat: string;
     uptimeSeconds: number;
     reconnectCount?: number;
+    totalMessagesRead?: number;
+    activeChatsCount?: number;
+    lastMessageReadAt?: string | null;
   };
   chatsMeta: Record<
     string,
@@ -41,9 +44,23 @@ export interface DashboardState {
       name: string;
       isGroup: boolean;
       tone: "auto" | "casual" | "professional";
+      messageCount?: number;
+      lastMessagePreview?: string;
+      lastSenderName?: string;
+      lastMessageAt?: string;
       updatedAt: string;
     }
   >;
+  liveFeed: Array<{
+    id: string;
+    chatId: string;
+    chatName: string;
+    isGroup: boolean;
+    senderName: string;
+    fromMe: boolean;
+    text: string;
+    timestamp: string;
+  }>;
   persona: {
     voiceDna: string;
     defaultTone: "casual" | "professional";

@@ -1,15 +1,17 @@
 import { callAIJson } from "./ai-client";
 import { getOwnerName } from "./mentions";
-import { listAllMemories, upsertMemoryNote } from "./store";
+import { getChatHistory, listAllMemories, upsertMemoryNote } from "./store";
 import { ChatHistoryEntry, MemoryCategory, MemoryNote } from "./types";
+
+// Continuous Passive Memory Learner throttling (prevents LLM spam on busy meme groups!)
+const passiveMsgCounter = new Map<string, number>();
+const passiveLastRunAt = new Map<string, number>();
+const PASSIVE_EVERY_N_MESSAGES = 8;
+const PASSIVE_COOLDOWN_MS = 3 * 60_000; // max once every 3 minutes per chat
 
 /**
  * Layer 3 Smart Scoped Memory Retriever:
- * Ranks memories by relevance instead of blindly grabbing the latest 8:
- * 1. Core `owner_profile` memories always get high priority.
- * 2. `chat_specific` memories matching the current `chatId` get boosted.
- * 3. `people` memories matching mentioned users or active speakers in recent chat get boosted.
- * 4. Keyword overlap with current command + recent chat context boosts relevant `general_notes`.
+ * Ranks memories by relevance (Owner Profile + Current Chat + Mentioned People + Keyword Overlap).
  */
 export async function retrieveRelevantMemories(params: {
   chatId: string;
@@ -23,7 +25,7 @@ export async function retrieveRelevantMemories(params: {
 
   const limit = params.limit ?? 12;
   const recentText = (params.recentChat || [])
-    .slice(-8)
+    .slice(-10)
     .map((m) => `${m.senderName} ${m.text}`)
     .join(" ");
 
@@ -45,17 +47,9 @@ export async function retrieveRelevantMemories(params: {
   const scored = all.map((mem) => {
     let score = 0;
 
-    // 1. Always surface Owner Profile facts
-    if (mem.category === "owner_profile") {
-      score += 5;
-    }
+    if (mem.category === "owner_profile") score += 5;
+    if (mem.chatId && mem.chatId === params.chatId) score += 6;
 
-    // 2. Boost memories scoped to this exact group/DM
-    if (mem.chatId && mem.chatId === params.chatId) {
-      score += 6;
-    }
-
-    // 3. Boost memories about people mentioned or currently talking in this chat
     if (mem.category === "people" && mem.personName) {
       const pLower = mem.personName.toLowerCase();
       for (const active of activeNames) {
@@ -66,15 +60,11 @@ export async function retrieveRelevantMemories(params: {
       }
     }
 
-    // 4. Keyword overlap across key, content, tags
     const hay = `${mem.key} ${mem.content} ${mem.tags.join(" ")} ${mem.personName || ""}`.toLowerCase();
     for (const tok of tokenSet) {
-      if (hay.includes(tok)) {
-        score += 3;
-      }
+      if (hay.includes(tok)) score += 3;
     }
 
-    // Slight recency bonus
     const ageDays =
       (Date.now() - new Date(mem.updatedAt || mem.createdAt).getTime()) /
       (1000 * 3600 * 24);
@@ -91,9 +81,54 @@ export async function retrieveRelevantMemories(params: {
 }
 
 /**
- * Layer 2 Async Background Auto-Memory Extractor:
- * Runs fire-and-forget AFTER Ira replies (adds 0ms latency to replies!) using `openai/gpt-oss-20b`.
- * Silently extracts durable long-term facts about Tanish, people, plans, or group decisions.
+ * Continuous Passive Chat Memory Learner:
+ * Runs silently in the background as Ira continuously reads ALL ongoing WhatsApp chats!
+ * Every ~8 messages (or when Tanish shares something substantial), distills durable facts
+ * (deadlines, plans, people's roles, key decisions) using `openai/gpt-oss-20b` (1000 t/s).
+ */
+export async function maybeLearnFromPassiveChat(params: {
+  chatId: string;
+  chatName?: string;
+  latestText: string;
+  fromMe: boolean;
+}): Promise<void> {
+  const count = (passiveMsgCounter.get(params.chatId) || 0) + 1;
+  passiveMsgCounter.set(params.chatId, count);
+
+  const lastRun = passiveLastRunAt.get(params.chatId) || 0;
+  const now = Date.now();
+  if (now - lastRun < PASSIVE_COOLDOWN_MS) return;
+
+  // Trigger on every 8 messages in a chat, OR sooner (after 3+ msgs) if Tanish himself shared a meaningful statement
+  const shouldRun =
+    count >= PASSIVE_EVERY_N_MESSAGES ||
+    (params.fromMe && params.latestText.trim().length >= 35 && count >= 3);
+
+  if (!shouldRun) return;
+
+  passiveMsgCounter.set(params.chatId, 0);
+  passiveLastRunAt.set(params.chatId, now);
+
+  try {
+    const recentChat = await getChatHistory(params.chatId, 12);
+    const saved = await extractMemoriesInBackground({
+      chatId: params.chatId,
+      chatName: params.chatName,
+      commandText: params.latestText,
+      recentChat,
+    });
+    if (saved > 0) {
+      console.log(
+        `🧠 [Continuous Learner] Saved ${saved} auto-memory fact(s) from "${params.chatName || params.chatId}"`
+      );
+    }
+  } catch (err) {
+    console.warn("[Continuous Learner] Error:", err);
+  }
+}
+
+/**
+ * Layer 2 Async Background Auto-Memory Extractor (`openai/gpt-oss-20b`).
  */
 export async function extractMemoriesInBackground(params: {
   chatId: string;
@@ -104,13 +139,13 @@ export async function extractMemoriesInBackground(params: {
   const ownerName = getOwnerName();
   const existing = await listAllMemories();
   const existingBrief = existing
-    .slice(0, 25)
+    .slice(0, 30)
     .map((m) => `- [${m.category}] ${m.key}: ${m.content}`)
     .join("\n");
 
   const chatSnippet = params.recentChat
-    .slice(-8)
-    .map((m) => `${m.senderName}: ${m.text}`)
+    .slice(-12)
+    .map((m) => `${m.senderName}${m.fromMe ? ` (${ownerName})` : ""}: ${m.text}`)
     .join("\n");
 
   const aiRes = await callAIJson<{
@@ -128,16 +163,22 @@ export async function extractMemoriesInBackground(params: {
     messages: [
       {
         role: "system",
-        content: `You are a silent long-term memory extractor for ${ownerName}'s personal AI assistant.
-Extract ONLY genuinely useful, durable facts worth remembering long-term (e.g. ${ownerName}'s schedules/exams/travel/preferences, people's roles/contact details, project decisions, recurring habits).
-Do NOT save trivial small talk, one-off greetings, or facts already present in EXISTING MEMORIES.
+        content: `You are a silent continuous long-term memory extractor for ${ownerName}'s personal AI assistant.
+Review the ongoing WhatsApp conversation and extract ONLY genuinely useful, durable facts worth remembering long-term:
+- ${ownerName}'s personal plans, exams, travel, meetings, preferences ("owner_profile")
+- Roles, responsibilities, contact/work details of people talking ("people")
+- Key group decisions, deadlines, deliverables, links, venues ("chat_specific")
+- Important standalone reference info ("general_notes")
+
+Do NOT save casual chatter, greetings, jokes, or anything already covered in EXISTING MEMORIES.
+Always write in English or Roman Hinglish (NEVER Devanagari).
 Respond ONLY with JSON:
 {
   "memories": [
     {
       "category": "owner_profile" | "people" | "chat_specific" | "general_notes",
       "key": "short_unique_label",
-      "content": "concise factual statement in English/Roman Hinglish",
+      "content": "concise factual statement",
       "personName": "optional person name if category is people",
       "tags": ["tag1", "tag2"]
     }
@@ -151,10 +192,10 @@ If nothing durable is worth saving, return { "memories": [] }.`,
 EXISTING MEMORIES:
 ${existingBrief || "(none)"}
 
-RECENT CONTEXT:
+ONGOING CONVERSATION:
 ${chatSnippet || "(none)"}
 
-${ownerName}'S LATEST MESSAGE:
+LATEST MESSAGE:
 "${params.commandText}"`,
       },
     ],

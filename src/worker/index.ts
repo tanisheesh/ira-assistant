@@ -25,6 +25,7 @@ import {
   wasMessageSentByIra,
 } from "../lib/anti-ban";
 import { processIncomingMessage } from "../lib/ira-brain";
+import { maybeLearnFromPassiveChat } from "../lib/memory";
 import {
   getAssistantName,
   getBareIdFromJid,
@@ -42,7 +43,10 @@ import {
   appendActivityLog,
   appendChatHistory,
   flushDirtyChatHistories,
+  getAllChatMeta,
   getAssistantSettings,
+  getWorkerStatus,
+  recordContinuousChatRead,
   releaseWorkerLock,
   renewWorkerLock,
   updateWorkerStatus,
@@ -59,6 +63,9 @@ let totalReconnects = 0;
 let hasWorkerLock = false;
 let isShuttingDown = false;
 let lastSocketEventAt = Date.now();
+let totalMessagesRead = 0;
+let lastMessageReadAt: string | null = null;
+let statusMetricsDirty = false;
 
 // 6-hour in-memory caches so we NEVER spam WhatsApp metadata APIs (Anti-Ban Layer 5)
 const contactNameCache = new Map<string, string>();
@@ -67,6 +74,15 @@ const groupMetaCache = new Map<
   { name: string; participants: Record<string, string>; fetchedAt: number }
 >();
 const GROUP_META_TTL_MS = 6 * 3600_000;
+
+function isIgnoredChatJid(chatId?: string | null): boolean {
+  if (!chatId) return true;
+  return (
+    chatId === "status@broadcast" ||
+    chatId.endsWith("@broadcast") ||
+    chatId.endsWith("@newsletter")
+  );
+}
 
 /**
  * Extracts text & contextInfo (mentions, quoted message) from any WhatsApp message type
@@ -119,7 +135,10 @@ function extractMessageDetails(message?: proto.IMessage | null): {
   };
 }
 
-function resolveContactName(jid?: string | null, pushName?: string | null): string | undefined {
+function resolveContactName(
+  jid?: string | null,
+  pushName?: string | null
+): string | undefined {
   if (pushName && pushName.trim()) {
     if (jid) {
       const norm = normalizeJid(jid);
@@ -130,7 +149,54 @@ function resolveContactName(jid?: string | null, pushName?: string | null): stri
   }
   if (!jid) return undefined;
   const norm = normalizeJid(jid);
-  return contactNameCache.get(norm) || contactNameCache.get(getBareIdFromJid(norm));
+  return (
+    contactNameCache.get(norm) || contactNameCache.get(getBareIdFromJid(norm))
+  );
+}
+
+/**
+ * Hydrates ALL participating WhatsApp groups ONCE on connect (1 standard WhatsApp Web call!)
+ * so Ira immediately knows the real names of every group you're in!
+ */
+async function hydrateAllParticipatingGroups(
+  sock: ReturnType<typeof makeWASocket>
+) {
+  try {
+    const groups = await sock.groupFetchAllParticipating();
+    let count = 0;
+    for (const [jid, meta] of Object.entries(groups)) {
+      if (!jid || !meta?.subject) continue;
+      const participants: Record<string, string> = {};
+      for (const p of meta.participants || []) {
+        const norm = normalizeJid(p.id);
+        const bare = getBareIdFromJid(norm);
+        const known = contactNameCache.get(norm) || contactNameCache.get(bare);
+        if (known) {
+          participants[norm] = known;
+          participants[bare] = known;
+        }
+      }
+      groupMetaCache.set(jid, {
+        name: meta.subject,
+        participants,
+        fetchedAt: Date.now(),
+      });
+      await upsertChatMeta(
+        jid,
+        {
+          name: meta.subject,
+          isGroup: true,
+          participantNames: participants,
+        },
+        false
+      );
+      count++;
+    }
+    await flushDirtyChatHistories();
+    console.log(`📚 Hydrated ${count} WhatsApp groups into live context registry.`);
+  } catch (err) {
+    console.warn("[IraWorker] Group hydration skipped:", err);
+  }
 }
 
 /**
@@ -163,11 +229,15 @@ async function resolveGroupInfo(
       fetchedAt: Date.now(),
     };
     groupMetaCache.set(chatId, entry);
-    void upsertChatMeta(chatId, {
-      name: entry.name,
-      isGroup: true,
-      participantNames: participants,
-    });
+    await upsertChatMeta(
+      chatId,
+      {
+        name: entry.name,
+        isGroup: true,
+        participantNames: participants,
+      },
+      false
+    );
     return { name: entry.name, participants };
   } catch {
     return {
@@ -178,10 +248,7 @@ async function resolveGroupInfo(
 }
 
 /**
- * Anti-Ban Protected Outgoing WhatsApp Message Dispatcher:
- * - Enforces Kill Switch, sliding rate limits (6/min, 40/hr), and per-chat 3s cooldown
- * - Simulates human reading delay + proportional typing presence (`composing` -> `paused`)
- * - Registers sent message ID for triple infinite-loop protection
+ * Anti-Ban Protected Outgoing WhatsApp Message Dispatcher
  */
 async function sendSafeWhatsAppMessage(payload: {
   chatId: string;
@@ -191,13 +258,14 @@ async function sendSafeWhatsAppMessage(payload: {
 }): Promise<boolean> {
   if (!activeSocket) return false;
 
-  // Sync latest Kill Switch state
   const settings = await getAssistantSettings();
   setAntiBanPausedLocal(payload.bypassPauseCheck ? false : settings.paused);
 
   const slot = await checkAndReserveSendSlot(payload.chatId);
   if (!slot.allowed) {
-    console.warn(`[AntiBan Shield] Blocked send to ${payload.chatId}: ${slot.reason}`);
+    console.warn(
+      `[AntiBan Shield] Blocked send to ${payload.chatId}: ${slot.reason}`
+    );
     await appendActivityLog({
       type: "antiban",
       chatId: payload.chatId,
@@ -207,9 +275,10 @@ async function sendSafeWhatsAppMessage(payload: {
   }
 
   try {
-    // Layer 2: Human reading pause + realistic typing indicator
     await sleep(calculateReadingDelayMs());
-    await activeSocket.sendPresenceUpdate("composing", payload.chatId).catch(() => {});
+    await activeSocket
+      .sendPresenceUpdate("composing", payload.chatId)
+      .catch(() => {});
     await sleep(calculateTypingDelayMs(payload.text));
 
     const sent = await activeSocket.sendMessage(payload.chatId, {
@@ -224,7 +293,9 @@ async function sendSafeWhatsAppMessage(payload: {
       markMessageSentByIra(sent.key.id);
     }
 
-    await activeSocket.sendPresenceUpdate("paused", payload.chatId).catch(() => {});
+    await activeSocket
+      .sendPresenceUpdate("paused", payload.chatId)
+      .catch(() => {});
     return true;
   } catch (err) {
     console.error("[IraWorker] Failed to send message:", err);
@@ -235,14 +306,13 @@ async function sendSafeWhatsAppMessage(payload: {
 async function startWhatsAppWorker() {
   if (isShuttingDown) return;
 
-  // Anti-Ban Layer 4: Distributed Single-Instance Lock (prevents dual-server session conflict!)
   const lock = await acquireWorkerLock(instanceId, 90);
   setWorkerLockOwnerLabel(lock.currentOwner);
 
   if (!lock.acquired) {
     hasWorkerLock = false;
     console.warn(
-      `🛡️ [Standby Mode] Another Ira worker (${lock.currentOwner}) already owns the WhatsApp session. Retrying lock in 30s...`
+      `🛡️ [Standby Mode] Another Ira worker (${lock.currentOwner}) owns the session. Retrying lock in 30s...`
     );
     await updateWorkerStatus({
       state: "standby",
@@ -259,9 +329,19 @@ async function startWhatsAppWorker() {
   hasWorkerLock = true;
   const assistantName = getAssistantName();
 
+  // Restore lifetime counter from Redis so restarts never zero out stats
+  const prevStatus = await getWorkerStatus();
+  if (prevStatus.totalMessagesRead && prevStatus.totalMessagesRead > totalMessagesRead) {
+    totalMessagesRead = prevStatus.totalMessagesRead;
+  }
+  if (prevStatus.lastMessageReadAt && !lastMessageReadAt) {
+    lastMessageReadAt = prevStatus.lastMessageReadAt;
+  }
+
   console.log("==========================================================");
-  console.log(`🚀 Starting ${assistantName} WhatsApp Assistant Worker (${instanceId})`);
+  console.log(`🚀 Starting ${assistantName} 24/7 Continuous WhatsApp Worker (${instanceId})`);
   console.log("🔒 Access Mode: STRICT OWNER-ONLY (fromMe = true)");
+  console.log("👁️ Continuous Reader + Passive Memory Learner: ACTIVE");
   console.log("🛡️ Anti-Ban Shield: 6-Layer Protection ACTIVE");
   console.log("==========================================================");
 
@@ -270,6 +350,8 @@ async function startWhatsAppWorker() {
     qrDataUrl: null,
     uptimeSeconds: Math.floor((Date.now() - workerStartTime) / 1000),
     reconnectCount: totalReconnects,
+    totalMessagesRead,
+    lastMessageReadAt,
     antiBan: getAntiBanMetrics(),
   });
 
@@ -281,10 +363,9 @@ async function startWhatsAppWorker() {
     logger,
     auth: state,
     printQRInTerminal: false,
-    // Anti-Ban Layer 1: Authentic standard desktop Chrome browser fingerprint
     browser: getAuthenticBrowserTuple(),
     syncFullHistory: false,
-    markOnlineOnConnect: false, // Never disturb owner's real Online/Last-Seen status
+    markOnlineOnConnect: false,
     generateHighQualityLinkPreview: false,
   });
 
@@ -297,7 +378,6 @@ async function startWhatsAppWorker() {
 
   sock.ev.on("creds.update", saveCreds);
 
-  // Cache real contact names silently as WhatsApp syncs them
   sock.ev.on("contacts.upsert", (contacts) => {
     for (const c of contacts) {
       const name = c.name || c.notify || c.verifiedName;
@@ -320,7 +400,6 @@ async function startWhatsAppWorker() {
     }
   });
 
-  // Cache real group titles silently
   sock.ev.on("groups.upsert", (groups) => {
     for (const g of groups) {
       if (g.id && g.subject) {
@@ -329,12 +408,11 @@ async function startWhatsAppWorker() {
           participants: {},
           fetchedAt: Date.now(),
         });
-        void upsertChatMeta(g.id, { name: g.subject, isGroup: true });
+        void upsertChatMeta(g.id, { name: g.subject, isGroup: true }, false);
       }
     }
   });
 
-  // Initial recent chat history catch-up (gives Ira instant context on connect!)
   sock.ev.on("messaging-history.set", async ({ messages: histMessages, contacts }) => {
     if (contacts) {
       for (const c of contacts) {
@@ -349,18 +427,21 @@ async function startWhatsAppWorker() {
     if (!histMessages || histMessages.length === 0) return;
 
     const ownerName = getOwnerName();
-    // Ingest recent messages into RAM buffer (sorted oldest -> newest)
     const sorted = [...histMessages]
-      .sort((a, b) => Number(a.messageTimestamp || 0) - Number(b.messageTimestamp || 0))
-      .slice(-200);
+      .sort(
+        (a, b) =>
+          Number(a.messageTimestamp || 0) - Number(b.messageTimestamp || 0)
+      )
+      .slice(-250);
 
     for (const hm of sorted) {
       const chatId = hm.key?.remoteJid;
-      if (!chatId || chatId === "status@broadcast") continue;
+      if (isIgnoredChatJid(chatId) || !chatId) continue;
       const { text } = extractMessageDetails(hm.message);
       if (!text || !text.trim() || isAssistantOwnOutput(text)) continue;
 
       const fromMe = Boolean(hm.key?.fromMe);
+      const isGroup = chatId.endsWith("@g.us");
       const senderJid = fromMe
         ? sock.user?.id
           ? jidNormalizedUser(sock.user.id)
@@ -368,7 +449,12 @@ async function startWhatsAppWorker() {
         : hm.key?.participant || chatId;
       const senderName = fromMe
         ? ownerName
-        : resolveContactName(senderJid, hm.pushName) || getBareIdFromJid(senderJid);
+        : resolveContactName(senderJid, hm.pushName) ||
+          getBareIdFromJid(senderJid);
+      const tsIso =
+        typeof hm.messageTimestamp === "number"
+          ? new Date(hm.messageTimestamp * 1000).toISOString()
+          : new Date().toISOString();
 
       await appendChatHistory(
         chatId,
@@ -376,14 +462,27 @@ async function startWhatsAppWorker() {
           senderName,
           senderJid,
           text,
-          timestamp:
-            typeof hm.messageTimestamp === "number"
-              ? new Date(hm.messageTimestamp * 1000).toISOString()
-              : new Date().toISOString(),
+          timestamp: tsIso,
           fromMe,
         },
         false
       );
+
+      const chatName = isGroup
+        ? groupMetaCache.get(chatId)?.name || `Group (${chatId.slice(0, 8)})`
+        : resolveContactName(chatId, fromMe ? undefined : hm.pushName) ||
+          getBareIdFromJid(chatId);
+
+      await recordContinuousChatRead({
+        messageId: hm.key?.id || `hist_${Date.now()}_${Math.random()}`,
+        chatId,
+        chatName,
+        isGroup,
+        senderName,
+        fromMe,
+        text,
+        timestampISO: tsIso,
+      });
     }
   });
 
@@ -413,10 +512,13 @@ async function startWhatsAppWorker() {
       const ownerJid = sock.user?.id ? jidNormalizedUser(sock.user.id) : null;
       const ownerName = sock.user?.name || getOwnerName();
 
-      console.log(`\n✅ ${assistantName} connected to WhatsApp as: ${ownerName} (${ownerJid})`);
       console.log(
-        `✨ Try typing in any Group or DM: "${assistantName} remind @someone at 2PM to drop the task list"\n`
+        `\n✅ ${assistantName} connected to WhatsApp as: ${ownerName} (${ownerJid})`
       );
+
+      // Hydrate all participating groups immediately (1 lightweight request)
+      await hydrateAllParticipatingGroups(sock);
+      const allMeta = await getAllChatMeta();
 
       await updateWorkerStatus({
         state: "connected",
@@ -426,6 +528,9 @@ async function startWhatsAppWorker() {
         ownerName,
         uptimeSeconds: Math.floor((Date.now() - workerStartTime) / 1000),
         reconnectCount: totalReconnects,
+        totalMessagesRead,
+        activeChatsCount: Object.keys(allMeta).length,
+        lastMessageReadAt,
         antiBan: getAntiBanMetrics(),
       });
     }
@@ -445,15 +550,16 @@ async function startWhatsAppWorker() {
         qrDataUrl: null,
         uptimeSeconds: Math.floor((Date.now() - workerStartTime) / 1000),
         reconnectCount: totalReconnects,
+        totalMessagesRead,
+        lastMessageReadAt,
         antiBan: getAntiBanMetrics(),
       });
 
       if (isShuttingDown) return;
 
-      // Anti-Ban Layer 4: If session was replaced by another instance (440), DO NOT fight!
       if (statusCode === DisconnectReason.connectionReplaced) {
         console.warn(
-          "🛡️ [AntiBan] Connection replaced (440) by another session. Pausing for 60s instead of ping-ponging!"
+          "🛡️ [AntiBan] Connection replaced (440) by another session. Pausing 60s..."
         );
         setTimeout(() => {
           startWhatsAppWorker().catch(console.error);
@@ -462,12 +568,11 @@ async function startWhatsAppWorker() {
       }
 
       if (statusCode === DisconnectReason.loggedOut) {
-        console.warn("Session logged out (401). Clearing auth state for fresh QR scan...");
+        console.warn("Session logged out (401). Clearing auth state for fresh QR...");
         await clearSession();
         reconnectAttempts = 0;
       }
 
-      // If QR simply timed out waiting to be scanned (408 & not yet registered), refresh QR promptly in 6s
       const isQrWaitingTimeout =
         statusCode === DisconnectReason.timedOut && !state.creds.registered;
       const delayMs = isQrWaitingTimeout
@@ -485,7 +590,7 @@ async function startWhatsAppWorker() {
     }
   });
 
-  // Listen to ALL WhatsApp groups, DMs & Self-Chat
+  // CONTINUOUS READER: Listens to EVERY incoming & outgoing WhatsApp Group & DM!
   sock.ev.on("messages.upsert", async ({ messages, type }) => {
     lastSocketEventAt = Date.now();
     if (type !== "notify" && type !== "append") return;
@@ -497,9 +602,8 @@ async function startWhatsAppWorker() {
       try {
         const msgId = msg.key.id;
         const chatId = msg.key.remoteJid;
-        if (!chatId || !msgId || chatId === "status@broadcast") continue;
+        if (!msgId || isIgnoredChatJid(chatId) || !chatId) continue;
 
-        // Anti-Ban Layer 4: Triple Loop Protection
         if (wasMessageSentByIra(msgId)) continue;
         if (!markMessageProcessed(msgId)) continue;
 
@@ -520,22 +624,25 @@ async function startWhatsAppWorker() {
           : resolveContactName(senderJid, msg.pushName) ||
             getBareIdFromJid(senderJid);
 
-        // Build contact name map for mentions (zero extra API calls unless 6h cache expired!)
+        // Resolve real Group Name or Contact Name (from 6h cache — zero API spam!)
         let chatName = isGroup
-          ? `Group (${chatId.slice(0, 8)})`
-          : resolveContactName(chatId, fromMe ? undefined : msg.pushName) || "Direct Chat";
+          ? groupMetaCache.get(chatId)?.name || `Group (${chatId.slice(0, 8)})`
+          : resolveContactName(chatId, fromMe ? undefined : msg.pushName) ||
+            (ownerJid && normalizeJid(chatId) === ownerJid
+              ? `${ownerName} (Self-Chat)`
+              : getBareIdFromJid(chatId));
         const mentionNames: Record<string, string> = {};
 
-        if (isGroup && fromMe) {
-          // Only resolve group metadata when owner sends a message (minimal WhatsApp API traffic!)
-          const gInfo = await resolveGroupInfo(sock, chatId);
-          chatName = gInfo.name;
-          Object.assign(mentionNames, gInfo.participants);
-        } else if (isGroup) {
+        if (isGroup) {
           const cached = groupMetaCache.get(chatId);
           if (cached) {
             chatName = cached.name;
             Object.assign(mentionNames, cached.participants);
+          } else {
+            // Fetch unknown group name once and cache for 6 hours
+            const gInfo = await resolveGroupInfo(sock, chatId);
+            chatName = gInfo.name;
+            Object.assign(mentionNames, gInfo.participants);
           }
         }
 
@@ -548,10 +655,33 @@ async function startWhatsAppWorker() {
           }
         }
 
+        const msgTimestampMs =
+          typeof msg.messageTimestamp === "number"
+            ? msg.messageTimestamp * 1000
+            : Date.now();
+        const msgTimestampIso = new Date(msgTimestampMs).toISOString();
+
+        // 1. CONTINUOUSLY LOG EVERY CHAT READ into live feed & chat registry!
+        totalMessagesRead++;
+        lastMessageReadAt = msgTimestampIso;
+        statusMetricsDirty = true;
+
+        await recordContinuousChatRead({
+          messageId: msgId,
+          chatId,
+          chatName,
+          isGroup,
+          senderName,
+          fromMe,
+          text,
+          timestampISO: msgTimestampIso,
+        });
+
         const quotedSenderName = quotedSenderJid
           ? resolveContactName(quotedSenderJid)
           : undefined;
 
+        // 2. Run Ira Brain (saves chat history, captures Tanish style samples, executes "Ira ..." commands)
         const result = await processIncomingMessage(
           {
             messageId: msgId,
@@ -562,10 +692,7 @@ async function startWhatsAppWorker() {
             senderName,
             fromMe,
             text,
-            timestamp:
-              typeof msg.messageTimestamp === "number"
-                ? msg.messageTimestamp * 1000
-                : Date.now(),
+            timestamp: msgTimestampMs,
             mentionedJids,
             mentionNames,
             quotedText,
@@ -576,6 +703,16 @@ async function startWhatsAppWorker() {
           { mode: "whatsapp-socket" }
         );
 
+        // 3. CONTINUOUS PASSIVE MEMORY LEARNER (extracts durable facts from ongoing chats!)
+        if (!result.triggered) {
+          void maybeLearnFromPassiveChat({
+            chatId,
+            chatName,
+            latestText: text,
+            fromMe,
+          });
+        }
+
         if (result.triggered && result.replyText) {
           console.log(
             `⚡ [${assistantName} Reply in ${result.latencyMs}ms] -> "${chatName}" (${result.actionTaken})`
@@ -584,7 +721,6 @@ async function startWhatsAppWorker() {
             chatId,
             text: result.replyText,
             mentions: result.mentions,
-            // Allow sending the confirmation message for "Ira pause" / "Ira resume"
             bypassPauseCheck:
               result.actionTaken === "pause_assistant" ||
               result.actionTaken === "resume_assistant",
@@ -600,8 +736,9 @@ async function startWhatsAppWorker() {
 // ==========================================================
 // BACKGROUND TIMERS:
 // 1. 5s Precision Reminder Ticker
-// 2. 30s Lock Renewal + Heartbeat + Anti-Ban Metrics Sync
-// 3. 60s Lazy RAM-to-Redis Chat Buffer Flush + Zombie Watchdog
+// 2. 12s Continuous RAM-to-Redis Flush (Live Dashboard stays real-time!)
+// 3. 30s Lock Renewal + Heartbeat + Live Reader Telemetry Sync
+// 4. 60s Socket Watchdog
 // ==========================================================
 
 setInterval(async () => {
@@ -609,12 +746,45 @@ setInterval(async () => {
   try {
     const fired = await processDueReminders();
     for (const r of fired) {
-      console.log(`⏰ [Reminder Fired] -> ${r.targetChatName || r.chatName}: ${r.taskDescription}`);
+      console.log(
+        `⏰ [Reminder Fired] -> ${r.targetChatName || r.chatName}: ${r.taskDescription}`
+      );
     }
   } catch (err) {
     console.error("[IraWorker] Reminder ticker error:", err);
   }
 }, 5000);
+
+setInterval(async () => {
+  if (isShuttingDown) return;
+  try {
+    const flushed = await flushDirtyChatHistories();
+    if (flushed > 0 || statusMetricsDirty) {
+      statusMetricsDirty = false;
+      const allMeta = await getAllChatMeta();
+      if (activeSocket?.user) {
+        const settings = await getAssistantSettings();
+        await updateWorkerStatus({
+          state: "connected",
+          paused: settings.paused,
+          uptimeSeconds: Math.floor((Date.now() - workerStartTime) / 1000),
+          reconnectCount: totalReconnects,
+          totalMessagesRead,
+          activeChatsCount: Object.keys(allMeta).length,
+          lastMessageReadAt,
+          antiBan: getAntiBanMetrics(settings.paused),
+        });
+      }
+      if (flushed > 0) {
+        console.log(
+          `👁️ [Continuous Reader] Synced ${flushed} active chat(s) • Total read: ${totalMessagesRead}`
+        );
+      }
+    }
+  } catch {
+    // ignore
+  }
+}, 12_000);
 
 setInterval(async () => {
   if (isShuttingDown) return;
@@ -634,11 +804,15 @@ setInterval(async () => {
     }
 
     if (activeSocket?.user) {
+      const allMeta = await getAllChatMeta();
       await updateWorkerStatus({
         state: "connected",
         paused: settings.paused,
         uptimeSeconds: Math.floor((Date.now() - workerStartTime) / 1000),
         reconnectCount: totalReconnects,
+        totalMessagesRead,
+        activeChatsCount: Object.keys(allMeta).length,
+        lastMessageReadAt,
         antiBan: getAntiBanMetrics(settings.paused),
       });
     }
@@ -650,12 +824,6 @@ setInterval(async () => {
 setInterval(async () => {
   if (isShuttingDown) return;
   try {
-    const flushed = await flushDirtyChatHistories();
-    if (flushed > 0) {
-      console.log(`💾 [RAM Buffer] Flushed ${flushed} active chat contexts to persistent store.`);
-    }
-
-    // Watchdog: If socket claims to be open but has had zero activity for 15+ mins, send a gentle presence check
     if (activeSocket?.user && Date.now() - lastSocketEventAt > 15 * 60_000) {
       try {
         await activeSocket.sendPresenceUpdate("unavailable");
@@ -698,6 +866,8 @@ const server = http.createServer(async (req, res) => {
         instanceId,
         hasWorkerLock,
         connected: Boolean(activeSocket?.user),
+        totalMessagesRead,
+        lastMessageReadAt,
         uptimeSeconds: Math.floor((Date.now() - workerStartTime) / 1000),
         reconnectCount: totalReconnects,
         antiBan: getAntiBanMetrics(),
@@ -746,7 +916,6 @@ const server = http.createServer(async (req, res) => {
   res.end(JSON.stringify({ error: "Not found" }));
 });
 
-// Zero-Downtime Process Resilience + Graceful Shutdown
 process.on("unhandledRejection", (reason) => {
   console.error("[IraWorker] Unhandled Promise Rejection (caught safely):", reason);
 });
@@ -758,7 +927,7 @@ process.on("uncaughtException", (err) => {
 async function gracefulShutdown(signal: string) {
   if (isShuttingDown) return;
   isShuttingDown = true;
-  console.log(`\n🛑 Received ${signal}. Flushing chat buffers & releasing worker lock...`);
+  console.log(`\n🛑 Received ${signal}. Flushing chat buffers & releasing lock...`);
   try {
     await flushDirtyChatHistories();
     await releaseWorkerLock(instanceId);
