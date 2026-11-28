@@ -20,6 +20,7 @@ import {
   Settings2,
   Trash2,
   Upload,
+  X,
 } from "lucide-react";
 import { DashboardState, NavSection } from "@/components/DashboardTypes";
 import { Ira3DModel } from "@/components/Ira3DModel";
@@ -92,6 +93,21 @@ export default function IraAppPage() {
   const [chatLimit, setChatLimit] = useState(25);
   const [contactsSyncing, setContactsSyncing] = useState(false);
   const [contactsNotice, setContactsNotice] = useState<string | null>(null);
+
+  // Slide-over Full Chat Thread Drawer
+  const [drawerChatId, setDrawerChatId] = useState<string | null>(null);
+  const [drawerMessages, setDrawerMessages] = useState<
+    Array<{ senderName: string; text: string; timestamp: string; fromMe: boolean }>
+  >([]);
+  const [drawerDossierDraft, setDrawerDossierDraft] = useState("");
+  const [drawerLoading, setDrawerLoading] = useState(false);
+
+  // Inline New Reminder & New Task forms
+  const [newRemTask, setNewRemTask] = useState("");
+  const [newRemTime, setNewRemTime] = useState("");
+  const [newRemRec, setNewRemRec] = useState<"none" | "daily" | "weekdays" | "weekly">("none");
+  const [newTaskTitle, setNewTaskTitle] = useState("");
+  const [compacting, setCompacting] = useState(false);
 
   // Memory search + pagination + sync
   const [memFilter, setMemFilter] = useState<string>("all");
@@ -353,6 +369,87 @@ export default function IraAppPage() {
     await patchDashboard("rename_chat", {
       payload: { chatId, name: next.trim() },
     });
+  };
+
+  const handleOpenChatDrawer = async (chatId: string, existingDossier?: string) => {
+    setDrawerChatId(chatId);
+    setDrawerDossierDraft(existingDossier || "");
+    setDrawerLoading(true);
+    setDrawerMessages([]);
+    try {
+      const res = await fetch(
+        `/api/dashboard?chatHistory=${encodeURIComponent(chatId)}`
+      );
+      const json = await res.json();
+      if (json.ok) {
+        setDrawerMessages(json.messages || []);
+        if (json.meta?.historySummary) {
+          setDrawerDossierDraft(json.meta.historySummary);
+        }
+      }
+    } finally {
+      setDrawerLoading(false);
+    }
+  };
+
+  const handleSaveDrawerDossier = async () => {
+    if (!drawerChatId) return;
+    await patchDashboard("update_dossier", {
+      payload: { chatId: drawerChatId, historySummary: drawerDossierDraft },
+    });
+  };
+
+  const handleCreateReminder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newRemTask.trim() || !newRemTime) return;
+    await patchDashboard("create_reminder", {
+      payload: {
+        taskDescription: newRemTask.trim(),
+        triggerAt: new Date(newRemTime).toISOString(),
+        recurrence: newRemRec,
+      },
+    });
+    setNewRemTask("");
+    setNewRemTime("");
+  };
+
+  const handleEditReminder = async (id: string, currentTask: string) => {
+    const nextTask = window.prompt("Edit reminder description:", currentTask);
+    if (!nextTask || !nextTask.trim()) return;
+    await patchDashboard("edit_reminder", {
+      id,
+      payload: { taskDescription: nextTask.trim() },
+    });
+  };
+
+  const handleCreateTask = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newTaskTitle.trim()) return;
+    await patchDashboard("add_task", {
+      payload: { title: newTaskTitle.trim() },
+    });
+    setNewTaskTitle("");
+  };
+
+  const handleCompactMemories = async () => {
+    if (compacting) return;
+    setCompacting(true);
+    try {
+      const res = await fetch("/api/dashboard", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "compact_memories" }),
+      });
+      const json = await res.json();
+      if (json.ok) {
+        setSyncNotice(
+          `Compacted memories: removed ${json.removed} duplicates (${json.before} → ${json.after}).`
+        );
+      }
+      await fetchDashboard();
+    } finally {
+      setCompacting(false);
+    }
   };
 
   const handleTrainSamples = async () => {
@@ -903,6 +1000,7 @@ export default function IraAppPage() {
                               </span>
                             </div>
                             <span className="font-mono text-[10px] text-zinc-500">
+                              {log.modelUsed ? `${log.modelUsed} · ` : ""}
                               {log.latencyMs ? `${log.latencyMs}ms · ` : ""}
                               {new Date(log.timestamp).toLocaleTimeString([], {
                                 hour: "2-digit",
@@ -989,9 +1087,15 @@ export default function IraAppPage() {
                     >
                       <div className="min-w-0 space-y-1 flex-1">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <span className="text-sm font-semibold text-white truncate">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleOpenChatDrawer(chat.chatId, chat.historySummary)
+                            }
+                            className="text-sm font-semibold text-white hover:text-[#E8925A] truncate transition cursor-pointer text-left"
+                          >
                             {chat.name}
-                          </span>
+                          </button>
                           {!chat.isGroup && (
                             <button
                               type="button"
@@ -1075,6 +1179,46 @@ export default function IraAppPage() {
                     </h3>
                   </div>
 
+                  {/* Inline Create Reminder Form */}
+                  <form
+                    onSubmit={handleCreateReminder}
+                    className="rounded-xl border border-white/[0.08] bg-[#141416] p-3 grid grid-cols-1 sm:grid-cols-12 gap-2"
+                  >
+                    <input
+                      type="text"
+                      value={newRemTask}
+                      onChange={(e) => setNewRemTask(e.target.value)}
+                      placeholder="New personal reminder..."
+                      className="sm:col-span-5 rounded-lg bg-[#0B0B0D] border border-white/10 px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-[#E8925A]"
+                    />
+                    <input
+                      type="datetime-local"
+                      value={newRemTime}
+                      onChange={(e) => setNewRemTime(e.target.value)}
+                      className="sm:col-span-3 rounded-lg bg-[#0B0B0D] border border-white/10 px-2.5 py-2 text-xs text-zinc-200 focus:outline-none focus:border-[#E8925A]"
+                    />
+                    <select
+                      value={newRemRec}
+                      onChange={(e) =>
+                        setNewRemRec(
+                          e.target.value as "none" | "daily" | "weekdays" | "weekly"
+                        )
+                      }
+                      className="sm:col-span-2 rounded-lg bg-[#0B0B0D] border border-white/10 px-2 py-2 text-xs text-zinc-200"
+                    >
+                      <option value="none">Once</option>
+                      <option value="daily">Daily</option>
+                      <option value="weekdays">Weekdays</option>
+                      <option value="weekly">Weekly</option>
+                    </select>
+                    <button
+                      type="submit"
+                      className="sm:col-span-2 rounded-lg bg-white hover:bg-[#E8925A] text-[#0B0B0D] font-semibold text-xs py-2 px-3 flex items-center justify-center gap-1 transition cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" /> Add
+                    </button>
+                  </form>
+
                   {!data?.reminders || data.reminders.length === 0 ? (
                     <div className="rounded-xl border border-white/[0.07] bg-[#141416] p-6 text-center space-y-1">
                       <p className="text-sm font-semibold text-white">
@@ -1124,6 +1268,12 @@ export default function IraAppPage() {
                                   {r.recurrence}
                                 </span>
                               )}
+                              {r.watchForReplyFromJid && (
+                                <span className="inline-flex items-center gap-1 text-sky-300 bg-sky-500/15 px-2 py-0.5 rounded-full">
+                                  🎯 Auto-cancels on{" "}
+                                  {r.watchForReplyFromName || "reply"}
+                                </span>
+                              )}
                               {r.targetChatName && (
                                 <span className="text-zinc-500">
                                   → {r.targetChatName}
@@ -1140,6 +1290,15 @@ export default function IraAppPage() {
 
                           {r.status === "pending" && (
                             <div className="flex items-center gap-2 shrink-0">
+                              <button
+                                onClick={() =>
+                                  handleEditReminder(r.id, r.taskDescription)
+                                }
+                                title="Edit reminder"
+                                className="rounded-lg border border-white/10 text-zinc-400 hover:text-white p-1.5 transition cursor-pointer"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </button>
                               <button
                                 disabled={firingId === r.id}
                                 onClick={() => handleFireReminder(r.id)}
@@ -1170,6 +1329,24 @@ export default function IraAppPage() {
                   <h3 className="font-mono text-xs uppercase tracking-wider text-zinc-400">
                     Master Task List ({pendingTasks.length} open)
                   </h3>
+                  <form
+                    onSubmit={handleCreateTask}
+                    className="flex items-center gap-2 rounded-xl border border-white/[0.08] bg-[#141416] p-2 pl-3.5"
+                  >
+                    <input
+                      type="text"
+                      value={newTaskTitle}
+                      onChange={(e) => setNewTaskTitle(e.target.value)}
+                      placeholder="Add a task to Master Task List..."
+                      className="flex-1 bg-transparent text-xs text-white placeholder-zinc-500 focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      className="rounded-lg bg-white hover:bg-[#E8925A] text-[#0B0B0D] font-semibold text-xs px-3 py-1.5 flex items-center gap-1 transition cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" /> Add
+                    </button>
+                  </form>
                   {!data?.tasks || data.tasks.length === 0 ? (
                     <div className="rounded-xl border border-white/[0.07] bg-[#141416] p-5 text-xs text-zinc-400">
                       No tasks yet. Type{" "}
@@ -1237,6 +1414,53 @@ export default function IraAppPage() {
                     </div>
                   )}
                 </div>
+
+                {/* Group Expense / Split Ledger */}
+                <div className="space-y-3">
+                  <h3 className="font-mono text-xs uppercase tracking-wider text-zinc-400">
+                    Open Splits &amp; Expenses (
+                    {(data?.expenses || []).filter((e) => e.status === "open").length}{" "}
+                    open)
+                  </h3>
+                  {(data?.expenses || []).filter((e) => e.status === "open")
+                    .length === 0 ? (
+                    <div className="rounded-xl border border-white/[0.07] bg-[#141416] p-5 text-xs text-zinc-400">
+                      No open splits. Type{" "}
+                      <code className="font-mono text-[#E8925A]">
+                        ira note 335 printing bill split with @Name
+                      </code>{" "}
+                      on WhatsApp.
+                    </div>
+                  ) : (
+                    <div className="rounded-xl border border-white/[0.07] bg-[#141416] divide-y divide-white/[0.06]">
+                      {(data?.expenses || [])
+                        .filter((e) => e.status === "open")
+                        .map((e) => (
+                          <div
+                            key={e.id}
+                            className="px-4 py-3.5 flex items-center justify-between gap-3"
+                          >
+                            <div>
+                              <div className="text-sm font-semibold text-white">
+                                ₹{e.amount} · {e.personName}
+                              </div>
+                              <div className="text-xs text-zinc-400">
+                                {e.description} ({e.direction.replace(/_/g, " ")})
+                              </div>
+                            </div>
+                            <button
+                              onClick={() =>
+                                patchDashboard("settle_expense", { id: e.id })
+                              }
+                              className="rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/25 text-xs font-medium px-3 py-1.5 cursor-pointer"
+                            >
+                              Settle
+                            </button>
+                          </div>
+                        ))}
+                    </div>
+                  )}
+                </div>
               </div>
             )}
 
@@ -1260,6 +1484,13 @@ export default function IraAppPage() {
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        disabled={compacting}
+                        onClick={handleCompactMemories}
+                        className="rounded-lg border border-white/10 bg-[#0B0B0D] hover:border-[#E8925A]/50 text-zinc-200 text-xs px-3 py-2 transition cursor-pointer disabled:opacity-40"
+                      >
+                        {compacting ? "Compacting..." : "Compact Duplicates"}
+                      </button>
                       <button
                         disabled={syncBusy}
                         onClick={handleStartFullHistorySync}
@@ -1425,7 +1656,83 @@ export default function IraAppPage() {
                 5. SETUP (VOICE DNA + ANTI-BAN SHIELD)
                ====================================================== */}
             {section === "setup" && (
-              <div className="space-y-8">
+              <div className="space-y-6">
+                {/* Focus Mode & Daily Morning Brief Controls */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="rounded-xl border border-white/[0.08] bg-[#141416] p-5 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h3 className="text-sm font-bold text-white">
+                          Focus / Exam Mode
+                        </h3>
+                        <p className="text-xs text-zinc-400 mt-0.5">
+                          Collects urgent DMs &amp; @mentions silently while you focus.
+                        </p>
+                      </div>
+                      <button
+                        onClick={() =>
+                          patchDashboard("toggle_focus", {
+                            payload: {
+                              active: !data?.focusMode?.active,
+                              durationMinutes: 120,
+                              reason: "focusing",
+                              autoReplyInDms: false,
+                            },
+                          })
+                        }
+                        className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                          data?.focusMode?.active
+                            ? "bg-[#E8925A] text-[#0B0B0D]"
+                            : "bg-white/[0.07] text-zinc-200 hover:bg-white/[0.12]"
+                        }`}
+                      >
+                        {data?.focusMode?.active ? "ON (2h)" : "Turn ON"}
+                      </button>
+                    </div>
+                    {(data?.missedPings?.length || 0) > 0 && (
+                      <p className="font-mono text-[11px] text-[#E8925A]">
+                        {data?.missedPings?.length} missed ping(s) collected
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="rounded-xl border border-white/[0.08] bg-[#141416] p-5 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <h3 className="text-sm font-bold text-white">
+                          Daily Morning Brief
+                        </h3>
+                        <p className="text-xs text-zinc-400 mt-0.5">
+                          Auto-sent to your Self-Chat at{" "}
+                          {String(data?.morningBrief?.hour ?? 8).padStart(2, "0")}:
+                          {String(data?.morningBrief?.minute ?? 30).padStart(2, "0")}{" "}
+                          IST
+                        </p>
+                      </div>
+                      <button
+                        onClick={() =>
+                          patchDashboard("update_morning_brief", {
+                            payload: {
+                              enabled: !(data?.morningBrief?.enabled ?? true),
+                            },
+                          })
+                        }
+                        className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                          (data?.morningBrief?.enabled ?? true)
+                            ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
+                            : "bg-white/[0.07] text-zinc-400"
+                        }`}
+                      >
+                        {(data?.morningBrief?.enabled ?? true) ? "Enabled" : "Off"}
+                      </button>
+                    </div>
+                    <p className="font-mono text-[10px] text-zinc-500">
+                      Voice Notes (Whisper) · Vision · Follow-Up Radar · GitHub PRs{" "}
+                      {data?.config?.githubConfigured ? "ON" : "—"}
+                    </p>
+                  </div>
+                </div>
+
                 <div className="rounded-xl border border-white/[0.08] bg-[#141416] p-5 space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
@@ -1550,6 +1857,95 @@ export default function IraAppPage() {
           </div>
         </main>
       </div>
+
+      {/* ============================================================
+          SLIDE-OVER FULL CHAT THREAD & DOSSIER DRAWER
+         ============================================================ */}
+      {drawerChatId && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex justify-end">
+          <div className="w-full max-w-lg bg-[#0E0E11] border-l border-white/[0.08] h-full flex flex-col">
+            <div className="h-14 px-5 border-b border-white/[0.08] flex items-center justify-between gap-3 shrink-0">
+              <div className="min-w-0">
+                <div className="text-sm font-bold text-white truncate">
+                  {data?.chatsMeta?.[drawerChatId]?.name || drawerChatId}
+                </div>
+                <div className="font-mono text-[10px] text-zinc-500">
+                  Last {drawerMessages.length} synced messages &amp; dossier
+                </div>
+              </div>
+              <button
+                onClick={() => setDrawerChatId(null)}
+                className="p-2 rounded-lg text-zinc-400 hover:text-white hover:bg-white/[0.06] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="p-4 border-b border-white/[0.08] space-y-2 shrink-0 bg-[#141416]">
+              <div className="flex items-center justify-between">
+                <span className="font-mono text-[10px] uppercase tracking-wider text-[#E8925A]">
+                  A-to-Z Chat Dossier (Editable)
+                </span>
+                <button
+                  onClick={handleSaveDrawerDossier}
+                  className="text-[11px] font-semibold bg-white hover:bg-[#E8925A] text-[#0B0B0D] px-2.5 py-1 rounded-md cursor-pointer"
+                >
+                  Save Dossier
+                </button>
+              </div>
+              <textarea
+                rows={3}
+                value={drawerDossierDraft}
+                onChange={(e) => setDrawerDossierDraft(e.target.value)}
+                placeholder="No dossier yet — Ira writes this automatically as messages arrive, or add notes here..."
+                className="w-full rounded-lg bg-[#0B0B0D] border border-white/10 p-2.5 text-xs text-zinc-200 leading-relaxed focus:outline-none focus:border-[#E8925A]"
+              />
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
+              {drawerLoading ? (
+                <div className="text-xs font-mono text-zinc-500 py-8 text-center">
+                  Loading chat history...
+                </div>
+              ) : drawerMessages.length === 0 ? (
+                <div className="text-xs text-zinc-500 py-8 text-center">
+                  No cached recent messages for this chat yet.
+                </div>
+              ) : (
+                drawerMessages.map((m, idx) => (
+                  <div
+                    key={idx}
+                    className={`flex flex-col ${
+                      m.fromMe ? "items-end" : "items-start"
+                    }`}
+                  >
+                    <div
+                      className={`max-w-[85%] rounded-xl px-3 py-2 text-xs space-y-0.5 ${
+                        m.fromMe
+                          ? "bg-[#E8925A]/15 border border-[#E8925A]/30 text-zinc-100"
+                          : "bg-[#18181C] border border-white/[0.06] text-zinc-200"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-3 text-[10px] font-mono text-zinc-400">
+                        <span className={m.fromMe ? "text-[#E8925A]" : "text-emerald-400"}>
+                          {m.fromMe ? "You" : m.senderName}
+                        </span>
+                        <span>
+                          {new Date(m.timestamp).toLocaleTimeString([], {
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
+                        </span>
+                      </div>
+                      <p className="leading-relaxed break-words">{m.text}</p>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ============================================================
           MOBILE FIXED 5-TAB BOTTOM BAR

@@ -244,9 +244,20 @@ export function Ira3DModel({
     resizeObs.observe(container);
 
     const clock = new THREE.Clock();
+    let isTabHidden = typeof document !== "undefined" ? document.hidden : false;
+
+    const onVisibilityChange = () => {
+      isTabHidden = document.hidden;
+      if (!isTabHidden) {
+        clock.getDelta(); // Reset delta jump after returning to tab
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
     const animate = () => {
       if (disposed) return;
       rafId = requestAnimationFrame(animate);
+      if (isTabHidden) return; // 0% GPU/battery usage in background tabs!
       const delta = Math.min(clock.getDelta(), 0.05);
       const t = clock.getElapsedTime();
       const mood = statusRef.current;
@@ -300,6 +311,7 @@ export function Ira3DModel({
     return () => {
       disposed = true;
       cancelAnimationFrame(rafId);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       resizeObs.disconnect();
       window.removeEventListener("pointermove", onPointerMove);
       container.removeEventListener("pointerdown", onPointerDown);

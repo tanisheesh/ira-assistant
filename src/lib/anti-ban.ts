@@ -17,8 +17,36 @@ const CHAT_COOLDOWN_MS = Number(process.env.ANTIBAN_CHAT_COOLDOWN_MS || 3000);
 
 const sentTimestamps: number[] = [];
 const lastChatSendAt = new Map<string, number>();
+const perChatQueues = new Map<string, Promise<void>>();
 const sentMessageIds = new Set<string>();
 const processedMessageIds = new Set<string>();
+
+/**
+ * Serializes outgoing sends per chat (async mutex) so two simultaneous commands
+ * in the same group NEVER collide or bypass the 3s per-chat cooldown!
+ */
+export async function runWithChatSendLock<T>(
+  chatId: string,
+  fn: () => Promise<T>
+): Promise<T> {
+  const prev = perChatQueues.get(chatId) || Promise.resolve();
+  let release!: () => void;
+  const next = new Promise<void>((res) => {
+    release = res;
+  });
+  const chained = prev.then(() => next);
+  perChatQueues.set(chatId, chained);
+
+  await prev;
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (perChatQueues.get(chatId) === chained) {
+      perChatQueues.delete(chatId);
+    }
+  }
+}
 
 let circuitTripped = false;
 let circuitResetAt = 0;

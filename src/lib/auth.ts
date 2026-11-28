@@ -116,10 +116,20 @@ export function hasValidBridgeSecret(req: NextRequest, bodySecret?: string): boo
   const expected = process.env.BRIDGE_SECRET;
   if (!expected) return false;
 
+  const safeEq = (candidate?: string | null): boolean => {
+    if (!candidate) return false;
+    const a = Buffer.from(candidate, "utf-8");
+    const b = Buffer.from(expected, "utf-8");
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  };
+
   const authHeader = req.headers.get("authorization") || "";
-  if (authHeader === `Bearer ${expected}`) return true;
-  if (bodySecret && bodySecret === expected) return true;
-  return false;
+  const bearerToken = authHeader.startsWith("Bearer ")
+    ? authHeader.slice(7).trim()
+    : "";
+  const bridgeHeader = req.headers.get("x-bridge-secret") || "";
+
+  return safeEq(bearerToken) || safeEq(bridgeHeader) || safeEq(bodySecret);
 }
 
 // ==========================================================

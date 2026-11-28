@@ -1,7 +1,35 @@
 import { callAIJson } from "./ai-client";
 import { getOwnerName } from "./mentions";
-import { getChatHistory, listAllMemories, upsertMemoryNote } from "./store";
+import {
+  getChatHistory,
+  listAllMemories,
+  replaceAllMemories,
+  upsertMemoryNote,
+} from "./store";
 import { ChatHistoryEntry, MemoryCategory, MemoryNote } from "./types";
+
+// Semantic synonym groups so "trip" finds "flight", "exam" finds "CT/paper", "boss" finds "founder/senior", etc.
+const SEMANTIC_SYNONYMS: string[][] = [
+  ["trip", "travel", "flight", "train", "goa", "ticket", "vacation", "hotel"],
+  ["exam", "exams", "test", "ct", "paper", "assignment", "college", "srm", "submission"],
+  ["money", "paise", "paisa", "bill", "split", "owe", "payment", "upi", "dibba", "rupees", "prize"],
+  ["work", "office", "introbot", "pr", "merge", "deploy", "code", "repo", "standup", "meeting"],
+  ["boss", "founder", "senior", "bhaiya", "sir", "mentor"],
+  ["password", "pass", "login", "key", "token", "server", "port", "ip", "wifi"],
+  ["gym", "workout", "diet", "health", "sleep", "routine"],
+];
+
+function expandSemanticTokens(rawTokens: string[]): Set<string> {
+  const expanded = new Set<string>(rawTokens);
+  for (const tok of rawTokens) {
+    for (const group of SEMANTIC_SYNONYMS) {
+      if (group.includes(tok)) {
+        for (const syn of group) expanded.add(syn);
+      }
+    }
+  }
+  return expanded;
+}
 
 // Continuous Passive Memory Learner throttling (prevents LLM spam on busy meme groups!)
 const passiveMsgCounter = new Map<string, number>();
@@ -33,7 +61,8 @@ export async function retrieveRelevantMemories(params: {
     .toLowerCase()
     .split(/[^a-z0-9@._-]+/)
     .filter((w) => w.length >= 3);
-  const tokenSet = new Set(tokens);
+  const directTokenSet = new Set(tokens);
+  const expandedTokenSet = expandSemanticTokens(tokens);
 
   const activeNames = new Set(
     [
@@ -61,8 +90,11 @@ export async function retrieveRelevantMemories(params: {
     }
 
     const hay = `${mem.key} ${mem.content} ${mem.tags.join(" ")} ${mem.personName || ""}`.toLowerCase();
-    for (const tok of tokenSet) {
-      if (hay.includes(tok)) score += 3;
+    for (const tok of directTokenSet) {
+      if (hay.includes(tok)) score += 3.5;
+    }
+    for (const syn of expandedTokenSet) {
+      if (!directTokenSet.has(syn) && hay.includes(syn)) score += 1.5;
     }
 
     const ageDays =
@@ -238,4 +270,66 @@ LATEST MESSAGE:
   }
 
   return savedCount;
+}
+
+/**
+ * 🧠 Memory Hygiene Compactor:
+ * Deduplicates near-identical auto-memories, removes low-value noise (empty/generic entries),
+ * and keeps all explicit user-saved memories 100% intact!
+ */
+export async function compactAndCleanMemories(): Promise<{
+  before: number;
+  after: number;
+  removed: number;
+}> {
+  const all = await listAllMemories();
+  const before = all.length;
+  if (before < 10) return { before, after: before, removed: 0 };
+
+  const seenContent = new Set<string>();
+  const seenKeys = new Map<string, MemoryNote>();
+  const kept: MemoryNote[] = [];
+
+  for (const m of all) {
+    // Always preserve explicit memories saved directly by Tanish
+    if (m.source === "explicit") {
+      kept.push(m);
+      continue;
+    }
+
+    const normContent = m.content
+      .toLowerCase()
+      .replace(/[^a-z0-9\s]/g, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    const normKey = `${m.category}:${m.key.toLowerCase().replace(/[^a-z0-9]/g, "")}`;
+
+    if (normContent.length < 10) continue;
+    if (seenContent.has(normContent)) continue;
+
+    const existingSameKey = seenKeys.get(normKey);
+    if (existingSameKey) {
+      // Keep the longer/more informative content
+      if (m.content.length > existingSameKey.content.length) {
+        const idx = kept.indexOf(existingSameKey);
+        if (idx !== -1) kept[idx] = m;
+        seenKeys.set(normKey, m);
+      }
+      continue;
+    }
+
+    seenContent.add(normContent);
+    seenKeys.set(normKey, m);
+    kept.push(m);
+  }
+
+  if (kept.length < before) {
+    await replaceAllMemories(kept);
+  }
+
+  return {
+    before,
+    after: kept.length,
+    removed: before - kept.length,
+  };
 }

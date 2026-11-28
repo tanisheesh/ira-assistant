@@ -1,7 +1,9 @@
-import { callAIJson, callAIText } from "./ai-client";
+import { analyzeImageWithVision, callAIJson, callAIText } from "./ai-client";
 import { setAntiBanPausedLocal } from "./anti-ban";
+import { resolveSavedDisplayName } from "./contacts";
 import { findRelevantCrossChatDossiers } from "./history-sync";
 import {
+  compactAndCleanMemories,
   extractMemoriesInBackground,
   retrieveRelevantMemories,
 } from "./memory";
@@ -10,6 +12,7 @@ import {
   detectWakeInvocation,
   formatOutgoingMentions,
   getAssistantName,
+  getBareIdFromJid,
   getOwnerName,
   humanizeTextMentions,
   isAssistantOwnOutput,
@@ -24,10 +27,18 @@ import {
 } from "./persona";
 import { scheduleQStashCallback } from "./scheduler";
 import {
+  buildAdminStatusMessage,
+  buildHelpMessage,
+  buildMorningBriefMessage,
+  fetchGitHubPRStatus,
+} from "./skills";
+import {
+  addExpense,
   addReminder,
   addTask,
   appendActivityLog,
   appendChatHistory,
+  clearMissedPings,
   deleteMemoryNote,
   flushDirtyChatHistories,
   getAssistantSettings,
@@ -35,9 +46,13 @@ import {
   getChatMeta,
   getPersonaProfile,
   listAllMemories,
+  listExpenses,
+  listMissedPings,
   listReminders,
   listTasks,
   setAssistantPaused,
+  setFocusMode,
+  settleExpense,
   updateReminder,
   updateReminderStatus,
   updateTaskStatus,
@@ -65,6 +80,15 @@ interface IraRouterSchema {
     | "list_tasks"
     | "complete_task"
     | "delete_task"
+    | "add_expense"
+    | "list_expenses"
+    | "settle_expense"
+    | "github_prs"
+    | "focus_mode"
+    | "morning_brief"
+    | "admin_status"
+    | "admin_help"
+    | "compact_memories"
     | "save_memory"
     | "forget_memory"
     | "list_memories"
@@ -73,15 +97,16 @@ interface IraRouterSchema {
     | "pause_assistant"
     | "resume_assistant"
     | "conversational_reply";
-  /** Used ONLY for tool actions (reminders, tasks, memory confirm, pause/resume) */
+  scope?: "current_chat" | "all_chats";
   instantReply?: string;
-  /** Brief intent hint passed to Stage-2 Witty Writer when action === "conversational_reply" */
   replyIntent?: string;
   reminder?: {
     triggerAtISO: string;
     readableTime: string;
     recurrence?: RecurrenceRule;
     deliverToOwnerDm?: boolean;
+    /** True when Tanish says "if X doesn't reply in 2h, ping them" */
+    watchForReply?: boolean;
     taskDescription: string;
     scheduledMessage: string;
   };
@@ -96,6 +121,23 @@ interface IraRouterSchema {
     dueTime?: string;
   };
   taskQuery?: string;
+  expense?: {
+    description: string;
+    amount: number;
+    personName: string;
+    direction?: "they_owe_me" | "i_owe_them" | "split";
+  };
+  expenseQuery?: string;
+  github?: {
+    repo?: string;
+    prNumber?: number;
+  };
+  focus?: {
+    active: boolean;
+    durationMinutes?: number;
+    reason?: string;
+    autoReplyInDms?: boolean;
+  };
   memory?: {
     category?: MemoryCategory;
     key: string;
@@ -138,10 +180,6 @@ export function getCurrentTimezoneContext(
   return { now, localISO, readable, timezone: tz, offset };
 }
 
-/**
- * Formats a chat line cleanly, explicitly recognizing other AI assistants (like Tara!)
- * so Ira clearly distinguishes between human senders and their assistants.
- */
 function formatTranscriptLine(
   c: ChatHistoryEntry,
   tz: string,
@@ -164,10 +202,6 @@ function formatTranscriptLine(
   return `[${timeShort}] ${speakerLabel}: ${cleanText}`;
 }
 
-/**
- * Fast ~180ms Intent Gate when "Ira" appears in the MIDDLE or END of Tanish's message
- * (e.g. "Nice, aapke Tara ke tarah meri Ira bhi ban ke ready hai" or "kal 2 baje yaad dilana ira").
- */
 async function shouldIraRespondInline(params: {
   messageText: string;
   quotedText?: string;
@@ -175,7 +209,6 @@ async function shouldIraRespondInline(params: {
   assistantName: string;
   ownerName: string;
 }): Promise<boolean> {
-  // Fast deterministic YES if it clearly ends with "ira" as a command ("... yaad dilana ira")
   const escaped = params.assistantName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   if (new RegExp(`(?:,|\\s)${escaped}[.!?\\s]*$`, "i").test(params.messageText)) {
     return true;
@@ -188,14 +221,10 @@ async function shouldIraRespondInline(params: {
     messages: [
       {
         role: "system",
-        content: `You are a fast wake-word gate for ${params.assistantName} (${params.ownerName}'s WhatsApp AI assistant).
-${params.ownerName} mentioned "${params.assistantName}" inside a message. Decide if ${params.assistantName} SHOULD chime in / respond right now!
-Return { "shouldRespond": true } when:
-- ${params.ownerName} is giving ${params.assistantName} a command/task/reminder anywhere in the sentence
-- ${params.ownerName} is introducing or showing off ${params.assistantName} to the group (e.g. "aapke Tara ke tarah meri Ira bhi ban ke ready hai") so a crisp playful intro/chime-in makes the moment awesome!
-- ${params.ownerName} is asking ${params.assistantName} to answer, roast, or react to something.
-Return { "shouldRespond": false } when:
-- ${params.ownerName} is telling someone about fixing/debugging ${params.assistantName} ("koi nahi first day h Ira theek ho jayegi", "Ira ko update kar raha hu") where chiming in would interrupt or be awkward.
+        content: `Fast wake-word gate for ${params.assistantName} (${params.ownerName}'s WhatsApp AI assistant).
+${params.ownerName} mentioned "${params.assistantName}" inside a message. Decide if ${params.assistantName} should respond right now.
+Return { "shouldRespond": true } when ${params.ownerName} is giving a command, introducing/showing off ${params.assistantName}, or setting up a playful chime-in.
+Return { "shouldRespond": false } when ${params.ownerName} is casually talking about debugging/fixing ${params.assistantName} where jumping in would interrupt.
 Respond ONLY in JSON: { "shouldRespond": boolean, "reason": "short string" }`,
       },
       {
@@ -210,16 +239,12 @@ Respond ONLY in JSON: { "shouldRespond": boolean, "reason": "short string" }`,
   return Boolean(gate?.data?.shouldRespond);
 }
 
-/**
- * Deterministic offline fallback (used ONLY if both Gemini & Groq are unreachable)
- */
 function buildFallbackDecision(
   command: string,
   mentions: MentionedUser[],
   tzContext: ReturnType<typeof getCurrentTimezoneContext>
 ): IraRouterSchema {
   const lower = command.toLowerCase();
-
   if (/\b(pause|sleep|mute|chup)\b/i.test(lower)) {
     return {
       action: "pause_assistant",
@@ -230,7 +255,7 @@ function buildFallbackDecision(
   if (/\b(resume|wake|unmute|chalu)\b/i.test(lower)) {
     return {
       action: "resume_assistant",
-      instantReply: "Back online! ⚡ Batao kya karna hai?",
+      instantReply: "Back online! ⚡ Batao kya scene hai?",
     };
   }
   if (lower.includes("remind") || lower.includes("yaad dila")) {
@@ -254,18 +279,34 @@ function buildFallbackDecision(
   }
   return {
     action: "conversational_reply",
-    instantReply: "Hey! Ready hu, batao kya scene hai?",
+    instantReply: "Ready hu! Batao kya scene hai?",
   };
 }
 
 /**
- * Main 2-Stage High-IQ Entrypoint for Ira on WhatsApp:
- *
- * Stage 0: Loop Shield + Chat History + Strict Owner-Only (`fromMe === true`) + Smart Wake (Direct / Inline Gate / Self-Chat)
- * Stage 1: Fast Tool Router (detects Reminders, Tasks, Memory, Tone, Kill Switch vs Conversational Reply)
- * Stage 2: Unchained Witty Writer (`Gemini 3.8/2.5 Flash` -> `Groq Qwen 3.8 27B / Llama 3.3 70B`, NO JSON cage, temp 0.72!)
- *          with full A-to-Z chat dossier, exact quoted target, female Ira persona, Bhaiya honorifics, & cross-chat memory!
+ * Checks whether `chatId` is Tanish's own Self-Chat ("Message Yourself"),
+ * handling BOTH `@s.whatsapp.net` AND `@lid` modern Multi-Device JIDs!
  */
+function detectIsSelfChat(msg: IncomingWhatsAppMessage, isGroup: boolean): boolean {
+  if (isGroup) return false;
+  const normChat = normalizeJid(msg.chatId);
+  const bareChat = getBareIdFromJid(normChat);
+
+  if (msg.ownerJid) {
+    const normOwner = normalizeJid(msg.ownerJid);
+    if (normChat === normOwner || bareChat === getBareIdFromJid(normOwner)) {
+      return true;
+    }
+  }
+  if (msg.ownerLid) {
+    const normLid = normalizeJid(msg.ownerLid);
+    if (normChat === normLid || bareChat === getBareIdFromJid(normLid)) {
+      return true;
+    }
+  }
+  return msg.chatId === "web_console@local";
+}
+
 export async function processIncomingMessage(
   msg: IncomingWhatsAppMessage,
   options: { mode?: "whatsapp-socket" | "display" } = {}
@@ -275,19 +316,22 @@ export async function processIncomingMessage(
   const ownerName = getOwnerName();
   const mode = options.mode || "whatsapp-socket";
   const isGroup = msg.isGroup ?? msg.chatId.endsWith("@g.us");
-  const isSelfChat = Boolean(
-    !isGroup &&
-      msg.ownerJid &&
-      normalizeJid(msg.chatId) === normalizeJid(msg.ownerJid)
-  );
+  const isSelfChat = detectIsSelfChat(msg, isGroup);
 
-  // 1. Loop protection: NEVER react to Ira's own signature
-  if (isAssistantOwnOutput(msg.text, assistantName)) {
+  // Merge voice transcript into text if message was a voice note
+  const rawInputText = msg.voiceTranscript
+    ? msg.text
+      ? `${msg.text} [Voice Note: ${msg.voiceTranscript}]`
+      : msg.voiceTranscript
+    : msg.text;
+
+  // 1. Loop protection
+  if (isAssistantOwnOutput(rawInputText, assistantName)) {
     return { triggered: false };
   }
 
-  // 2. Capture every normal message into RAM-buffered chat history
-  if (msg.text && msg.text.trim()) {
+  // 2. Always record into rolling chat history buffer (even for `append` catch-up messages!)
+  if (rawInputText && rawInputText.trim()) {
     await appendChatHistory(
       msg.chatId,
       {
@@ -295,7 +339,7 @@ export async function processIncomingMessage(
           msg.senderName ||
           (msg.fromMe ? ownerName : msg.senderJid.split("@")[0]),
         senderJid: msg.senderJid,
-        text: msg.text,
+        text: rawInputText,
         timestamp: new Date(msg.timestamp || Date.now()).toISOString(),
         fromMe: msg.fromMe,
       },
@@ -303,50 +347,53 @@ export async function processIncomingMessage(
     );
   }
 
-  // 3. STRICT OWNER-ONLY CHECK
+  // 3. Bug #3 Fix: NEVER trigger AI replies on offline/reconnect `append` catch-up messages!
+  if (msg.isHistoricalCatchup) {
+    return { triggered: false };
+  }
+
+  // 4. STRICT OWNER-ONLY CHECK
   if (!msg.fromMe) {
     return { triggered: false };
   }
 
-  // 4. Smart Wake Detection (Direct prefix / @Ira / Inline mention / Self-Chat auto-trigger!)
-  const wake = detectWakeInvocation(msg.text, assistantName);
+  // 5. Smart Wake Detection (Direct / @Ira / Inline Intent Gate / Self-Chat Zero-Wake-Word!)
+  const wake = detectWakeInvocation(rawInputText, assistantName);
   let effectiveCommand = "";
   let bareInvocation = false;
 
   if (wake) {
     if (wake.mode === "inline") {
-      // Run fast ~180ms intent gate before chiming in on a mid-sentence mention
       const tzCtx = getCurrentTimezoneContext();
       const recent = await getChatHistory(msg.chatId, 10);
       const recentStr = recent
         .map((c) => formatTranscriptLine(c, tzCtx.timezone, msg.mentionNames || {}))
         .join("\n");
       const shouldRespond = await shouldIraRespondInline({
-        messageText: msg.text,
-        quotedText: msg.quotedText,
+        messageText: rawInputText,
+        quotedText: msg.quotedText || msg.quotedVoiceTranscript,
         recentTranscript: recentStr,
         assistantName,
         ownerName,
       });
       if (!shouldRespond) {
-        void captureOwnerStyleSample(msg.text, isGroup);
+        void captureOwnerStyleSample(rawInputText, isGroup);
         return { triggered: false };
       }
-      effectiveCommand = msg.text.trim();
+      effectiveCommand = rawInputText.trim();
     } else {
       effectiveCommand = wake.command;
       bareInvocation = wake.bareInvocation;
     }
-  } else if (isSelfChat && mode === "whatsapp-socket") {
-    // In Tanish's Self-Chat ("Message Yourself"), no wake word required!
-    effectiveCommand = msg.text.trim();
+  } else if (isSelfChat) {
+    // Self-Chat ("Message Yourself") works WITHOUT typing "Ira"!
+    effectiveCommand = rawInputText.trim();
   } else {
-    // Normal outgoing message -> silently learn clean Voice DNA sample
-    void captureOwnerStyleSample(msg.text, isGroup);
+    void captureOwnerStyleSample(rawInputText, isGroup);
     return { triggered: false };
   }
 
-  // 5. Kill Switch check (allow "Ira resume" even while paused!)
+  // 6. Kill Switch check
   const settings = await getAssistantSettings();
   const isResumeCommand = /\b(resume|wake|unmute|start|chalu)\b/i.test(
     effectiveCommand
@@ -357,7 +404,7 @@ export async function processIncomingMessage(
 
   void flushDirtyChatHistories([msg.chatId]);
 
-  // 6. Gather FULL Context: ChatMeta + Dossier + Mentions + Last 25 Messages + Cross-Chat Dossiers + 3-Layer Memories
+  // 7. Gather FULL Context
   const chatMeta = await getChatMeta(msg.chatId);
   const resolvedChatName = msg.chatName || chatMeta?.name || msg.chatId;
   const combinedMentionNames: Record<string, string> = {
@@ -370,19 +417,21 @@ export async function processIncomingMessage(
       : chatMeta?.participantJids || [];
 
   const mentions = parseMentions(
-    msg.text,
+    rawInputText,
     msg.mentionedJids,
     combinedMentionNames,
     groupParticipantJids
   );
 
   const tzContext = getCurrentTimezoneContext();
-  const [recentChat, recentTasks, activeReminders, persona] = await Promise.all([
-    getChatHistory(msg.chatId, 26),
-    listTasks(msg.chatId),
-    listReminders(msg.chatId, "pending"),
-    getPersonaProfile(),
-  ]);
+  const [recentChat, recentTasks, activeReminders, openExpenses, persona] =
+    await Promise.all([
+      getChatHistory(msg.chatId, 26),
+      listTasks(isSelfChat ? "all" : msg.chatId),
+      listReminders(isSelfChat ? "all" : msg.chatId, "pending"),
+      listExpenses(isSelfChat ? "all" : msg.chatId, "open"),
+      getPersonaProfile(),
+    ]);
 
   const cleanHumanCommand = humanizeTextMentions(
     effectiveCommand,
@@ -392,7 +441,11 @@ export async function processIncomingMessage(
   const [relevantMemories, crossChatDossiers] = await Promise.all([
     retrieveRelevantMemories({
       chatId: msg.chatId,
-      query: cleanHumanCommand || msg.quotedText || resolvedChatName,
+      query:
+        cleanHumanCommand ||
+        msg.quotedText ||
+        msg.quotedVoiceTranscript ||
+        resolvedChatName,
       mentionedNames: mentions.map((m) => m.displayName || m.bareId),
       recentChat,
       limit: 15,
@@ -412,24 +465,95 @@ export async function processIncomingMessage(
     recentChat,
   });
 
-  // Identify exact Target Message if Tanish quoted someone OR said "reply to him" OR wrote bare "ira"
+  // =========================================================================
+  // FAST PATH A: 📸 IMAGE / SCREENSHOT VISION ANALYSIS!
+  // =========================================================================
+  if (msg.imageBase64) {
+    const personaBlock = buildPersonaPromptSection(persona, chatMeta, groupVibe);
+    const visionRes = await analyzeImageWithVision({
+      imageBase64: msg.imageBase64,
+      mimeType: msg.imageMimeType || "image/jpeg",
+      systemPrompt: `${personaBlock}\nAnalyze the image/screenshot for ${ownerName} accurately and concisely in English / natural Hinglish (Latin script only). Never include the signature footer.`,
+      userPrompt:
+        cleanHumanCommand ||
+        "Inspect this image/screenshot and give a helpful, concise explanation or answer.",
+    });
+
+    if (visionRes?.text) {
+      const finalReply = appendAssistantSignature(
+        visionRes.text,
+        assistantName,
+        ownerName
+      );
+      const latencyMs = Date.now() - startTime;
+      await appendActivityLog({
+        type: "vision",
+        chatId: msg.chatId,
+        chatName: resolvedChatName,
+        input: `[Image] ${cleanHumanCommand || "Analyze image"}`,
+        output: finalReply,
+        modelUsed: visionRes.modelUsed,
+        latencyMs,
+      });
+      return {
+        triggered: true,
+        replyText: finalReply,
+        mentions: [],
+        actionTaken: "vision_analysis",
+        modelUsed: visionRes.modelUsed,
+        shouldQuoteOriginal: isGroup,
+        latencyMs,
+      };
+    }
+  }
+
+  // =========================================================================
+  // FAST PATH B: QUICK ADMIN COMMANDS (`ira status` / `ira help`)
+  // =========================================================================
+  const lowerCmd = cleanHumanCommand.toLowerCase().trim();
+  if (lowerCmd === "status" || lowerCmd === "health" || lowerCmd === "system status") {
+    const statusText = await buildAdminStatusMessage();
+    const finalReply = appendAssistantSignature(statusText, assistantName, ownerName);
+    return {
+      triggered: true,
+      replyText: finalReply,
+      mentions: [],
+      actionTaken: "admin_status",
+      latencyMs: Date.now() - startTime,
+    };
+  }
+  if (lowerCmd === "help" || lowerCmd === "commands") {
+    const helpText = buildHelpMessage();
+    const finalReply = appendAssistantSignature(helpText, assistantName, ownerName);
+    return {
+      triggered: true,
+      replyText: finalReply,
+      mentions: [],
+      actionTaken: "admin_help",
+      latencyMs: Date.now() - startTime,
+    };
+  }
+
+  // Identify exact Target Message (quoted text, quoted voice note, or last non-Tanish speaker)
   const lastOtherMsg = [...recentChat]
     .reverse()
     .find((m) => !m.fromMe && m.text.trim().length > 0);
 
   let targetBlock = "";
-  if (msg.quotedText) {
-    const cleanQuoted = humanizeTextMentions(
-      msg.quotedText,
-      combinedMentionNames
-    );
+  if (msg.quotedVoiceTranscript) {
+    targetBlock = `QUOTED VOICE NOTE TRANSCRIPT (${msg.quotedSenderName || "Someone"} sent a voice note, transcribed via Whisper):\n"${msg.quotedVoiceTranscript}"`;
+  } else if (msg.quotedText) {
+    const cleanQuoted = humanizeTextMentions(msg.quotedText, combinedMentionNames);
     const quotedAssistant = msg.quotedText.match(/>\s*Message from\s+([^,\n]+)/i);
     const quotedBy = quotedAssistant
       ? `${msg.quotedSenderName || "Someone"} (via ${quotedAssistant[1].trim()}, AI Assistant)`
       : msg.quotedSenderName || "a group member";
-    targetBlock = `QUOTED TARGET MESSAGE (CRITICAL — ${ownerName} specifically replied to THIS message!):\n- Sent by: ${quotedBy}\n- Message: "${cleanQuoted}"`;
+    targetBlock = `QUOTED TARGET MESSAGE (${ownerName} specifically replied to THIS message):\n- Sent by: ${quotedBy}\n- Message: "${cleanQuoted}"`;
   } else if (
-    (bareInvocation || /\b(reply\s+to\s+him|reply\s+to\s+her|isko\s+reply|reply\s+kar|jawab\s+de|answer\s+him)\b/i.test(cleanHumanCommand)) &&
+    (bareInvocation ||
+      /\b(reply\s+to\s+him|reply\s+to\s+her|isko\s+reply|reply\s+kar|jawab\s+de|answer\s+him)\b/i.test(
+        cleanHumanCommand
+      )) &&
     lastOtherMsg
   ) {
     targetBlock = `MOST RECENT MESSAGE FROM ANOTHER MEMBER TO RESPOND TO:\n- ${formatTranscriptLine(lastOtherMsg, tzContext.timezone, combinedMentionNames)}`;
@@ -450,8 +574,8 @@ export async function processIncomingMessage(
       ? mentions
           .map((m) =>
             m.displayName
-              ? `- Tag this person as "@${m.displayName}" (system converts it into a clickable blue WhatsApp tag!)`
-              : `- Tag this person as "@${m.bareId}" (WhatsApp automatically shows their name in blue; NEVER write "@?"!)`
+              ? `- Tag as "@${m.displayName}"`
+              : `- Tag as "@${m.bareId}"`
           )
           .join("\n")
       : "None explicitly tagged";
@@ -474,39 +598,49 @@ export async function processIncomingMessage(
       : "";
 
   // =========================================================================
-  // STAGE 1: FAST ACTION ROUTER (Decides Tool Action vs Conversational Reply)
+  // STAGE 1: FAST ACTION ROUTER (All Skills & Tools)
   // =========================================================================
-  const routerSystem = `You are the fast action router for ${assistantName} (${ownerName}'s WhatsApp AI assistant).
+  const routerSystem = `Fast action router for ${assistantName} (${ownerName}'s WhatsApp AI assistant).
 CURRENT TIME: ${tzContext.localISO} (${tzContext.timezone}, ${tzContext.readable})
-CHAT: "${resolvedChatName}" (${isGroup ? "Group" : "DM"})
+CHAT: "${resolvedChatName}" (${isGroup ? "Group" : isSelfChat ? "Self-Chat" : "DM"})
 MENTIONS:
 ${mentionContextStr}
 PENDING REMINDERS: ${JSON.stringify(activeReminders.slice(0, 6).map((r) => ({ id: r.id, triggerAt: r.triggerAt, task: r.taskDescription })))}
 TASKS: ${JSON.stringify(recentTasks.slice(0, 8).map((t, i) => ({ index: i + 1, id: t.id, title: t.title, status: t.status })))}
+OPEN EXPENSES: ${JSON.stringify(openExpenses.slice(0, 6).map((e) => ({ id: e.id, person: e.personName, amount: e.amount, desc: e.description })))}
 
-Choose "conversational_reply" for ALL banter, introductions, roasts, replying to someone, answering questions, summaries, recalling facts, or bare "${assistantName}" invocations!
-Choose a specific tool action ONLY when ${ownerName} explicitly wants to:
-- schedule_reminder / snooze_reminder / list_reminders / cancel_reminder
+Choose "conversational_reply" for ALL banter, introductions, roasts, replying to quoted messages, voice-note TL;DRs, cross-chat searches, answering questions, summaries, or bare "${assistantName}".
+Choose a tool action ONLY when ${ownerName} explicitly requests:
+- schedule_reminder: one-time, recurring, OR wait-for-reply follow-up (set reminder.watchForReply=true when user says "if X doesn't reply in 2h, ping them"!).
+- snooze_reminder / list_reminders (set scope:"all_chats" if asking across all chats or in Self-Chat) / cancel_reminder
 - add_task / list_tasks / complete_task / delete_task
+- add_expense ("note 335 printing bill split with Karan", "Aryan owes me 500") / list_expenses ("hisaab dikhao", "who owes what") / settle_expense ("settle Karan")
+- github_prs ("check open PRs in cluster-admin", "status of PR #266 in blitz")
+- focus_mode ("focus 2 hours", "I'm in an exam/meeting for 90 mins", "focus off")
+- morning_brief ("morning brief", "daily brief")
+- compact_memories ("compact memory", "clean duplicates")
 - save_memory / forget_memory / list_memories
-- set_chat_tone ("formal rehna" / "casual hinglish")
-- learn_style / pause_assistant / resume_assistant
+- set_chat_tone / learn_style / pause_assistant / resume_assistant / admin_status / admin_help
 
 For "schedule_reminder":
 - Compute exact future ISO "triggerAtISO" in ${tzContext.timezone} (${tzContext.offset}) relative to ${tzContext.localISO}.
-- Preserve exact "@Name" or "@<bareId>" tags in instantReply & scheduledMessage.
-- Use female Hinglish/English assistant grammar ("kar dungi", "I'll remind..."). NEVER include "> Message from ${assistantName}...".
+- Preserve exact "@Name" or "@<bareId>" tags. NEVER include "> Message from ${assistantName}...".
 
-Respond ONLY in valid JSON matching:
+Respond ONLY in valid JSON:
 {
-  "action": "schedule_reminder" | "snooze_reminder" | "list_reminders" | "cancel_reminder" | "add_task" | "list_tasks" | "complete_task" | "delete_task" | "save_memory" | "forget_memory" | "list_memories" | "set_chat_tone" | "learn_style" | "pause_assistant" | "resume_assistant" | "conversational_reply",
-  "replyIntent": "short 1-line note of what Ira should reply about (for conversational_reply)",
-  "instantReply": "short confirmation message (for tool actions only)",
-  "reminder": { "triggerAtISO": "...", "readableTime": "...", "recurrence": "none|daily|weekdays|weekly|monthly", "deliverToOwnerDm": false, "taskDescription": "...", "scheduledMessage": "..." },
+  "action": "...",
+  "scope": "current_chat" | "all_chats",
+  "replyIntent": "short note for conversational_reply",
+  "instantReply": "short confirmation (tool actions only)",
+  "reminder": { "triggerAtISO": "...", "readableTime": "...", "recurrence": "none|daily|weekdays|weekly|monthly", "deliverToOwnerDm": false, "watchForReply": false, "taskDescription": "...", "scheduledMessage": "..." },
   "snooze": { "query": "...", "minutes": 15 },
   "cancelReminderIdOrQuery": "...",
   "task": { "title": "...", "assigneeName": "...", "dueTime": "..." },
   "taskQuery": "...",
+  "expense": { "description": "...", "amount": 0, "personName": "...", "direction": "they_owe_me|i_owe_them|split" },
+  "expenseQuery": "...",
+  "github": { "repo": "...", "prNumber": 0 },
+  "focus": { "active": true, "durationMinutes": 120, "reason": "meeting/exam", "autoReplyInDms": false },
   "memory": { "category": "owner_profile|people|chat_specific|general_notes", "key": "...", "content": "...", "personName": "...", "tags": [] },
   "memoryQuery": "...",
   "chatTone": "auto|casual|professional"
@@ -514,7 +648,7 @@ Respond ONLY in valid JSON matching:
 
   const routerUser = `${
     bareInvocation
-      ? `${ownerName} invoked you with bare "${assistantName}" (no extra text).`
+      ? `${ownerName} invoked you with bare "${assistantName}".`
       : `${ownerName} said: "${cleanHumanCommand}"`
   }${targetBlock ? `\n\n${targetBlock}` : ""}\n\nRECENT CHAT (last 6):\n${recentChat
     .slice(-6)
@@ -535,13 +669,16 @@ Respond ONLY in valid JSON matching:
     routed?.data || buildFallbackDecision(cleanHumanCommand, mentions, tzContext);
 
   let replyBody = decision.instantReply || "";
+  let modelUsed = routed?.modelUsed;
   let scheduledReminderObj: ScheduledReminder | undefined;
+  let shouldQuoteOriginal = false;
 
   // =========================================================================
-  // STAGE 2: EXECUTE TOOL ACTION OR RUN UNCHAINED WITTY WRITER!
+  // STAGE 2: EXECUTE TOOL ACTION OR UNCHAINED WITTY WRITER!
   // =========================================================================
   switch (decision.action) {
     case "conversational_reply": {
+      shouldQuoteOriginal = isGroup;
       const personaBlock = buildPersonaPromptSection(
         persona,
         chatMeta,
@@ -568,13 +705,14 @@ WRITING RULES:
 2. LANGUAGE FLOW (CRITICAL): Write primarily in **fluent, sharp, natural English** with just a light, authentic touch of casual Indian Hinglish words ("arre", "bhai", "yaar", "chill", "scene") when natural. DO NOT write clunky full-Hindi sentences!
 3. ANSWER THE EXACT MESSAGE: Focus 100% on the TARGET MESSAGE below. Never repeat jokes from earlier messages in the chat.
 4. LOYALTY & ROLE: ${ownerName} is your boss and creator—you execute ${ownerName}'s orders, never put ${ownerName} down, and always flip teasing cleverly onto the other person!
-5. Keep banter tight: **1–2 punchy sentences**, 1–2 emojis max, Latin script only. Never output "@?".`;
+5. If a QUOTED VOICE NOTE TRANSCRIPT is provided, summarize or respond to what the person said in the voice note cleanly!
+6. Keep banter tight: **1–2 punchy sentences** (unless summarizing a thread/voice note with bullet points), 1–2 emojis max, Latin script only. Never output "@?".`;
 
       const writerUser = `RECENT CHAT CONTEXT:\n${recentTranscriptStr}
 
 ${targetBlock ? `${targetBlock}\n\n` : ""}${
         bareInvocation
-          ? `TASK: ${ownerName} called you ("${assistantName}") to reply directly to the TARGET MESSAGE above. Write a sharp, natural, context-accurate comeback!`
+          ? `TASK: ${ownerName} called you ("${assistantName}") to reply directly to the TARGET MESSAGE above. Write a sharp, natural, context-accurate response!`
           : `TASK: ${ownerName} told you: "${cleanHumanCommand}". Reply directly and naturally!`
       }`;
 
@@ -588,10 +726,143 @@ ${targetBlock ? `${targetBlock}\n\n` : ""}${
         ],
       });
 
+      if (written?.modelUsed) modelUsed = written.modelUsed;
       replyBody =
         written?.text?.replace(/^["']|["']$/g, "").trim() ||
         decision.instantReply ||
-        "Ready hu! Batao kya karna hai?";
+        "Ready hu! Batao kya scene hai?";
+      break;
+    }
+
+    case "admin_status": {
+      replyBody = await buildAdminStatusMessage();
+      break;
+    }
+
+    case "admin_help": {
+      replyBody = buildHelpMessage();
+      break;
+    }
+
+    case "morning_brief": {
+      replyBody = await buildMorningBriefMessage();
+      break;
+    }
+
+    case "github_prs": {
+      replyBody = await fetchGitHubPRStatus({
+        repoQuery: decision.github?.repo,
+        prNumber:
+          decision.github?.prNumber && decision.github.prNumber > 0
+            ? decision.github.prNumber
+            : undefined,
+      });
+      break;
+    }
+
+    case "focus_mode": {
+      const active = decision.focus?.active ?? true;
+      if (active) {
+        const mins = Math.max(5, decision.focus?.durationMinutes || 120);
+        const untilISO = new Date(Date.now() + mins * 60_000).toISOString();
+        const reason = decision.focus?.reason || "busy";
+        await setFocusMode({
+          active: true,
+          reason,
+          untilISO,
+          autoReplyInDms: Boolean(decision.focus?.autoReplyInDms),
+          startedAt: new Date().toISOString(),
+        });
+        const untilLabel = new Date(untilISO).toLocaleTimeString("en-IN", {
+          timeZone: tzContext.timezone,
+          hour: "numeric",
+          minute: "2-digit",
+          hour12: true,
+        });
+        replyBody = `🔒 *Focus Mode ON* till *${untilLabel}* (${reason}). I'll quietly collect urgent DMs & @mentions and drop a clean digest when you're back!`;
+      } else {
+        await setFocusMode({ active: false, untilISO: null });
+        const missed = await listMissedPings();
+        await clearMissedPings();
+        if (missed.length === 0) {
+          replyBody = "🔓 *Focus Mode OFF!* Zero missed urgent pings while you were away. ✨";
+        } else {
+          const lines = missed
+            .slice(0, 10)
+            .map(
+              (p) =>
+                `• *${p.senderName}* (${p.chatName}): ${p.text.slice(0, 100)}`
+            );
+          replyBody = `🔓 *Focus Mode OFF!* Here are ${missed.length} missed ping(s):\n${lines.join("\n")}`;
+        }
+      }
+      break;
+    }
+
+    case "add_expense": {
+      const exp = decision.expense;
+      if (exp && exp.amount > 0) {
+        const person =
+          exp.personName ||
+          mentions[0]?.displayName ||
+          mentions[0]?.bareId ||
+          "Friend";
+        await addExpense({
+          id: `exp_${Date.now().toString(36)}`,
+          chatId: msg.chatId,
+          chatName: resolvedChatName,
+          description: exp.description || cleanHumanCommand,
+          amount: exp.amount,
+          currency: "INR",
+          personName: person,
+          direction: exp.direction || "they_owe_me",
+          status: "open",
+          createdAt: new Date().toISOString(),
+        });
+        replyBody =
+          replyBody ||
+          `💸 Logged ₹${exp.amount} (${exp.description}) with *${person}*!`;
+      } else {
+        replyBody = "Amount clear nahi mila — e.g. `Ira note 335 printing bill split with @Karan`.";
+      }
+      break;
+    }
+
+    case "list_expenses": {
+      const scopeChat =
+        decision.scope === "all_chats" || isSelfChat ? "all" : msg.chatId;
+      const open = await listExpenses(scopeChat, "open");
+      if (open.length === 0) {
+        replyBody = "💸 Hisaab ekdum clear hai — zero pending splits! ✅";
+      } else {
+        const lines = open.map((e, i) => {
+          const dir =
+            e.direction === "they_owe_me"
+              ? `*${e.personName}* owes you`
+              : e.direction === "i_owe_them"
+                ? `You owe *${e.personName}*`
+                : `Split w/ *${e.personName}*`;
+          return `${i + 1}. ₹${e.amount} — ${dir} _(${e.description})_`;
+        });
+        replyBody = `💸 *Open Splits (${open.length}):*\n${lines.join("\n")}`;
+      }
+      break;
+    }
+
+    case "settle_expense": {
+      const settled = await settleExpense(
+        decision.expenseQuery || mentions[0]?.displayName || cleanHumanCommand,
+        isSelfChat ? "all" : msg.chatId
+      );
+      replyBody = settled
+        ? `Settled! ✅ ₹${settled.amount} (${settled.description}) with *${settled.personName}* marked paid.`
+        : "Koi matching open split nahi mila settle karne ke liye.";
+      break;
+    }
+
+    case "compact_memories": {
+      const stats = await compactAndCleanMemories();
+      replyBody = `🧠 *Memory Hygiene Done!* Cleaned ${stats.removed} duplicate/noisy entries (${stats.before} → ${stats.after} crisp memories kept).`;
       break;
     }
 
@@ -600,7 +871,7 @@ ${targetBlock ? `${targetBlock}\n\n` : ""}${
       setAntiBanPausedLocal(true);
       replyBody =
         replyBody ||
-        "Done, main silent mode par ja rahi hu 🤫 Wapas bulana ho toh `Ira resume` likh dena!";
+        "Done, silent mode par ja rahi hu 🤫 Wapas bulana ho toh `Ira resume` likh dena!";
       break;
     }
 
@@ -631,7 +902,7 @@ ${targetBlock ? `${targetBlock}\n\n` : ""}${
       replyBody =
         updatedPersona.styleSamples.length >= 3
           ? `Style DNA updated! 🧠 Analyzed ${updatedPersona.styleSamples.length} real messages.\n\n*Learned Vibe:* ${updatedPersona.voiceDna}`
-          : `Abhi sirf ${updatedPersona.styleSamples.length} clean samples capture hue hain — thodi normal chatting ke baad dubara try karo ya Dashboard se train kar do!`;
+          : `Abhi sirf ${updatedPersona.styleSamples.length} clean samples capture hue hain — thodi normal chatting ke baad try karo!`;
       break;
     }
 
@@ -653,6 +924,10 @@ ${targetBlock ? `${targetBlock}\n\n` : ""}${
           decision.reminder.deliverToOwnerDm && msg.ownerJid
         );
 
+        const watchTarget = decision.reminder.watchForReply
+          ? mentions[0]
+          : undefined;
+
         const newReminder: ScheduledReminder = {
           id: `rem_${Date.now().toString(36)}`,
           chatId: msg.chatId,
@@ -668,6 +943,10 @@ ${targetBlock ? `${targetBlock}\n\n` : ""}${
           reminderMessage: formattedReminderMsg.text,
           mentionedJids: deliverToDm ? [] : formattedReminderMsg.mentionedJids,
           mentionNames: mentionNamesMap,
+          watchForReplyFromJid: watchTarget?.jid,
+          watchForReplyFromName:
+            watchTarget?.displayName ||
+            (watchTarget ? resolveSavedDisplayName(watchTarget.jid) : undefined),
           status: "pending",
           occurrenceCount: 0,
         };
@@ -677,13 +956,19 @@ ${targetBlock ? `${targetBlock}\n\n` : ""}${
 
         await addReminder(newReminder);
         scheduledReminderObj = newReminder;
+
+        if (watchTarget && replyBody && !replyBody.toLowerCase().includes("auto-cancel")) {
+          replyBody += ` _(Auto-cancels if ${watchTarget.displayName || "they"} reply before then!)_`;
+        }
       }
       break;
     }
 
     case "snooze_reminder": {
       const mins = Math.max(1, decision.snooze?.minutes || 15);
-      const allChatReminders = await listReminders(msg.chatId);
+      const allChatReminders = await listReminders(
+        isSelfChat ? "all" : msg.chatId
+      );
       const query = (decision.snooze?.query || "").toLowerCase();
       const target =
         allChatReminders.find(
@@ -711,9 +996,14 @@ ${targetBlock ? `${targetBlock}\n\n` : ""}${
     }
 
     case "list_reminders": {
-      const pending = await listReminders(msg.chatId, "pending");
+      const scopeChat =
+        decision.scope === "all_chats" || isSelfChat ? "all" : msg.chatId;
+      const pending = await listReminders(scopeChat, "pending");
       if (pending.length === 0) {
-        replyBody = "Is chat mein abhi koi pending reminder nahi hai! ✨";
+        replyBody =
+          scopeChat === "all"
+            ? "Zero pending reminders across all chats! ✨"
+            : "Is chat mein abhi koi pending reminder nahi hai! ✨";
       } else {
         const lines = pending.map((r, idx) => {
           const timeStr = new Date(r.triggerAt).toLocaleString("en-IN", {
@@ -726,7 +1016,10 @@ ${targetBlock ? `${targetBlock}\n\n` : ""}${
           });
           const recBadge =
             r.recurrence && r.recurrence !== "none" ? ` [${r.recurrence}]` : "";
-          return `${idx + 1}. ⏰ *${timeStr}*${recBadge} — ${r.taskDescription}`;
+          const radar = r.watchForReplyFromJid ? " 🎯" : "";
+          const chatTag =
+            scopeChat === "all" && r.chatName ? ` _(${r.chatName})_` : "";
+          return `${idx + 1}. ⏰ *${timeStr}*${recBadge}${radar} — ${r.taskDescription}${chatTag}`;
         });
         replyBody = `📋 *Pending Reminders (${pending.length}):*\n${lines.join("\n")}`;
       }
@@ -734,7 +1027,10 @@ ${targetBlock ? `${targetBlock}\n\n` : ""}${
     }
 
     case "cancel_reminder": {
-      const pending = await listReminders(msg.chatId, "pending");
+      const pending = await listReminders(
+        isSelfChat ? "all" : msg.chatId,
+        "pending"
+      );
       const query = (decision.cancelReminderIdOrQuery || "").toLowerCase();
       if (query === "all") {
         for (const r of pending) {
@@ -781,15 +1077,19 @@ ${targetBlock ? `${targetBlock}\n\n` : ""}${
     }
 
     case "list_tasks": {
-      const tasks = await listTasks(msg.chatId);
+      const scopeChat =
+        decision.scope === "all_chats" || isSelfChat ? "all" : msg.chatId;
+      const tasks = await listTasks(scopeChat);
       if (tasks.length === 0) {
         replyBody =
           "📋 *Master Task List khali hai!* `Ira add task <title>` likh kar add kar sakte ho.";
       } else {
-        const lines = tasks.map((t, idx) => {
+        const lines = tasks.slice(0, 15).map((t, idx) => {
           const icon = t.status === "done" ? "✅" : "⬜";
           const assignee = t.assigneeName ? ` _(@${t.assigneeName})_` : "";
-          return `${idx + 1}. ${icon} ${t.title}${assignee}`;
+          const chatTag =
+            scopeChat === "all" && t.chatName ? ` · ${t.chatName}` : "";
+          return `${idx + 1}. ${icon} ${t.title}${assignee}${chatTag}`;
         });
         replyBody = `📋 *Master Task List (${tasks.filter((t) => t.status === "pending").length} pending):*\n${lines.join("\n")}`;
       }
@@ -800,11 +1100,9 @@ ${targetBlock ? `${targetBlock}\n\n` : ""}${
       const updated = await updateTaskStatus(
         decision.taskQuery || "1",
         "done",
-        msg.chatId
+        isSelfChat ? "all" : msg.chatId
       );
-      if (updated) {
-        replyBody = `Marked done: ✅ *${updated.title}*`;
-      }
+      if (updated) replyBody = `Marked done: ✅ *${updated.title}*`;
       break;
     }
 
@@ -812,11 +1110,9 @@ ${targetBlock ? `${targetBlock}\n\n` : ""}${
       const removed = await updateTaskStatus(
         decision.taskQuery || "1",
         "delete",
-        msg.chatId
+        isSelfChat ? "all" : msg.chatId
       );
-      if (removed) {
-        replyBody = `Removed from Master Task List: 🗑️ *${removed.title}*`;
-      }
+      if (removed) replyBody = `Removed from Master Task List: 🗑️ *${removed.title}*`;
       break;
     }
 
@@ -869,7 +1165,6 @@ ${targetBlock ? `${targetBlock}\n\n` : ""}${
       break;
   }
 
-  // Format outgoing mentions for WhatsApp socket (exact clickable blue tag!) + clean display for logs
   const formattedOut = formatOutgoingMentions(
     replyBody,
     mentions,
@@ -908,40 +1203,53 @@ ${targetBlock ? `${targetBlock}\n\n` : ""}${
     true
   );
 
+  const logType =
+    decision.action === "schedule_reminder" ||
+    decision.action === "snooze_reminder"
+      ? "reminder_scheduled"
+      : decision.action.includes("task")
+        ? "task"
+        : decision.action.includes("memory") ||
+            decision.action === "compact_memories"
+          ? "memory"
+          : decision.action.includes("expense")
+            ? "expense"
+            : decision.action === "github_prs"
+              ? "github"
+              : decision.action === "focus_mode"
+                ? "focus"
+                : msg.voiceTranscript || msg.quotedVoiceTranscript
+                  ? "voice"
+                  : decision.action === "set_chat_tone" ||
+                      decision.action === "learn_style"
+                    ? "persona"
+                    : decision.action === "pause_assistant" ||
+                        decision.action === "resume_assistant"
+                      ? "antiban"
+                      : "command";
+
   await appendActivityLog({
-    type:
-      decision.action === "schedule_reminder" ||
-      decision.action === "snooze_reminder"
-        ? "reminder_scheduled"
-        : decision.action.includes("task")
-          ? "task"
-          : decision.action.includes("memory")
-            ? "memory"
-            : decision.action === "set_chat_tone" ||
-                decision.action === "learn_style"
-              ? "persona"
-              : decision.action === "pause_assistant" ||
-                  decision.action === "resume_assistant"
-                ? "antiban"
-                : "command",
+    type: logType,
     chatId: msg.chatId,
     chatName: resolvedChatName,
-    input: humanizeTextMentions(msg.text, combinedMentionNames),
+    input: humanizeTextMentions(rawInputText, combinedMentionNames),
     output: finalDisplayReply,
+    modelUsed,
     latencyMs,
   });
 
-  // Async Background Auto-Memory Extraction
   if (
     decision.action !== "save_memory" &&
     decision.action !== "forget_memory" &&
     decision.action !== "pause_assistant" &&
-    decision.action !== "resume_assistant"
+    decision.action !== "resume_assistant" &&
+    decision.action !== "admin_status" &&
+    decision.action !== "admin_help"
   ) {
     void extractMemoriesInBackground({
       chatId: msg.chatId,
       chatName: resolvedChatName,
-      commandText: cleanHumanCommand || msg.text,
+      commandText: cleanHumanCommand || rawInputText,
       recentChat,
     });
   }
@@ -951,7 +1259,9 @@ ${targetBlock ? `${targetBlock}\n\n` : ""}${
     replyText: finalReply,
     mentions: formattedOut.mentionedJids,
     actionTaken: decision.action,
+    modelUsed,
     reminderScheduled: scheduledReminderObj,
+    shouldQuoteOriginal,
     latencyMs,
   };
 }

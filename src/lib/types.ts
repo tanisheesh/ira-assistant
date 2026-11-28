@@ -3,7 +3,7 @@ export interface MentionedUser {
   jid: string;
   /** Bare ID part before '@', e.g. "919876543210" */
   bareId: string;
-  /** Human-readable label if known from contacts/group metadata or text */
+  /** Human-readable label resolved from saved phonebook / group metadata */
   displayName?: string;
 }
 
@@ -25,8 +25,19 @@ export interface IncomingWhatsAppMessage {
   quotedText?: string;
   quotedSenderJid?: string;
   quotedSenderName?: string;
-  /** Owner's own WhatsApp JID (used for cross-chat "remind me personally in DM") */
+  /** Owner's own WhatsApp JID (`@s.whatsapp.net`) */
   ownerJid?: string;
+  /** Owner's own WhatsApp LID (`@lid`) — fixes Self-Chat detection on modern MD */
+  ownerLid?: string;
+  /** Optional transcribed voice note text (from Groq Whisper) */
+  voiceTranscript?: string;
+  /** Optional quoted voice note transcript (e.g. quoting someone's 3-min voice note and typing "ira") */
+  quotedVoiceTranscript?: string;
+  /** Optional base64 image (from message or quoted image) for Vision Q&A */
+  imageBase64?: string;
+  imageMimeType?: string;
+  /** True when message came from offline/reconnect catch-up (`append`) rather than live `notify` */
+  isHistoricalCatchup?: boolean;
 }
 
 export type RecurrenceRule =
@@ -56,8 +67,12 @@ export interface ScheduledReminder {
   mentionedJids: string[];
   /** Map of JID -> display name for UI display */
   mentionNames?: Record<string, string>;
+  /** Smart Follow-Up Radar: if set, auto-cancels this reminder if this person replies in the chat before triggerAt! */
+  watchForReplyFromJid?: string;
+  watchForReplyFromName?: string;
   status: "pending" | "sent" | "cancelled" | "failed";
   sentAt?: string;
+  cancelReason?: string;
   occurrenceCount?: number;
   qstashMessageId?: string;
 }
@@ -73,6 +88,49 @@ export interface TaskItem {
   status: "pending" | "done";
   createdAt: string;
   completedAt?: string;
+}
+
+export interface ExpenseItem {
+  id: string;
+  chatId: string;
+  chatName?: string;
+  description: string;
+  amount: number;
+  currency: string;
+  /** Person who owes or is owed */
+  personName: string;
+  direction: "they_owe_me" | "i_owe_them" | "split";
+  status: "open" | "settled";
+  createdAt: string;
+  settledAt?: string;
+}
+
+export interface FocusModeState {
+  active: boolean;
+  reason?: string;
+  untilISO?: string | null;
+  autoReplyInDms: boolean;
+  startedAt?: string | null;
+}
+
+export interface MissedPing {
+  id: string;
+  chatId: string;
+  chatName: string;
+  senderName: string;
+  text: string;
+  timestamp: string;
+  isMention: boolean;
+}
+
+export interface MorningBriefConfig {
+  enabled: boolean;
+  /** Hour in configured timezone (0-23, default 8) */
+  hour: number;
+  /** Minute (0-59, default 30) */
+  minute: number;
+  /** YYYY-MM-DD in local timezone of last sent brief (prevents duplicates) */
+  lastSentDate?: string | null;
 }
 
 export type MemoryCategory =
@@ -182,12 +240,18 @@ export interface ActivityLog {
     | "task"
     | "memory"
     | "persona"
+    | "expense"
+    | "focus"
+    | "github"
+    | "voice"
+    | "vision"
     | "antiban"
     | "error";
   chatId: string;
   chatName?: string;
   input?: string;
   output: string;
+  modelUsed?: string;
   latencyMs?: number;
 }
 
@@ -208,6 +272,7 @@ export interface WorkerConnectionStatus {
   qrDataUrl?: string | null;
   pairingCode?: string | null;
   ownerJid?: string | null;
+  ownerLid?: string | null;
   ownerName?: string | null;
   lastHeartbeat: string;
   uptimeSeconds: number;
@@ -229,7 +294,10 @@ export interface IraProcessResult {
   replyText?: string;
   mentions?: string[];
   actionTaken?: string;
+  modelUsed?: string;
   reminderScheduled?: ScheduledReminder;
+  /** True when reply should quote the triggering message in a group */
+  shouldQuoteOriginal?: boolean;
   latencyMs?: number;
   paused?: boolean;
 }

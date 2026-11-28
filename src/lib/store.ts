@@ -6,10 +6,14 @@ import {
   ChatHistoryEntry,
   ChatMeta,
   ChatToneMode,
+  ExpenseItem,
+  FocusModeState,
   HistorySyncState,
   LiveFeedItem,
   MemoryCategory,
   MemoryNote,
+  MissedPing,
+  MorningBriefConfig,
   PersonaProfile,
   ScheduledReminder,
   StyleSample,
@@ -18,23 +22,28 @@ import {
 } from "./types";
 
 /**
- * Split-Key Persistent Store (Upstash Redis Free Tier + Local File Fallback)
+ * Atomic Split-Key Persistent Store (Upstash Redis + Local File Fallback)
  *
- * Continuous Reading Architecture:
- * - Every incoming & outgoing WhatsApp message updates RAM buffers in 0ms:
- *   1. `chatHistoryRam` (50 msgs/chat)
- *   2. `chatsMetaRam` (real group/contact names, messageCount, lastMessagePreview, tone)
- *   3. `liveFeedRam` (last 45 live messages across ALL WhatsApp chats)
- * - Dirty buffers flush cleanly to Upstash Redis every ~12s -> Live Dashboard sees
- *   continuous real-time reading while staying well inside Upstash Free Tier!
+ * Hardened Upgrades:
+ * - `AbortSignal.timeout(6000)` on every Redis REST call (zero indefinite hangs!)
+ * - Atomic `SET NX EX` lock for reminders (`acquireReminderFireLock`) -> ZERO double-fires!
+ * - Atomic Redis Hash (`ira:chats:meta:h:v2`) for `chatsMeta` -> Dashboard renames/tones
+ *   NEVER overwrite or collide with Render Worker's continuous chat reader flushes!
+ * - Persistent keys for Expenses, Focus Mode, Missed Pings, and Morning Brief Config.
  */
 
 const KEYS = {
   reminders: "ira:reminders:v2",
+  reminderLockPrefix: "ira:rem:lock:v2:",
   tasks: "ira:tasks:v2",
   memories: "ira:memories:v2",
+  expenses: "ira:expenses:v2",
+  focusMode: "ira:focus:v2",
+  missedPings: "ira:missed:pings:v2",
+  morningBrief: "ira:morning:brief:v2",
   persona: "ira:persona:v2",
-  chatsMeta: "ira:chats:meta:v2",
+  chatsMetaLegacy: "ira:chats:meta:v2",
+  chatsMetaHash: "ira:chats:meta:h:v2",
   liveFeed: "ira:live:feed:v2",
   historySync: "ira:history:sync:v2",
   logs: "ira:logs:v2",
@@ -46,15 +55,15 @@ const KEYS = {
 
 const DEFAULT_PERSONA: PersonaProfile = {
   voiceDna:
-    "Casual, sharp, friendly Hinglish (Roman Hindi + English) vibe with friends—short punchy replies, words like 'bhai', 'haan', 'dekhlo', 'scene', 'kar lenge', minimal fluff, natural emojis. Switches automatically to crisp, polite, warm English in work/startup groups.",
+    "Warm, sharp urban Indian English with effortless Hinglish cadence—short punchy replies, respectful 'Bhaiya' for seniors, witty banter with peers, zero robotic fluff.",
   defaultTone:
     process.env.DEFAULT_TONE === "professional" ? "professional" : "casual",
   styleSamples: [],
   samplesSinceAnalysis: 0,
   lastAnalyzedAt: null,
   customRules: [
-    "Always write Hinglish in Latin script (never Devanagari).",
-    "Keep replies concise and human—never sound like a stiff corporate chatbot.",
+    "Always write in Latin script (English or Roman Hinglish, never Devanagari).",
+    "Always take Tanish's side in groups and speak with female Hinglish grammar.",
   ],
 };
 
@@ -63,6 +72,7 @@ const DEFAULT_WORKER_STATUS: WorkerConnectionStatus = {
   qrDataUrl: null,
   pairingCode: null,
   ownerJid: null,
+  ownerLid: null,
   ownerName: null,
   lastHeartbeat: new Date().toISOString(),
   uptimeSeconds: 0,
@@ -76,6 +86,21 @@ const DEFAULT_WORKER_STATUS: WorkerConnectionStatus = {
 const DEFAULT_SETTINGS: AssistantSettings = {
   paused: false,
   updatedAt: new Date().toISOString(),
+};
+
+const DEFAULT_FOCUS_MODE: FocusModeState = {
+  active: false,
+  reason: "",
+  untilISO: null,
+  autoReplyInDms: false,
+  startedAt: null,
+};
+
+const DEFAULT_MORNING_BRIEF: MorningBriefConfig = {
+  enabled: true,
+  hour: 8,
+  minute: 30,
+  lastSentDate: null,
 };
 
 const DEFAULT_HISTORY_SYNC: HistorySyncState = {
@@ -115,6 +140,7 @@ export async function redisCommand<T = unknown>(
       },
       body: JSON.stringify(command),
       cache: "no-store",
+      signal: AbortSignal.timeout(6000),
     });
     if (!res.ok) return null;
     const data = (await res.json()) as { result: T };
@@ -192,7 +218,7 @@ async function writeKey<T>(key: string, value: T): Promise<void> {
     const filePath = path.join(getLocalStoreDir(), keyToFilename(key));
     fs.writeFileSync(filePath, serialized, "utf-8");
   } catch {
-    // ignore read-only fs in serverless
+    // ignore on read-only serverless fs
   }
 
   if (isRedisConfigured()) {
@@ -201,12 +227,12 @@ async function writeKey<T>(key: string, value: T): Promise<void> {
 }
 
 // ==========================================================
-// DISTRIBUTED WORKER LOCK
+// DISTRIBUTED WORKER LOCK (Fast 25s TTL -> <3s deploy handoff!)
 // ==========================================================
 
 export async function acquireWorkerLock(
   instanceId: string,
-  ttlSeconds = 90
+  ttlSeconds = 25
 ): Promise<{ acquired: boolean; currentOwner: string | null }> {
   if (!isRedisConfigured()) {
     return { acquired: true, currentOwner: instanceId };
@@ -235,7 +261,7 @@ export async function acquireWorkerLock(
 
 export async function renewWorkerLock(
   instanceId: string,
-  ttlSeconds = 90
+  ttlSeconds = 25
 ): Promise<boolean> {
   if (!isRedisConfigured()) return true;
   const existing = await redisCommand<string | null>(["GET", KEYS.workerLock]);
@@ -252,6 +278,34 @@ export async function releaseWorkerLock(instanceId: string): Promise<void> {
   if (existing === instanceId) {
     await redisCommand(["DEL", KEYS.workerLock]);
   }
+}
+
+// ==========================================================
+// ATOMIC REMINDER FIRE LOCK (Guarantees ZERO Double-Fires!)
+// ==========================================================
+
+const localRemFireLocks = new Map<string, number>();
+
+export async function acquireReminderFireLock(
+  reminderId: string,
+  ttlSeconds = 60
+): Promise<boolean> {
+  const now = Date.now();
+  const localExp = localRemFireLocks.get(reminderId);
+  if (localExp && localExp > now) return false;
+  localRemFireLocks.set(reminderId, now + ttlSeconds * 1000);
+
+  if (!isRedisConfigured()) return true;
+
+  const res = await redisCommand<string | null>([
+    "SET",
+    `${KEYS.reminderLockPrefix}${reminderId}`,
+    "1",
+    "NX",
+    "EX",
+    ttlSeconds,
+  ]);
+  return res === "OK";
 }
 
 // ==========================================================
@@ -281,6 +335,76 @@ export async function setAssistantPaused(
 }
 
 // ==========================================================
+// FOCUS MODE & MISSED PINGS + MORNING BRIEF CONFIG
+// ==========================================================
+
+export async function getFocusMode(
+  forceRefresh = false
+): Promise<FocusModeState> {
+  const state = await readKey<FocusModeState>(
+    KEYS.focusMode,
+    DEFAULT_FOCUS_MODE,
+    forceRefresh,
+    3000
+  );
+  // Auto-expire focus mode if untilISO has passed
+  if (state.active && state.untilISO && new Date(state.untilISO).getTime() <= Date.now()) {
+    const expired: FocusModeState = { ...state, active: false };
+    await writeKey(KEYS.focusMode, expired);
+    return expired;
+  }
+  return state;
+}
+
+export async function setFocusMode(
+  patch: Partial<FocusModeState>
+): Promise<FocusModeState> {
+  const cur = await getFocusMode(true);
+  const next: FocusModeState = { ...cur, ...patch };
+  await writeKey(KEYS.focusMode, next);
+  return next;
+}
+
+export async function listMissedPings(): Promise<MissedPing[]> {
+  return readKey<MissedPing[]>(KEYS.missedPings, [], true);
+}
+
+export async function addMissedPing(
+  ping: Omit<MissedPing, "id">
+): Promise<void> {
+  const all = await listMissedPings();
+  all.unshift({
+    id: `ping_${Date.now().toString(36)}`,
+    ...ping,
+  });
+  await writeKey(KEYS.missedPings, all.slice(0, 60));
+}
+
+export async function clearMissedPings(): Promise<void> {
+  await writeKey(KEYS.missedPings, []);
+}
+
+export async function getMorningBriefConfig(
+  forceRefresh = false
+): Promise<MorningBriefConfig> {
+  return readKey<MorningBriefConfig>(
+    KEYS.morningBrief,
+    DEFAULT_MORNING_BRIEF,
+    forceRefresh,
+    10_000
+  );
+}
+
+export async function updateMorningBriefConfig(
+  patch: Partial<MorningBriefConfig>
+): Promise<MorningBriefConfig> {
+  const cur = await getMorningBriefConfig(true);
+  const next: MorningBriefConfig = { ...cur, ...patch };
+  await writeKey(KEYS.morningBrief, next);
+  return next;
+}
+
+// ==========================================================
 // REMINDERS
 // ==========================================================
 
@@ -290,7 +414,14 @@ export async function listReminders(
 ): Promise<ScheduledReminder[]> {
   const all = await readKey<ScheduledReminder[]>(KEYS.reminders, [], true);
   return all.filter((r) => {
-    if (chatId && r.chatId !== chatId && r.targetChatId !== chatId) return false;
+    if (
+      chatId &&
+      chatId !== "all" &&
+      r.chatId !== chatId &&
+      r.targetChatId !== chatId
+    ) {
+      return false;
+    }
     if (status && r.status !== status) return false;
     return true;
   });
@@ -402,6 +533,50 @@ export async function updateTaskStatus(
 }
 
 // ==========================================================
+// GROUP EXPENSE / SPLIT LEDGER
+// ==========================================================
+
+export async function listExpenses(
+  chatId?: string,
+  status?: ExpenseItem["status"]
+): Promise<ExpenseItem[]> {
+  const all = await readKey<ExpenseItem[]>(KEYS.expenses, [], true);
+  return all.filter((e) => {
+    if (chatId && chatId !== "all" && e.chatId !== chatId) return false;
+    if (status && e.status !== status) return false;
+    return true;
+  });
+}
+
+export async function addExpense(expense: ExpenseItem): Promise<ExpenseItem> {
+  const all = await readKey<ExpenseItem[]>(KEYS.expenses, [], true);
+  all.unshift(expense);
+  await writeKey(KEYS.expenses, all.slice(0, 300));
+  return expense;
+}
+
+export async function settleExpense(
+  idOrPerson: string,
+  chatId?: string
+): Promise<ExpenseItem | null> {
+  const all = await readKey<ExpenseItem[]>(KEYS.expenses, [], true);
+  const q = idOrPerson.trim().toLowerCase();
+  const target = all.find(
+    (e) =>
+      e.status === "open" &&
+      (!chatId || chatId === "all" || e.chatId === chatId) &&
+      (e.id.toLowerCase() === q ||
+        e.personName.toLowerCase().includes(q) ||
+        e.description.toLowerCase().includes(q))
+  );
+  if (!target) return null;
+  target.status = "settled";
+  target.settledAt = new Date().toISOString();
+  await writeKey(KEYS.expenses, all);
+  return target;
+}
+
+// ==========================================================
 // 3-LAYER LONG-TERM MEMORIES
 // ==========================================================
 
@@ -411,6 +586,10 @@ export async function listAllMemories(
   const all = await readKey<MemoryNote[]>(KEYS.memories, [], true);
   if (!category) return all;
   return all.filter((m) => m.category === category);
+}
+
+export async function replaceAllMemories(memories: MemoryNote[]): Promise<void> {
+  await writeKey(KEYS.memories, memories.slice(0, 500));
 }
 
 export async function upsertMemoryNote(note: MemoryNote): Promise<MemoryNote> {
@@ -484,15 +663,14 @@ export async function savePersonaProfile(
   patch: Partial<PersonaProfile>
 ): Promise<PersonaProfile> {
   const current = await getPersonaProfile(true);
-  const updated: PersonaProfile = {
-    ...current,
-    ...patch,
-  };
+  const updated: PersonaProfile = { ...current, ...patch };
   await writeKey(KEYS.persona, updated);
   return updated;
 }
 
-export async function appendStyleSample(sample: StyleSample): Promise<PersonaProfile> {
+export async function appendStyleSample(
+  sample: StyleSample
+): Promise<PersonaProfile> {
   const current = await getPersonaProfile();
   if (
     current.styleSamples.some(
@@ -512,11 +690,11 @@ export async function appendStyleSample(sample: StyleSample): Promise<PersonaPro
 }
 
 // ==========================================================
-// CONTINUOUS CHAT METADATA + LIVE FEED + RAM RING BUFFER
+// ATOMIC PER-CHAT METADATA (Redis Hash) + LIVE FEED + CHAT RING BUFFER
 // ==========================================================
 
 let chatsMetaRam: Record<string, ChatMeta> | null = null;
-let chatsMetaDirty = false;
+const dirtyMetaChatIds = new Set<string>();
 
 let liveFeedRam: LiveFeedItem[] | null = null;
 let liveFeedDirty = false;
@@ -526,14 +704,59 @@ const chatHistoryRam = new Map<string, ChatHistoryEntry[]>();
 const dirtyChatIds = new Set<string>();
 const MAX_MESSAGES_PER_CHAT = 60;
 
+/**
+ * Reads all ChatMeta atomically from Redis Hash (`ira:chats:meta:h:v2`),
+ * seamlessly migrating once from legacy `ira:chats:meta:v2` JSON blob if needed!
+ */
 export async function getAllChatMeta(
   forceRefresh = false
 ): Promise<Record<string, ChatMeta>> {
   if (!forceRefresh && chatsMetaRam) {
     return chatsMetaRam;
   }
+
+  if (isRedisConfigured()) {
+    const rawHash = await redisCommand<string[]>(["HGETALL", KEYS.chatsMetaHash]);
+    if (Array.isArray(rawHash) && rawHash.length >= 2) {
+      const parsedMap: Record<string, ChatMeta> = {};
+      for (let i = 0; i < rawHash.length; i += 2) {
+        const cid = rawHash[i];
+        const val = rawHash[i + 1];
+        if (!cid || !val) continue;
+        try {
+          parsedMap[cid] = JSON.parse(val) as ChatMeta;
+        } catch {
+          // skip corrupt entry
+        }
+      }
+      chatsMetaRam = parsedMap;
+      return chatsMetaRam;
+    }
+
+    // One-time seamless migration from legacy single JSON key into atomic Redis Hash
+    const legacy = await readKey<Record<string, ChatMeta>>(
+      KEYS.chatsMetaLegacy,
+      {},
+      true,
+      5000
+    );
+    const entries = Object.entries(legacy);
+    if (entries.length > 0) {
+      for (let i = 0; i < entries.length; i += 40) {
+        const chunk = entries.slice(i, i + 40);
+        const args: string[] = ["HSET", KEYS.chatsMetaHash];
+        for (const [k, v] of chunk) {
+          args.push(k, JSON.stringify(v));
+        }
+        await redisCommand(args);
+      }
+    }
+    chatsMetaRam = legacy;
+    return chatsMetaRam;
+  }
+
   chatsMetaRam = await readKey<Record<string, ChatMeta>>(
-    KEYS.chatsMeta,
+    KEYS.chatsMetaLegacy,
     {},
     forceRefresh,
     5000
@@ -542,6 +765,21 @@ export async function getAllChatMeta(
 }
 
 export async function getChatMeta(chatId: string): Promise<ChatMeta | null> {
+  if (chatsMetaRam && chatsMetaRam[chatId]) {
+    return chatsMetaRam[chatId];
+  }
+  if (isRedisConfigured()) {
+    const raw = await redisCommand<string>(["HGET", KEYS.chatsMetaHash, chatId]);
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw) as ChatMeta;
+        if (chatsMetaRam) chatsMetaRam[chatId] = parsed;
+        return parsed;
+      } catch {
+        // fallback below
+      }
+    }
+  }
   const all = await getAllChatMeta();
   return all[chatId] || null;
 }
@@ -551,8 +789,24 @@ export async function upsertChatMeta(
   patch: Partial<Omit<ChatMeta, "chatId">>,
   flushImmediately = true
 ): Promise<ChatMeta> {
-  const all = await getAllChatMeta(flushImmediately);
-  const existing = all[chatId] || {
+  // Atomic single-chat read from Redis Hash when flushing immediately (zero collision across Vercel & Render!)
+  let existing: ChatMeta | null = null;
+  if (flushImmediately && isRedisConfigured()) {
+    const raw = await redisCommand<string>(["HGET", KEYS.chatsMetaHash, chatId]);
+    if (raw) {
+      try {
+        existing = JSON.parse(raw) as ChatMeta;
+      } catch {
+        existing = null;
+      }
+    }
+  }
+  if (!existing) {
+    const all = await getAllChatMeta(false);
+    existing = all[chatId] || null;
+  }
+
+  const base: ChatMeta = existing || {
     chatId,
     name: chatId.endsWith("@g.us")
       ? `Group (${chatId.slice(0, 8)})`
@@ -565,7 +819,6 @@ export async function upsertChatMeta(
     updatedAt: new Date().toISOString(),
   };
 
-  // Never overwrite a real saved name with a numeric LID/phone or generic placeholder!
   const isNumericOrPlaceholder = (s?: string) =>
     !s ||
     s === "Direct Chat" ||
@@ -574,48 +827,43 @@ export async function upsertChatMeta(
 
   const nextName =
     patch.name &&
-    (!isNumericOrPlaceholder(patch.name) || isNumericOrPlaceholder(existing.name))
+    (!isNumericOrPlaceholder(patch.name) || isNumericOrPlaceholder(base.name))
       ? patch.name
-      : existing.name;
+      : base.name;
 
   const merged: ChatMeta = {
-    ...existing,
+    ...base,
     ...patch,
     name: nextName,
     participantNames: {
-      ...(existing.participantNames || {}),
+      ...(base.participantNames || {}),
       ...(patch.participantNames || {}),
     },
     participantJids:
       patch.participantJids && patch.participantJids.length > 0
         ? Array.from(
-            new Set([
-              ...(existing.participantJids || []),
-              ...patch.participantJids,
-            ])
+            new Set([...(base.participantJids || []), ...patch.participantJids])
           )
-        : existing.participantJids || [],
+        : base.participantJids || [],
     updatedAt: new Date().toISOString(),
   };
 
-  all[chatId] = merged;
-  chatsMetaRam = all;
+  if (!chatsMetaRam) chatsMetaRam = {};
+  chatsMetaRam[chatId] = merged;
 
   if (flushImmediately) {
-    chatsMetaDirty = false;
-    await writeKey(KEYS.chatsMeta, all);
+    dirtyMetaChatIds.delete(chatId);
+    if (isRedisConfigured()) {
+      await redisCommand(["HSET", KEYS.chatsMetaHash, chatId, JSON.stringify(merged)]);
+    } else {
+      await writeKey(KEYS.chatsMetaLegacy, chatsMetaRam);
+    }
   } else {
-    chatsMetaDirty = true;
+    dirtyMetaChatIds.add(chatId);
   }
   return merged;
 }
 
-/**
- * Records EVERY incoming/outgoing WhatsApp message into:
- * 1. `chatsMetaRam` (live chat count, last preview, real name)
- * 2. `liveFeedRam` (global continuous reader feed visible on Dashboard!)
- * Zero Redis blocking — flushed in batch every ~12s!
- */
 export async function recordContinuousChatRead(params: {
   messageId: string;
   chatId: string;
@@ -647,12 +895,11 @@ export async function recordContinuousChatRead(params: {
     liveFeedRam = await readKey<LiveFeedItem[]>(KEYS.liveFeed, [], false, 5000);
   }
 
-  // Deduplicate by messageId
   if (!liveFeedRam.some((item) => item.id === params.messageId)) {
     liveFeedRam.unshift({
       id: params.messageId,
       chatId: params.chatId,
-      chatName: (chatsMetaRam?.[params.chatId]?.name) || params.chatName,
+      chatName: chatsMetaRam?.[params.chatId]?.name || params.chatName,
       isGroup: params.isGroup,
       senderName: params.senderName,
       fromMe: params.fromMe,
@@ -671,12 +918,13 @@ export async function listLiveFeed(): Promise<LiveFeedItem[]> {
 }
 
 /**
- * Heals all numeric/placeholder DM names in stored `chatsMeta` and `liveFeed`
- * using newly synced saved phonebook contact names.
+ * Heals all numeric/placeholder DM names AND numeric @LID mentions inside dossiers
+ * across `chatsMeta` and `liveFeed`.
  */
 export async function healStoredChatsAndFeed(
-  resolveName: (chatId: string, isGroup: boolean) => string | undefined
-): Promise<{ chatsHealed: number; feedHealed: number }> {
+  resolveName: (chatId: string, isGroup: boolean) => string | undefined,
+  humanizeDossier?: (text: string, participantNames?: Record<string, string>) => string
+): Promise<{ chatsHealed: number; dossiersHealed: number; feedHealed: number }> {
   const isNumericOrPlaceholder = (s?: string) =>
     !s ||
     s === "Direct Chat" ||
@@ -685,18 +933,55 @@ export async function healStoredChatsAndFeed(
 
   const allMeta = await getAllChatMeta(true);
   let chatsHealed = 0;
+  let dossiersHealed = 0;
+  const toSave: Array<[string, ChatMeta]> = [];
+
   for (const [cid, meta] of Object.entries(allMeta)) {
-    if (meta.isGroup) continue;
-    const better = resolveName(cid, false);
-    if (better && better !== meta.name && isNumericOrPlaceholder(meta.name)) {
-      allMeta[cid] = { ...meta, name: better, updatedAt: new Date().toISOString() };
-      chatsHealed++;
+    let changed = false;
+    const nextMeta = { ...meta };
+
+    if (!meta.isGroup && isNumericOrPlaceholder(meta.name)) {
+      const better = resolveName(cid, false);
+      if (better && better !== meta.name) {
+        nextMeta.name = better;
+        chatsHealed++;
+        changed = true;
+      }
+    }
+
+    if (humanizeDossier && meta.historySummary) {
+      const cleanedSummary = humanizeDossier(
+        meta.historySummary,
+        meta.participantNames
+      );
+      if (cleanedSummary !== meta.historySummary) {
+        nextMeta.historySummary = cleanedSummary;
+        dossiersHealed++;
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      nextMeta.updatedAt = new Date().toISOString();
+      allMeta[cid] = nextMeta;
+      toSave.push([cid, nextMeta]);
     }
   }
-  if (chatsHealed > 0) {
+
+  if (toSave.length > 0) {
     chatsMetaRam = allMeta;
-    chatsMetaDirty = false;
-    await writeKey(KEYS.chatsMeta, allMeta);
+    if (isRedisConfigured()) {
+      for (let i = 0; i < toSave.length; i += 40) {
+        const chunk = toSave.slice(i, i + 40);
+        const args: string[] = ["HSET", KEYS.chatsMetaHash];
+        for (const [k, v] of chunk) {
+          args.push(k, JSON.stringify(v));
+        }
+        await redisCommand(args);
+      }
+    } else {
+      await writeKey(KEYS.chatsMetaLegacy, allMeta);
+    }
   }
 
   const feed = await listLiveFeed();
@@ -716,7 +1001,7 @@ export async function healStoredChatsAndFeed(
     await writeKey(KEYS.liveFeed, feed);
   }
 
-  return { chatsHealed, feedHealed };
+  return { chatsHealed, dossiersHealed, feedHealed };
 }
 
 export async function appendChatHistory(
@@ -856,9 +1141,27 @@ export async function flushDirtyChatHistories(
     }
   }
 
-  if (!specificChatIds && chatsMetaDirty && chatsMetaRam) {
-    await writeKey(KEYS.chatsMeta, chatsMetaRam);
-    chatsMetaDirty = false;
+  // Flush ONLY dirty chatMeta entries atomically via Redis HSET (zero full-map overwrite!)
+  if (!specificChatIds && dirtyMetaChatIds.size > 0 && chatsMetaRam) {
+    const dirtyEntries = Array.from(dirtyMetaChatIds)
+      .map((cid) => [cid, chatsMetaRam![cid]] as const)
+      .filter(([, val]) => Boolean(val));
+    dirtyMetaChatIds.clear();
+
+    if (dirtyEntries.length > 0) {
+      if (isRedisConfigured()) {
+        for (let i = 0; i < dirtyEntries.length; i += 40) {
+          const chunk = dirtyEntries.slice(i, i + 40);
+          const args: string[] = ["HSET", KEYS.chatsMetaHash];
+          for (const [cid, meta] of chunk) {
+            args.push(cid, JSON.stringify(meta));
+          }
+          await redisCommand(args);
+        }
+      } else {
+        await writeKey(KEYS.chatsMetaLegacy, chatsMetaRam);
+      }
+    }
   }
 
   if (!specificChatIds && liveFeedDirty && liveFeedRam) {
@@ -882,7 +1185,7 @@ export async function appendActivityLog(
     timestamp: new Date().toISOString(),
     ...log,
   });
-  await writeKey(KEYS.logs, all.slice(0, 120));
+  await writeKey(KEYS.logs, all.slice(0, 150));
 }
 
 export async function listActivityLogs(): Promise<ActivityLog[]> {
@@ -918,6 +1221,7 @@ export async function loadDashboardSnapshot() {
   const [
     reminders,
     tasks,
+    expenses,
     memories,
     persona,
     chatsMeta,
@@ -926,9 +1230,13 @@ export async function loadDashboardSnapshot() {
     logs,
     workerStatus,
     settings,
+    focusMode,
+    missedPings,
+    morningBrief,
   ] = await Promise.all([
     listReminders(),
     listTasks("all"),
+    listExpenses("all"),
     listAllMemories(),
     getPersonaProfile(true),
     getAllChatMeta(true),
@@ -937,11 +1245,15 @@ export async function loadDashboardSnapshot() {
     listActivityLogs(),
     getWorkerStatus(),
     getAssistantSettings(true),
+    getFocusMode(true),
+    listMissedPings(),
+    getMorningBriefConfig(true),
   ]);
 
   return {
     reminders,
     tasks,
+    expenses,
     memories,
     persona,
     chatsMeta,
@@ -950,5 +1262,8 @@ export async function loadDashboardSnapshot() {
     logs,
     workerStatus,
     settings,
+    focusMode,
+    missedPings,
+    morningBrief,
   };
 }

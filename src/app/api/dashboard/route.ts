@@ -13,6 +13,7 @@ import {
   setManualContactName,
 } from "@/lib/contacts";
 import { importWhatsAppTxtExport } from "@/lib/history-sync";
+import { compactAndCleanMemories } from "@/lib/memory";
 import {
   getAssistantName,
   getOwnerName,
@@ -22,19 +23,34 @@ import {
   analyzeAndUpdateVoiceDna,
   ingestBulkStyleSamples,
 } from "@/lib/persona";
-import { processDueReminders } from "@/lib/scheduler";
+import { scheduleQStashCallback } from "@/lib/scheduler";
 import {
+  addReminder,
+  addTask,
+  clearMissedPings,
   deleteMemoryNote,
+  getChatHistory,
+  getChatMeta,
+  healStoredChatsAndFeed,
   isRedisConfigured,
   loadDashboardSnapshot,
   savePersonaProfile,
   setAssistantPaused,
+  setFocusMode,
+  settleExpense,
+  updateMorningBriefConfig,
+  updateReminder,
   updateReminderStatus,
   updateTaskStatus,
   upsertChatMeta,
   upsertMemoryNote,
 } from "@/lib/store";
-import { ChatToneMode, MemoryCategory } from "@/lib/types";
+import {
+  ChatToneMode,
+  MemoryCategory,
+  RecurrenceRule,
+  ScheduledReminder,
+} from "@/lib/types";
 
 export async function GET(req: NextRequest) {
   const session = getSessionFromRequest(req);
@@ -47,10 +63,30 @@ export async function GET(req: NextRequest) {
 
   try {
     await loadContactBook(true);
-    const newlyFired = await processDueReminders();
+
+    // Optional single-chat full thread drawer endpoint: GET /api/dashboard?chatHistory=<chatId>
+    const chatHistoryId = req.nextUrl.searchParams.get("chatHistory");
+    if (chatHistoryId) {
+      const [meta, rawMessages] = await Promise.all([
+        getChatMeta(chatHistoryId),
+        getChatHistory(chatHistoryId, 60),
+      ]);
+      const messages = rawMessages.map((m) => ({
+        ...m,
+        senderName:
+          !m.fromMe && /^\+?\d{7,}$/.test(m.senderName.replace(/[\s\-()]/g, ""))
+            ? resolveSavedDisplayName(m.senderJid) ||
+              resolveFormattedPhone(m.senderJid) ||
+              m.senderName
+            : m.senderName,
+        text: humanizeTextMentions(m.text, meta?.participantNames),
+      }));
+      return NextResponse.json({ ok: true, chatId: chatHistoryId, meta, messages });
+    }
+
+    // Bug #1 Fix: GET /api/dashboard is strictly READ-ONLY (never calls processDueReminders!)
     const snapshot = await loadDashboardSnapshot();
 
-    // Auto-heal numeric LID / phone chatNames, senderNames, and @mentions using the persistent Contact Book!
     const isNumeric = (s?: string) =>
       !s || /^\+?\d{7,}$/.test(s.replace(/[\s\-()]/g, ""));
 
@@ -64,7 +100,6 @@ export async function GET(req: NextRequest) {
           ? resolved
           : meta.name;
 
-      // Hide empty ghost @lid stubs (0 messages, no dossier, no preview, no saved name)
       const isEmptyGhostLid =
         !meta.isGroup &&
         isNumeric(finalName) &&
@@ -76,6 +111,9 @@ export async function GET(req: NextRequest) {
       healedChatsMeta[cid] = {
         ...meta,
         name: finalName,
+        historySummary: meta.historySummary
+          ? humanizeTextMentions(meta.historySummary, meta.participantNames)
+          : undefined,
         lastMessagePreview: meta.lastMessagePreview
           ? humanizeTextMentions(meta.lastMessagePreview, meta.participantNames)
           : undefined,
@@ -112,7 +150,6 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       ok: true,
       ownerEmail: session.email,
-      newlyFired,
       config: {
         assistantName: getAssistantName(),
         ownerName: getOwnerName(),
@@ -120,10 +157,13 @@ export async function GET(req: NextRequest) {
         groqConfigured: isAIConfigured(),
         groqModel: getPrimaryModelName(),
         groqFastModel: getFastModelName(),
+        githubConfigured: Boolean(process.env.GITHUB_TOKEN),
         redisConfigured: isRedisConfigured(),
         qstashConfigured: Boolean(process.env.QSTASH_TOKEN),
       },
-      antiBan: snapshot.workerStatus.antiBan || getAntiBanMetrics(snapshot.settings.paused),
+      antiBan:
+        snapshot.workerStatus.antiBan ||
+        getAntiBanMetrics(snapshot.settings.paused),
       ...snapshot,
       chatsMeta: healedChatsMeta,
       liveFeed: healedLiveFeed,
@@ -149,28 +189,116 @@ export async function PATCH(req: NextRequest) {
   try {
     const body = (await req.json()) as {
       type:
+        | "create_reminder"
+        | "edit_reminder"
         | "cancel_reminder"
+        | "add_task"
         | "toggle_task"
         | "delete_task"
+        | "settle_expense"
         | "add_memory"
         | "delete_memory"
+        | "compact_memories"
         | "update_persona"
         | "train_style_samples"
         | "reanalyze_style"
         | "set_chat_tone"
+        | "update_dossier"
         | "toggle_pause"
+        | "toggle_focus"
+        | "update_morning_brief"
         | "start_full_history_sync"
         | "import_chat_txt"
         | "sync_contacts"
+        | "heal_dossiers"
         | "rename_chat";
       id?: string;
       payload?: Record<string, unknown>;
     };
 
     switch (body.type) {
+      case "create_reminder": {
+        const p = body.payload || {};
+        const taskDescription = String(p.taskDescription || "").trim();
+        const triggerAt = String(p.triggerAt || "").trim();
+        const recurrence = (String(p.recurrence || "none") as RecurrenceRule);
+        if (!taskDescription || !triggerAt) {
+          return NextResponse.json(
+            { ok: false, error: "taskDescription and triggerAt required" },
+            { status: 400 }
+          );
+        }
+        const snap = await loadDashboardSnapshot();
+        const targetChatId =
+          String(p.chatId || "") ||
+          snap.workerStatus.ownerJid ||
+          "web_console@local";
+        const newRem: ScheduledReminder = {
+          id: `rem_${Date.now().toString(36)}`,
+          chatId: targetChatId,
+          chatName: String(p.chatName || `${getOwnerName()} (Personal)`),
+          targetChatId,
+          targetChatName: String(p.chatName || `${getOwnerName()} (Personal)`),
+          createdAt: new Date().toISOString(),
+          triggerAt: new Date(triggerAt).toISOString(),
+          recurrence,
+          taskDescription,
+          reminderMessage:
+            String(p.reminderMessage || "").trim() ||
+            `Hey ${getOwnerName()}! ⏰ Reminder: ${taskDescription}`,
+          mentionedJids: [],
+          status: "pending",
+          occurrenceCount: 0,
+        };
+        const qId = await scheduleQStashCallback(newRem);
+        if (qId) newRem.qstashMessageId = qId;
+        await addReminder(newRem);
+        return NextResponse.json({ ok: true, reminder: newRem });
+      }
+
+      case "edit_reminder": {
+        const p = body.payload || {};
+        const updated = await updateReminder(body.id || "", {
+          ...(typeof p.taskDescription === "string" && p.taskDescription.trim()
+            ? { taskDescription: p.taskDescription.trim() }
+            : {}),
+          ...(typeof p.reminderMessage === "string" && p.reminderMessage.trim()
+            ? { reminderMessage: p.reminderMessage.trim() }
+            : {}),
+          ...(typeof p.triggerAt === "string" && p.triggerAt.trim()
+            ? { triggerAt: new Date(p.triggerAt).toISOString() }
+            : {}),
+        });
+        if (updated && updated.status === "pending") {
+          void scheduleQStashCallback(updated);
+        }
+        return NextResponse.json({ ok: true, updated });
+      }
+
       case "cancel_reminder": {
         const updated = await updateReminderStatus(body.id || "", "cancelled");
         return NextResponse.json({ ok: true, updated });
+      }
+
+      case "add_task": {
+        const p = body.payload || {};
+        const title = String(p.title || "").trim();
+        if (!title) {
+          return NextResponse.json(
+            { ok: false, error: "title required" },
+            { status: 400 }
+          );
+        }
+        const saved = await addTask({
+          id: `task_${Date.now().toString(36)}`,
+          chatId: String(p.chatId || "personal"),
+          chatName: String(p.chatName || "Personal"),
+          title,
+          assigneeName: p.assigneeName ? String(p.assigneeName).trim() : undefined,
+          status: "pending",
+          createdAt: new Date().toISOString(),
+        });
+        return NextResponse.json({ ok: true, task: saved });
       }
 
       case "toggle_task": {
@@ -186,11 +314,16 @@ export async function PATCH(req: NextRequest) {
         return NextResponse.json({ ok: true, updated });
       }
 
+      case "settle_expense": {
+        const settled = await settleExpense(body.id || "", "all");
+        return NextResponse.json({ ok: true, settled });
+      }
+
       case "add_memory": {
         const p = body.payload || {};
         const key = String(p.key || "").trim();
         const content = String(p.content || "").trim();
-        const category = (String(p.category || "general_notes") as MemoryCategory);
+        const category = String(p.category || "general_notes") as MemoryCategory;
         const personName = p.personName ? String(p.personName).trim() : undefined;
         if (!key || !content) {
           return NextResponse.json(
@@ -216,6 +349,11 @@ export async function PATCH(req: NextRequest) {
       case "delete_memory": {
         const deleted = await deleteMemoryNote(body.id || "");
         return NextResponse.json({ ok: true, deleted });
+      }
+
+      case "compact_memories": {
+        const stats = await compactAndCleanMemories();
+        return NextResponse.json({ ok: true, ...stats });
       }
 
       case "update_persona": {
@@ -249,14 +387,27 @@ export async function PATCH(req: NextRequest) {
 
       case "set_chat_tone": {
         const chatId = String(body.payload?.chatId || "");
-        const tone = (String(body.payload?.tone || "auto") as ChatToneMode);
+        const tone = String(body.payload?.tone || "auto") as ChatToneMode;
         if (!chatId) {
           return NextResponse.json(
             { ok: false, error: "chatId required" },
             { status: 400 }
           );
         }
-        const meta = await upsertChatMeta(chatId, { tone });
+        const meta = await upsertChatMeta(chatId, { tone }, true);
+        return NextResponse.json({ ok: true, meta });
+      }
+
+      case "update_dossier": {
+        const chatId = String(body.payload?.chatId || "");
+        const historySummary = String(body.payload?.historySummary || "").trim();
+        if (!chatId) {
+          return NextResponse.json(
+            { ok: false, error: "chatId required" },
+            { status: 400 }
+          );
+        }
+        const meta = await upsertChatMeta(chatId, { historySummary }, true);
         return NextResponse.json({ ok: true, meta });
       }
 
@@ -265,6 +416,33 @@ export async function PATCH(req: NextRequest) {
         const settings = await setAssistantPaused(paused);
         setAntiBanPausedLocal(paused);
         return NextResponse.json({ ok: true, settings });
+      }
+
+      case "toggle_focus": {
+        const p = body.payload || {};
+        const active = Boolean(p.active);
+        const mins = Number(p.durationMinutes || 120);
+        const focus = await setFocusMode({
+          active,
+          reason: String(p.reason || "busy"),
+          autoReplyInDms: Boolean(p.autoReplyInDms),
+          untilISO: active
+            ? new Date(Date.now() + Math.max(5, mins) * 60_000).toISOString()
+            : null,
+          startedAt: active ? new Date().toISOString() : null,
+        });
+        if (!active) await clearMissedPings();
+        return NextResponse.json({ ok: true, focus });
+      }
+
+      case "update_morning_brief": {
+        const p = body.payload || {};
+        const cfg = await updateMorningBriefConfig({
+          ...(typeof p.enabled === "boolean" ? { enabled: p.enabled } : {}),
+          ...(typeof p.hour === "number" ? { hour: p.hour } : {}),
+          ...(typeof p.minute === "number" ? { minute: p.minute } : {}),
+        });
+        return NextResponse.json({ ok: true, morningBrief: cfg });
       }
 
       case "start_full_history_sync": {
@@ -286,6 +464,7 @@ export async function PATCH(req: NextRequest) {
               "x-bridge-secret": secret,
               Authorization: `Bearer ${secret}`,
             },
+            signal: AbortSignal.timeout(10_000),
           }
         );
         const json = await res.json().catch(() => ({ ok: res.ok }));
@@ -330,10 +509,20 @@ export async function PATCH(req: NextRequest) {
               "x-bridge-secret": secret,
               Authorization: `Bearer ${secret}`,
             },
+            signal: AbortSignal.timeout(20_000),
           }
         );
         const json = await res.json().catch(() => ({ ok: res.ok }));
         return NextResponse.json(json, { status: res.status });
+      }
+
+      case "heal_dossiers": {
+        await loadContactBook(true);
+        const healed = await healStoredChatsAndFeed(
+          (cid) => resolveSavedDisplayName(cid) || resolveFormattedPhone(cid),
+          (summary, pNames) => humanizeTextMentions(summary, pNames || {})
+        );
+        return NextResponse.json({ ok: true, ...healed });
       }
 
       case "rename_chat": {

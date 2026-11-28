@@ -1,16 +1,15 @@
 services:
   - type: web
-    name: ira-whatsapp-worker
+    name: ira-assistant-worker
     runtime: node
+    region: singapore
     plan: free
-    buildCommand: npm install
-    startCommand: npm run worker
+    buildCommand: npm install --no-audit --no-fund
+    startCommand: node --import tsx src/worker/index.ts
     healthCheckPath: /health
     envVars:
       - key: NODE_ENV
         value: production
-      - key: PORT
-        value: 4000
       - key: ASSISTANT_NAME
         value: Ira
       - key: OWNER_NAME
@@ -19,15 +18,29 @@ services:
         value: Asia/Kolkata
       - key: DEFAULT_TONE
         value: casual
+      - key: GEMINI_MODEL
+        value: gemini-3.8-flash
       - key: GROQ_MODEL
+        value: openai/gpt-oss-120b
+      - key: GROQ_CHAT_MODEL
         value: openai/gpt-oss-120b
       - key: GROQ_FAST_MODEL
         value: openai/gpt-oss-20b
+      - key: GEMINI_API_KEY
+        sync: false
       - key: GROQ_API_KEY
+        sync: false
+      - key: GITHUB_TOKEN
         sync: false
       - key: UPSTASH_REDIS_REST_URL
         sync: false
       - key: UPSTASH_REDIS_REST_TOKEN
         sync: false
+      - key: QSTASH_URL
+        sync: false
+      - key: QSTASH_TOKEN
+        sync: false
       - key: BRIDGE_SECRET
         sync: false
+      - key: NEXT_PUBLIC_APP_URL
+        value: https://ira.tanisheesh.in

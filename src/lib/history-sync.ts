@@ -545,14 +545,31 @@ export async function importWhatsAppTxtExport(params: {
       senderName.toLowerCase().includes(ownerLower) ||
       senderName.toLowerCase() === "you";
 
-    // Parse dd/mm/yy or mm/dd/yy gracefully
+    // Parse dd/mm/yy (India/default) vs mm/dd/yy (US) + real message time!
     let timestampISO = new Date().toISOString();
     const dateParts = dateStr.split("/").map((n) => parseInt(n, 10));
     if (dateParts.length === 3) {
       const yr = dateParts[2] < 100 ? 2000 + dateParts[2] : dateParts[2];
-      const day = dateParts[0] > 12 ? dateParts[0] : dateParts[0];
-      const month = dateParts[0] > 12 ? dateParts[1] : dateParts[1];
-      const parsedDate = new Date(`${yr}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}T12:00:00Z`);
+      // If second number > 12, it's US MM/DD/YY; otherwise default to Indian DD/MM/YY
+      const isUSFormat = dateParts[1] > 12 && dateParts[0] <= 12;
+      const month = isUSFormat ? dateParts[0] : dateParts[1];
+      const day = isUSFormat ? dateParts[1] : dateParts[0];
+
+      // Parse timeStr (e.g. "2:15 pm", "14:30:05")
+      let hh = 12;
+      let mm = 0;
+      const tm = timeStr.match(/(\d{1,2}):(\d{2})(?::\d{2})?\s*([aApP][mM])?/);
+      if (tm) {
+        hh = parseInt(tm[1], 10);
+        mm = parseInt(tm[2], 10);
+        const mer = tm[3]?.toLowerCase();
+        if (mer === "pm" && hh < 12) hh += 12;
+        if (mer === "am" && hh === 12) hh = 0;
+      }
+
+      const parsedDate = new Date(
+        `${yr}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}T${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}:00+05:30`
+      );
       if (!Number.isNaN(parsedDate.getTime())) {
         timestampISO = parsedDate.toISOString();
       }
@@ -569,7 +586,6 @@ export async function importWhatsAppTxtExport(params: {
       text: body.trim(),
       timestampISO,
     });
-    void timeStr;
   }
 
   if (parsed.length === 0) {

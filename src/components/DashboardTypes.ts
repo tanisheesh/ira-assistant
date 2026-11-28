@@ -7,6 +7,7 @@ export interface DashboardState {
     groqConfigured: boolean;
     groqModel: string;
     groqFastModel: string;
+    githubConfigured?: boolean;
     redisConfigured: boolean;
     qstashConfigured: boolean;
   };
@@ -14,6 +15,40 @@ export interface DashboardState {
     paused: boolean;
     updatedAt: string;
   };
+  focusMode?: {
+    active: boolean;
+    reason?: string;
+    untilISO?: string | null;
+    autoReplyInDms: boolean;
+    startedAt?: string | null;
+  };
+  missedPings?: Array<{
+    id: string;
+    chatId: string;
+    chatName: string;
+    senderName: string;
+    text: string;
+    timestamp: string;
+    isMention: boolean;
+  }>;
+  morningBrief?: {
+    enabled: boolean;
+    hour: number;
+    minute: number;
+    lastSentDate?: string | null;
+  };
+  expenses?: Array<{
+    id: string;
+    chatId: string;
+    chatName?: string;
+    description: string;
+    amount: number;
+    currency: string;
+    personName: string;
+    direction: "they_owe_me" | "i_owe_them" | "split";
+    status: "open" | "settled";
+    createdAt: string;
+  }>;
   antiBan: {
     paused: boolean;
     sentLastMinute: number;
@@ -100,6 +135,8 @@ export interface DashboardState {
     taskDescription: string;
     reminderMessage: string;
     mentionedJids: string[];
+    watchForReplyFromJid?: string;
+    watchForReplyFromName?: string;
     status: "pending" | "sent" | "cancelled" | "failed";
   }>;
   tasks: Array<{
@@ -127,6 +164,7 @@ export interface DashboardState {
     chatName?: string;
     input?: string;
     output: string;
+    modelUsed?: string;
     latencyMs?: number;
   }>;
 }

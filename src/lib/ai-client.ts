@@ -166,6 +166,7 @@ async function callGeminiRaw(
             "X-goog-api-key": apiKey,
           },
           body: JSON.stringify(body),
+          signal: AbortSignal.timeout(14_000),
         }
       );
 
@@ -265,6 +266,7 @@ async function callGroqRaw(
           "Content-Type": "application/json",
         },
         body: JSON.stringify(bodyPayload),
+        signal: AbortSignal.timeout(14_000),
       });
 
       if (!res.ok) {
@@ -334,6 +336,171 @@ export async function callAIText(
   const groq = await callGroqRaw({ ...options, mode: "chat" }, false);
   if (groq && groq.text) {
     return groq;
+  }
+
+  return null;
+}
+
+/**
+ * 🎙️ FREE Voice Note Transcription via Groq `whisper-large-v3-turbo` (~300ms!)
+ * Handles English, Hindi, and Hinglish seamlessly.
+ */
+export async function transcribeAudioWithGroqWhisper(
+  audioBuffer: Buffer,
+  mimeType = "audio/ogg"
+): Promise<string | null> {
+  const apiKey = process.env.GROQ_API_KEY || process.env.AI_API_KEY;
+  if (!apiKey || apiKey === "gsk_your_groq_api_key_here") return null;
+
+  const baseUrl = (
+    process.env.AI_BASE_URL || "https://api.groq.com/openai/v1"
+  ).replace(/\/$/, "");
+
+  try {
+    const ext = mimeType.includes("mp4") || mimeType.includes("m4a")
+      ? "m4a"
+      : mimeType.includes("mpeg") || mimeType.includes("mp3")
+        ? "mp3"
+        : "ogg";
+
+    const form = new FormData();
+    const blob = new Blob([new Uint8Array(audioBuffer)], { type: mimeType });
+    form.append("file", blob, `voice.${ext}`);
+    form.append("model", "whisper-large-v3-turbo");
+    form.append("response_format", "json");
+    form.append(
+      "prompt",
+      "Transcribe accurately in English or Roman Hinglish (Latin script, e.g. Ira, Tanish, bhai, remind)."
+    );
+
+    const res = await fetch(`${baseUrl}/audio/transcriptions`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiKey}` },
+      body: form,
+      signal: AbortSignal.timeout(15_000),
+    });
+
+    if (!res.ok) {
+      console.warn(`[IraWhisper] HTTP ${res.status}:`, (await res.text()).slice(0, 180));
+      return null;
+    }
+
+    const data = (await res.json()) as { text?: string };
+    return data.text?.trim() || null;
+  } catch (err) {
+    console.warn("[IraWhisper] Transcription error:", err);
+    return null;
+  }
+}
+
+/**
+ * 📸 Multimodal Image / Screenshot Vision Analysis (Gemini Flash Vision -> Groq Vision fallback)
+ */
+export async function analyzeImageWithVision(params: {
+  imageBase64: string;
+  mimeType: string;
+  systemPrompt: string;
+  userPrompt: string;
+}): Promise<{ text: string; modelUsed: string } | null> {
+  // 1. Try Gemini Vision if configured & active
+  if (isGeminiConfigured() && Date.now() >= geminiCooldownUntil) {
+    const apiKey = process.env.GEMINI_API_KEY!.trim();
+    for (const model of getGeminiModelChain()) {
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-goog-api-key": apiKey,
+            },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: params.systemPrompt }] },
+              contents: [
+                {
+                  role: "user",
+                  parts: [
+                    { text: params.userPrompt },
+                    {
+                      inlineData: {
+                        mimeType: params.mimeType || "image/jpeg",
+                        data: params.imageBase64,
+                      },
+                    },
+                  ],
+                },
+              ],
+              generationConfig: { temperature: 0.4, maxOutputTokens: 700 },
+            }),
+            signal: AbortSignal.timeout(16_000),
+          }
+        );
+        if (res.status === 402 || res.status === 403) {
+          geminiCooldownUntil = Date.now() + 60_000;
+          break;
+        }
+        if (!res.ok) continue;
+        const payload = (await res.json()) as {
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        };
+        const text = payload.candidates?.[0]?.content?.parts
+          ?.map((p) => p.text || "")
+          .join("")
+          .trim();
+        if (text) return { text, modelUsed: model };
+      } catch {
+        continue;
+      }
+    }
+  }
+
+  // 2. Fallback: Groq OpenAI-compatible vision models (if available)
+  const groqKey = process.env.GROQ_API_KEY || process.env.AI_API_KEY;
+  if (groqKey && groqKey !== "gsk_your_groq_api_key_here") {
+    const baseUrl = (
+      process.env.AI_BASE_URL || "https://api.groq.com/openai/v1"
+    ).replace(/\/$/, "");
+    for (const model of ["qwen/qwen3.8-27b", "meta-llama/llama-4-scout-17b-16e-instruct"]) {
+      try {
+        const res = await fetch(`${baseUrl}/chat/completions`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${groqKey}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            model,
+            temperature: 0.4,
+            max_completion_tokens: 700,
+            messages: [
+              { role: "system", content: params.systemPrompt },
+              {
+                role: "user",
+                content: [
+                  { type: "text", text: params.userPrompt },
+                  {
+                    type: "image_url",
+                    image_url: {
+                      url: `data:${params.mimeType || "image/jpeg"};base64,${params.imageBase64}`,
+                    },
+                  },
+                ],
+              },
+            ],
+          }),
+          signal: AbortSignal.timeout(16_000),
+        });
+        if (!res.ok) continue;
+        const data = (await res.json()) as {
+          choices?: Array<{ message?: { content?: string } }>;
+        };
+        const cleaned = stripThinkBlocks(data.choices?.[0]?.message?.content || "");
+        if (cleaned) return { text: cleaned, modelUsed: model };
+      } catch {
+        continue;
+      }
+    }
   }
 
   return null;
