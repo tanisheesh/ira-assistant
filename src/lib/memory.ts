@@ -27,11 +27,14 @@ function expandSemanticTokens(rawTokens: string[]): Set<string> {
   return expanded;
 }
 
-// Continuous Passive Memory Learner throttling (prevents LLM spam on busy meme groups!)
+// Cost-optimized Passive Memory Learner throttling (-80% background LLM calls!)
 const passiveMsgCounter = new Map<string, number>();
 const passiveLastRunAt = new Map<string, number>();
-const PASSIVE_EVERY_N_MESSAGES = 8;
-const PASSIVE_COOLDOWN_MS = 3 * 60_000; // max once every 3 minutes per chat
+const PASSIVE_EVERY_N_MESSAGES = 20;
+const PASSIVE_COOLDOWN_MS = 10 * 60_000; // max once every 10 minutes per chat
+
+const DURABLE_MEMORY_SIGNAL_RX =
+  /(\b(exam|ct|paper|meeting|deadline|submit|deploy|flight|train|trip|goa|hotel|venue|room\s*no|address|password|wifi|link|github|pr\s*#|salary|stipend|intern|birthday|bday|anniversary|number|contact|split|owe|udhar|paise|₹|rs\.?|tomorrow|kal|monday|tuesday|wednesday|thursday|friday|saturday|sunday|am|pm)\b|https?:\/\/|\d{1,2}[:/]\d{2})/i;
 
 /**
  * Layer 3 Smart Scoped Memory Retriever:
@@ -124,10 +127,11 @@ export async function maybeLearnFromPassiveChat(params: {
   const now = Date.now();
   if (now - lastRun < PASSIVE_COOLDOWN_MS) return;
 
-  // Trigger on every 8 messages in a chat, OR sooner (after 3+ msgs) if Tanish himself shared a meaningful statement
+  // Cost optimization: require either 20 msgs OR an explicit durable fact signal from Tanish (>=5 msgs)
+  const hasSignal = DURABLE_MEMORY_SIGNAL_RX.test(params.latestText);
   const shouldRun =
     count >= PASSIVE_EVERY_N_MESSAGES ||
-    (params.fromMe && params.latestText.trim().length >= 35 && count >= 3);
+    (params.fromMe && hasSignal && params.latestText.trim().length >= 30 && count >= 5);
 
   if (!shouldRun) return;
 

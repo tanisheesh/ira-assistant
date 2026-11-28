@@ -1,4 +1,4 @@
-import { getPrimaryModelName } from "./ai-client";
+import { getPaidAiUsageToday, getPrimaryModelName } from "./ai-client";
 import { getAntiBanMetrics } from "./anti-ban";
 import { getContactBookStats } from "./contacts";
 import { getAssistantName, getOwnerName } from "./mentions";
@@ -233,16 +233,18 @@ export async function buildMorningBriefMessage(): Promise<string> {
  * 📱 Quick Self-Chat Admin Status Card (`ira status`)
  */
 export async function buildAdminStatusMessage(): Promise<string> {
-  const [ws, settings, focus, reminders, tasks, expenses, memories, chatsMeta] = await Promise.all([
-    getWorkerStatus(),
-    getAssistantSettings(),
-    getFocusMode(),
-    listReminders("all", "pending"),
-    listTasks("all", "pending"),
-    listExpenses("all", "open"),
-    listAllMemories(),
-    getAllChatMeta(),
-  ]);
+  const [ws, settings, focus, reminders, tasks, expenses, memories, chatsMeta, paidUsage] =
+    await Promise.all([
+      getWorkerStatus(),
+      getAssistantSettings(),
+      getFocusMode(),
+      listReminders("all", "pending"),
+      listTasks("all", "pending"),
+      listExpenses("all", "open"),
+      listAllMemories(),
+      getAllChatMeta(),
+      getPaidAiUsageToday(),
+    ]);
 
   const antiBan = ws.antiBan || getAntiBanMetrics(settings.paused);
   const contacts = getContactBookStats();
@@ -252,7 +254,7 @@ export async function buildAdminStatusMessage(): Promise<string> {
   return [
     `⚡ *${getAssistantName()} System Status*`,
     `• State: ${settings.paused ? "⏸️ Paused" : "🟢 Live 24/7"} (Uptime: ${hrs}h ${mins}m)`,
-    `• Active Brain: \`${getPrimaryModelName()}\``,
+    `• Active Brain: \`${getPrimaryModelName()}\` (Paid Today: ${paidUsage.used}/${paidUsage.limit})`,
     `• Read: ${(ws.totalMessagesRead || 0).toLocaleString()} msgs across ${Object.keys(chatsMeta).length} chats`,
     `• Contacts Synced: ${contacts.savedPhonebookNames} saved names`,
     `• Memory Vault: ${memories.length} facts | Tasks: ${tasks.length} | Reminders: ${reminders.length} | Splits: ${expenses.length}`,

@@ -18,6 +18,10 @@ services:
         value: Asia/Kolkata
       - key: DEFAULT_TONE
         value: casual
+      - key: OPENROUTER_CHAT_MODEL
+        value: anthropic/claude-haiku-4.5
+      - key: AI_DAILY_PAID_LIMIT
+        value: "45"
       - key: GEMINI_MODEL
         value: gemini-3.8-flash
       - key: GROQ_MODEL
@@ -26,6 +30,8 @@ services:
         value: openai/gpt-oss-120b
       - key: GROQ_FAST_MODEL
         value: openai/gpt-oss-20b
+      - key: OPENROUTER_API_KEY
+        sync: false
       - key: GEMINI_API_KEY
         sync: false
       - key: GROQ_API_KEY

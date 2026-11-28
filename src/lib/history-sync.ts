@@ -44,9 +44,11 @@ const MAX_MESSAGES_PER_DIGEST_JOB = 500;
 const CHUNK_SIZE = 120;
 let digestWorkerRunning = false;
 
-// Rolling counter so new live messages automatically update existing chat dossiers!
+// Cost-optimized rolling counter: update chat dossier every 60 new msgs (max once per 6h per chat)
 const liveMsgsSinceDossierMerge = new Map<string, number>();
-const DOSSIER_MERGE_EVERY_N_NEW_MSGS = 25;
+const lastDossierMergeAt = new Map<string, number>();
+const DOSSIER_MERGE_EVERY_N_NEW_MSGS = 60;
+const DOSSIER_MERGE_COOLDOWN_MS = 6 * 3600_000;
 
 /**
  * Ingests an entire chunk of historical WhatsApp messages (from `messaging-history.set`
@@ -417,8 +419,15 @@ export async function maybeConnectNewMessagesToDossier(params: {
   const nextCount = (liveMsgsSinceDossierMerge.get(params.chatId) || 0) + 1;
   liveMsgsSinceDossierMerge.set(params.chatId, nextCount);
 
-  if (nextCount < DOSSIER_MERGE_EVERY_N_NEW_MSGS) return;
+  const lastAt = lastDossierMergeAt.get(params.chatId) || 0;
+  if (
+    nextCount < DOSSIER_MERGE_EVERY_N_NEW_MSGS ||
+    Date.now() - lastAt < DOSSIER_MERGE_COOLDOWN_MS
+  ) {
+    return;
+  }
   liveMsgsSinceDossierMerge.set(params.chatId, 0);
+  lastDossierMergeAt.set(params.chatId, Date.now());
 
   try {
     const recent = await getChatHistory(params.chatId, 30);
