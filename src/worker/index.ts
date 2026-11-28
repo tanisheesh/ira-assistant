@@ -25,6 +25,13 @@ import {
   wasMessageSentByIra,
 } from "../lib/anti-ban";
 import {
+  flushContactBook,
+  linkLidAndPhone,
+  loadContactBook,
+  registerContactRecord,
+  resolveSavedDisplayName,
+} from "../lib/contacts";
+import {
   HistoricalMessageRecord,
   ingestHistoricalBatch,
   maybeConnectNewMessagesToDossier,
@@ -35,6 +42,7 @@ import {
   getAssistantName,
   getBareIdFromJid,
   getOwnerName,
+  humanizeTextMentions,
   isAssistantOwnOutput,
   normalizeJid,
 } from "../lib/mentions";
@@ -77,11 +85,15 @@ let statusMetricsDirty = false;
 let lastOnDemandBackfillAt = 0;
 const backfilledThisSession = new Set<string>();
 
-// 6-hour in-memory caches so we NEVER spam WhatsApp metadata APIs (Anti-Ban Layer 5)
-const contactNameCache = new Map<string, string>();
+// 6-hour group metadata cache so we NEVER spam WhatsApp metadata APIs (Anti-Ban Layer 5)
 const groupMetaCache = new Map<
   string,
-  { name: string; participants: Record<string, string>; fetchedAt: number }
+  {
+    name: string;
+    participants: Record<string, string>;
+    participantJids: string[];
+    fetchedAt: number;
+  }
 >();
 const GROUP_META_TTL_MS = 6 * 3600_000;
 
@@ -149,24 +161,20 @@ function resolveContactName(
   jid?: string | null,
   pushName?: string | null
 ): string | undefined {
-  if (pushName && pushName.trim()) {
-    if (jid) {
-      const norm = normalizeJid(jid);
-      contactNameCache.set(norm, pushName.trim());
-      contactNameCache.set(getBareIdFromJid(norm), pushName.trim());
-    }
-    return pushName.trim();
+  // Always record pushName at low priority (1) so saved phonebook names (priority 3) NEVER get overwritten!
+  if (jid && pushName && pushName.trim()) {
+    registerContactRecord({ id: jid, notify: pushName.trim() });
   }
-  if (!jid) return undefined;
-  const norm = normalizeJid(jid);
-  return (
-    contactNameCache.get(norm) || contactNameCache.get(getBareIdFromJid(norm))
-  );
+  if (jid) {
+    const saved = resolveSavedDisplayName(jid);
+    if (saved) return saved;
+  }
+  return pushName?.trim() || undefined;
 }
 
 /**
  * Hydrates ALL participating WhatsApp groups ONCE on connect (1 standard WhatsApp Web call!)
- * so Ira immediately knows the real names of every group you're in!
+ * Cross-links participant `id`, `lid`, `jid`, and saved names so @mentions ALWAYS tag properly!
  */
 async function hydrateAllParticipatingGroups(
   sock: ReturnType<typeof makeWASocket>
@@ -177,10 +185,23 @@ async function hydrateAllParticipatingGroups(
     for (const [jid, meta] of Object.entries(groups)) {
       if (!jid || !meta?.subject) continue;
       const participants: Record<string, string> = {};
+      const participantJids: string[] = [];
       for (const p of meta.participants || []) {
+        registerContactRecord({
+          id: p.id,
+          lid: p.lid,
+          jid: p.jid,
+          name: p.name,
+          notify: p.notify,
+          verifiedName: p.verifiedName,
+        });
         const norm = normalizeJid(p.id);
+        participantJids.push(norm);
         const bare = getBareIdFromJid(norm);
-        const known = contactNameCache.get(norm) || contactNameCache.get(bare);
+        const known =
+          resolveSavedDisplayName(norm) ||
+          resolveSavedDisplayName(p.lid) ||
+          resolveSavedDisplayName(p.jid);
         if (known) {
           participants[norm] = known;
           participants[bare] = known;
@@ -189,6 +210,7 @@ async function hydrateAllParticipatingGroups(
       groupMetaCache.set(jid, {
         name: meta.subject,
         participants,
+        participantJids,
         fetchedAt: Date.now(),
       });
       await upsertChatMeta(
@@ -197,12 +219,14 @@ async function hydrateAllParticipatingGroups(
           name: meta.subject,
           isGroup: true,
           participantNames: participants,
+          participantJids,
         },
         false
       );
       count++;
     }
     await flushDirtyChatHistories();
+    await flushContactBook();
     console.log(`📚 Hydrated ${count} WhatsApp groups into live context registry.`);
   } catch (err) {
     console.warn("[IraWorker] Group hydration skipped:", err);
@@ -215,19 +239,40 @@ async function hydrateAllParticipatingGroups(
 async function resolveGroupInfo(
   sock: ReturnType<typeof makeWASocket>,
   chatId: string
-): Promise<{ name: string; participants: Record<string, string> }> {
+): Promise<{
+  name: string;
+  participants: Record<string, string>;
+  participantJids: string[];
+}> {
   const cached = groupMetaCache.get(chatId);
   if (cached && Date.now() - cached.fetchedAt < GROUP_META_TTL_MS) {
-    return { name: cached.name, participants: cached.participants };
+    return {
+      name: cached.name,
+      participants: cached.participants,
+      participantJids: cached.participantJids,
+    };
   }
 
   try {
     const meta = await sock.groupMetadata(chatId);
     const participants: Record<string, string> = {};
+    const participantJids: string[] = [];
     for (const p of meta.participants || []) {
+      registerContactRecord({
+        id: p.id,
+        lid: p.lid,
+        jid: p.jid,
+        name: p.name,
+        notify: p.notify,
+        verifiedName: p.verifiedName,
+      });
       const norm = normalizeJid(p.id);
+      participantJids.push(norm);
       const bare = getBareIdFromJid(norm);
-      const known = contactNameCache.get(norm) || contactNameCache.get(bare);
+      const known =
+        resolveSavedDisplayName(norm) ||
+        resolveSavedDisplayName(p.lid) ||
+        resolveSavedDisplayName(p.jid);
       if (known) {
         participants[norm] = known;
         participants[bare] = known;
@@ -236,6 +281,7 @@ async function resolveGroupInfo(
     const entry = {
       name: meta.subject || `Group (${chatId.slice(0, 8)})`,
       participants,
+      participantJids,
       fetchedAt: Date.now(),
     };
     groupMetaCache.set(chatId, entry);
@@ -245,14 +291,20 @@ async function resolveGroupInfo(
         name: entry.name,
         isGroup: true,
         participantNames: participants,
+        participantJids,
       },
       false
     );
-    return { name: entry.name, participants };
+    return {
+      name: entry.name,
+      participants,
+      participantJids,
+    };
   } catch {
     return {
       name: cached?.name || `Group (${chatId.slice(0, 8)})`,
       participants: cached?.participants || {},
+      participantJids: cached?.participantJids || [],
     };
   }
 }
@@ -339,6 +391,9 @@ async function startWhatsAppWorker() {
   hasWorkerLock = true;
   const assistantName = getAssistantName();
 
+  // Load persistent saved phonebook & LID mapping from Upstash Redis first!
+  await loadContactBook(true);
+
   // Restore lifetime counter from Redis so restarts never zero out stats
   const prevStatus = await getWorkerStatus();
   if (prevStatus.totalMessagesRead && prevStatus.totalMessagesRead > totalMessagesRead) {
@@ -393,22 +448,46 @@ async function startWhatsAppWorker() {
 
   sock.ev.on("contacts.upsert", (contacts) => {
     for (const c of contacts) {
-      const name = c.name || c.notify || c.verifiedName;
-      if (c.id && name) {
-        const norm = normalizeJid(c.id);
-        contactNameCache.set(norm, name);
-        contactNameCache.set(getBareIdFromJid(norm), name);
-      }
+      registerContactRecord({
+        id: c.id,
+        lid: c.lid,
+        jid: c.jid,
+        name: c.name,
+        notify: c.notify,
+        verifiedName: c.verifiedName,
+      });
     }
   });
 
   sock.ev.on("contacts.update", (updates) => {
     for (const c of updates) {
-      const name = c.name || c.notify || c.verifiedName;
-      if (c.id && name) {
-        const norm = normalizeJid(c.id);
-        contactNameCache.set(norm, name);
-        contactNameCache.set(getBareIdFromJid(norm), name);
+      registerContactRecord({
+        id: c.id,
+        lid: c.lid,
+        jid: c.jid,
+        name: c.name,
+        notify: c.notify,
+        verifiedName: c.verifiedName,
+      });
+    }
+  });
+
+  sock.ev.on("chats.phoneNumberShare", ({ lid, jid }) => {
+    linkLidAndPhone(lid, jid);
+  });
+
+  sock.ev.on("chats.upsert", (chats) => {
+    for (const ch of chats) {
+      if (!ch.id || isIgnoredChatJid(ch.id)) continue;
+      if (ch.name && !ch.id.endsWith("@g.us")) {
+        registerContactRecord({ id: ch.id, name: ch.name });
+      }
+      if (ch.name) {
+        void upsertChatMeta(
+          ch.id,
+          { name: ch.name, isGroup: ch.id.endsWith("@g.us") },
+          false
+        );
       }
     }
   });
@@ -419,6 +498,7 @@ async function startWhatsAppWorker() {
         groupMetaCache.set(g.id, {
           name: g.subject,
           participants: {},
+          participantJids: [],
           fetchedAt: Date.now(),
         });
         void upsertChatMeta(g.id, { name: g.subject, isGroup: true }, false);
@@ -434,15 +514,17 @@ async function startWhatsAppWorker() {
       const ownerName = getOwnerName();
       const ownerJid = sock.user?.id ? jidNormalizedUser(sock.user.id) : undefined;
 
-      // 1. Index ALL synced contacts (real display names!)
+      // 1. Index ALL synced contacts with BOTH lid & jid aliases (phonebook saved name wins!)
       if (contacts && contacts.length > 0) {
         for (const c of contacts) {
-          const name = c.name || c.notify || c.verifiedName;
-          if (c.id && name) {
-            const norm = normalizeJid(c.id);
-            contactNameCache.set(norm, name);
-            contactNameCache.set(getBareIdFromJid(norm), name);
-          }
+          registerContactRecord({
+            id: c.id,
+            lid: c.lid,
+            jid: c.jid,
+            name: c.name,
+            notify: c.notify,
+            verifiedName: c.verifiedName,
+          });
         }
       }
 
@@ -452,14 +534,18 @@ async function startWhatsAppWorker() {
           const cid = ch.id;
           if (!cid || isIgnoredChatJid(cid)) continue;
           const isGroup = cid.endsWith("@g.us");
+          if (!isGroup && ch.name) {
+            registerContactRecord({ id: cid, name: ch.name });
+          }
           const resolvedName =
             ch.name ||
             (isGroup
               ? groupMetaCache.get(cid)?.name || `Group (${cid.slice(0, 8)})`
-              : resolveContactName(cid) || getBareIdFromJid(cid));
+              : resolveSavedDisplayName(cid) || getBareIdFromJid(cid));
           await upsertChatMeta(cid, { name: resolvedName, isGroup }, false);
         }
       }
+      await flushContactBook();
 
       if (!histMessages || histMessages.length === 0) {
         await flushDirtyChatHistories();
@@ -656,34 +742,64 @@ async function startWhatsAppWorker() {
 
         const fromMe = Boolean(msg.key.fromMe);
         const isGroup = chatId.endsWith("@g.us");
+
+        // Cross-link LID <-> Phone Number from WAMessageKey whenever WhatsApp provides both!
+        if (msg.key.senderLid && msg.key.senderPn) {
+          linkLidAndPhone(msg.key.senderLid, msg.key.senderPn);
+        }
+        if (msg.key.participantLid && msg.key.participantPn) {
+          linkLidAndPhone(msg.key.participantLid, msg.key.participantPn);
+        }
+        if (!isGroup && chatId.endsWith("@lid") && msg.key.senderPn && !fromMe) {
+          linkLidAndPhone(chatId, msg.key.senderPn);
+        }
+
         const senderJid = fromMe
           ? ownerJid || "me"
-          : msg.key.participant || chatId;
+          : isGroup
+            ? msg.key.participant ||
+              msg.key.participantLid ||
+              msg.key.participantPn ||
+              "unknown"
+            : chatId;
 
         const senderName = fromMe
           ? ownerName
           : resolveContactName(senderJid, msg.pushName) ||
-            getBareIdFromJid(senderJid);
+            resolveSavedDisplayName(msg.key.participantPn) ||
+            resolveSavedDisplayName(msg.key.senderPn) ||
+            (senderJid !== "unknown" ? getBareIdFromJid(senderJid) : "Member");
 
-        // Resolve real Group Name or Contact Name (from 6h cache — zero API spam!)
+        // Resolve real Group Name or Saved Phonebook Contact Name!
         let chatName = isGroup
           ? groupMetaCache.get(chatId)?.name || `Group (${chatId.slice(0, 8)})`
           : resolveContactName(chatId, fromMe ? undefined : msg.pushName) ||
+            resolveSavedDisplayName(msg.key.senderPn) ||
             (ownerJid && normalizeJid(chatId) === ownerJid
               ? `${ownerName} (Self-Chat)`
               : getBareIdFromJid(chatId));
         const mentionNames: Record<string, string> = {};
+        let groupParticipantJids: string[] = [];
 
         if (isGroup) {
           const cached = groupMetaCache.get(chatId);
           if (cached) {
             chatName = cached.name;
             Object.assign(mentionNames, cached.participants);
+            groupParticipantJids = cached.participantJids;
           } else {
-            // Fetch unknown group name once and cache for 6 hours
             const gInfo = await resolveGroupInfo(sock, chatId);
             chatName = gInfo.name;
             Object.assign(mentionNames, gInfo.participants);
+            groupParticipantJids = gInfo.participantJids;
+          }
+          // Refresh participant display names from latest Contact Book
+          for (const pJid of groupParticipantJids) {
+            const saved = resolveSavedDisplayName(pJid);
+            if (saved) {
+              mentionNames[pJid] = saved;
+              mentionNames[getBareIdFromJid(pJid)] = saved;
+            }
           }
         }
 
@@ -702,6 +818,9 @@ async function startWhatsAppWorker() {
             : Date.now();
         const msgTimestampIso = new Date(msgTimestampMs).toISOString();
 
+        // Humanize raw @digits in live feed so Dashboard NEVER shows ugly raw IDs!
+        const humanizedText = humanizeTextMentions(text, mentionNames);
+
         // 1. CONTINUOUSLY LOG EVERY CHAT READ into live feed & chat registry!
         totalMessagesRead++;
         lastMessageReadAt = msgTimestampIso;
@@ -714,7 +833,7 @@ async function startWhatsAppWorker() {
           isGroup,
           senderName,
           fromMe,
-          text,
+          text: humanizedText,
           timestampISO: msgTimestampIso,
         });
 
@@ -722,7 +841,7 @@ async function startWhatsAppWorker() {
           ? resolveContactName(quotedSenderJid)
           : undefined;
 
-        // 2. Run Ira Brain (saves chat history, captures Tanish style samples, executes "Ira ..." commands)
+        // 2. Run Ira Brain (passes exact groupParticipantJids so @mentions tag cleanly in blue!)
         const result = await processIncomingMessage(
           {
             messageId: msgId,
@@ -736,6 +855,7 @@ async function startWhatsAppWorker() {
             timestamp: msgTimestampMs,
             mentionedJids,
             mentionNames,
+            groupParticipantJids,
             quotedText,
             quotedSenderJid,
             quotedSenderName,
@@ -831,6 +951,7 @@ setInterval(async () => {
   if (isShuttingDown) return;
   try {
     const flushed = await flushDirtyChatHistories();
+    await flushContactBook();
     if (flushed > 0 || statusMetricsDirty) {
       statusMetricsDirty = false;
       const allMeta = await getAllChatMeta();

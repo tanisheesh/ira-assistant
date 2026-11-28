@@ -10,28 +10,28 @@ const instrumentSerif = Instrument_Serif({
   subsets: ["latin"],
   weight: ["400"],
   style: ["normal", "italic"],
-  variable: "--font-serif",
+  variable: "--font-instrument",
   display: "swap",
 });
 
 const plusJakarta = Plus_Jakarta_Sans({
   subsets: ["latin"],
   weight: ["400", "500", "600", "700"],
-  variable: "--font-sans",
+  variable: "--font-jakarta",
   display: "swap",
 });
 
 const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
   weight: ["400", "500"],
-  variable: "--font-mono",
+  variable: "--font-jetbrains",
   display: "swap",
 });
 
 export const metadata: Metadata = {
   title: "Ira — Tanish's Personal Assistant",
   description:
-    "Owner-only personal WhatsApp AI companion with full chat context, voice DNA, long-term memory, and anti-ban protection.",
+    "Owner-only 24/7 personal WhatsApp AI companion with interactive 3D avatar, full chat history memory, voice DNA, and anti-ban shield.",
 };
 
 export default function RootLayout({

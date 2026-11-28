@@ -1,28 +1,27 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Activity,
   Bell,
   Brain,
   Check,
   Clock,
-  Fingerprint,
-  ListTodo,
   LogOut,
+  MessageSquare,
   Pause,
   Play,
   Plus,
   RefreshCw,
   Repeat,
+  Search,
   Send,
-  Shield,
-  Sliders,
+  Settings2,
   Trash2,
   Upload,
 } from "lucide-react";
 import { DashboardState, NavSection } from "@/components/DashboardTypes";
-import { IraCharacter3D } from "@/components/IraCharacter3D";
+import { Ira3DModel } from "@/components/Ira3DModel";
 import { LoginGate } from "@/components/LoginGate";
 
 interface WebReply {
@@ -55,7 +54,7 @@ function renderMessageBody(raw: string) {
       return (
         <div
           key={i}
-          className="mt-2.5 pl-3 border-l-2 border-[#E8925A]/70 text-[11px] font-mono text-[#9B948A]"
+          className="mt-2 pl-3 border-l-2 border-[#E8925A]/70 text-[11px] font-mono text-[#9B948A]"
         >
           {line.replace(/^>\s*/, "")}
         </div>
@@ -70,32 +69,33 @@ function renderMessageBody(raw: string) {
 }
 
 export default function IraAppPage() {
-  // Auth state
+  // Auth
   const [authChecking, setAuthChecking] = useState(true);
   const [authenticated, setAuthenticated] = useState(false);
   const [ownerEmail, setOwnerEmail] = useState<string | null>(null);
 
-  // Dashboard state
+  // Core data & navigation
   const [data, setData] = useState<DashboardState | null>(null);
   const [section, setSection] = useState<NavSection>("overview");
-  const [overviewFeedMode, setOverviewFeedMode] = useState<
-    "reader" | "commands"
-  >("reader");
+  const [feedMode, setFeedMode] = useState<"reader" | "commands">("reader");
   const [firingId, setFiringId] = useState<string | null>(null);
 
-  // Quick private Ask Ira prompt bar on Overview
+  // Direct Ask Ira input
   const [promptInput, setPromptInput] = useState("");
   const [thinking, setThinking] = useState(false);
   const [webReplies, setWebReplies] = useState<WebReply[]>([]);
 
-  // Voice DNA & Sample Trainer state
-  const [voiceDraft, setVoiceDraft] = useState("");
-  const [voiceDirty, setVoiceDirty] = useState(false);
-  const [sampleBatch, setSampleBatch] = useState("");
-  const [voiceBusy, setVoiceBusy] = useState(false);
+  // Chats search + pagination (prevents lag on 250+ chats!)
+  const [chatQuery, setChatQuery] = useState("");
+  const [chatTypeFilter, setChatTypeFilter] = useState<"all" | "groups" | "dms">(
+    "all"
+  );
+  const [chatLimit, setChatLimit] = useState(25);
 
-  // Memory Vault & A-to-Z History Sync state
+  // Memory search + pagination + history sync (prevents lag on 650+ memories!)
   const [memFilter, setMemFilter] = useState<string>("all");
+  const [memQuery, setMemQuery] = useState("");
+  const [memLimit, setMemLimit] = useState(25);
   const [memKey, setMemKey] = useState("");
   const [memContent, setMemContent] = useState("");
   const [memCategory, setMemCategory] = useState<
@@ -105,7 +105,11 @@ export default function IraAppPage() {
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const [txtUploading, setTxtUploading] = useState(false);
 
-  const streamEndRef = useRef<HTMLDivElement | null>(null);
+  // Setup: Voice DNA + Sample Trainer
+  const [voiceDraft, setVoiceDraft] = useState("");
+  const [voiceDirty, setVoiceDirty] = useState(false);
+  const [sampleBatch, setSampleBatch] = useState("");
+  const [voiceBusy, setVoiceBusy] = useState(false);
 
   const fetchDashboard = async () => {
     try {
@@ -122,8 +126,8 @@ export default function IraAppPage() {
           setVoiceDraft(json.persona.voiceDna);
         }
       }
-    } catch (err) {
-      console.error("Dashboard poll error:", err);
+    } catch {
+      // ignore transient poll errors
     }
   };
 
@@ -146,7 +150,7 @@ export default function IraAppPage() {
   useEffect(() => {
     if (!authenticated) return;
     fetchDashboard();
-    const t = setInterval(fetchDashboard, 4500);
+    const t = setInterval(fetchDashboard, 6000);
     return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authenticated]);
@@ -253,7 +257,7 @@ export default function IraAppPage() {
   const handleStartFullHistorySync = async () => {
     if (syncBusy) return;
     const confirmed = window.confirm(
-      "This will generate a fresh WhatsApp QR code so your phone streams your FULL A-to-Z past chat history into Ira. Scan it once and Ira will read everything automatically. Continue?"
+      "This generates a fresh WhatsApp QR code so your phone streams ALL past chats A-to-Z into Ira. Continue?"
     );
     if (!confirmed) return;
     setSyncBusy(true);
@@ -266,12 +270,11 @@ export default function IraAppPage() {
       });
       const json = await res.json();
       setSyncNotice(
-        json.message ||
-          "Fresh QR requested! Scan the QR code appearing at the top in ~5 seconds."
+        json.message || "Fresh QR requested — it will appear at the top in ~5s."
       );
       await fetchDashboard();
     } catch {
-      setSyncNotice("Could not reach worker. Try again in a moment.");
+      setSyncNotice("Could not reach worker. Try again.");
     } finally {
       setSyncBusy(false);
     }
@@ -291,21 +294,15 @@ export default function IraAppPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           type: "import_chat_txt",
-          payload: {
-            chatName: file.name,
-            rawText,
-            isGroup: true,
-          },
+          payload: { chatName: file.name, rawText, isGroup: true },
         }),
       });
       const json = await res.json();
-      if (json.ok) {
-        setSyncNotice(
-          `Imported "${file.name}": ${json.messagesParsed} msgs parsed -> ${json.memoriesSaved} memories & ${json.styleSamplesAdded} style samples learned!`
-        );
-      } else {
-        setSyncNotice(json.error || "Import failed.");
-      }
+      setSyncNotice(
+        json.ok
+          ? `Imported "${file.name}": ${json.messagesParsed} msgs -> ${json.memoriesSaved} memories & ${json.styleSamplesAdded} style samples.`
+          : json.error || "Import failed."
+      );
       await fetchDashboard();
     } finally {
       setTxtUploading(false);
@@ -339,6 +336,42 @@ export default function IraAppPage() {
     }
   };
 
+  // Derived memoized lists for butter-smooth 60fps rendering
+  const allChats = useMemo(() => {
+    return Object.values(data?.chatsMeta || {}).sort(
+      (a, b) =>
+        new Date(b.lastMessageAt || b.updatedAt).getTime() -
+        new Date(a.lastMessageAt || a.updatedAt).getTime()
+    );
+  }, [data?.chatsMeta]);
+
+  const filteredChats = useMemo(() => {
+    const q = chatQuery.trim().toLowerCase();
+    return allChats.filter((c) => {
+      if (chatTypeFilter === "groups" && !c.isGroup) return false;
+      if (chatTypeFilter === "dms" && c.isGroup) return false;
+      if (!q) return true;
+      return (
+        c.name.toLowerCase().includes(q) ||
+        (c.historySummary || "").toLowerCase().includes(q) ||
+        (c.lastMessagePreview || "").toLowerCase().includes(q)
+      );
+    });
+  }, [allChats, chatQuery, chatTypeFilter]);
+
+  const filteredMemories = useMemo(() => {
+    const q = memQuery.trim().toLowerCase();
+    return (data?.memories || []).filter((m) => {
+      if (memFilter !== "all" && m.category !== memFilter) return false;
+      if (!q) return true;
+      return (
+        m.key.toLowerCase().includes(q) ||
+        m.content.toLowerCase().includes(q) ||
+        (m.personName || "").toLowerCase().includes(q)
+      );
+    });
+  }, [data?.memories, memFilter, memQuery]);
+
   if (authChecking) {
     return (
       <div className="min-h-screen bg-[#0D0C0B] flex items-center justify-center">
@@ -353,7 +386,6 @@ export default function IraAppPage() {
   if (!authenticated) {
     return (
       <LoginGate
-        imageSrc="/ira-hero.png"
         onAuthenticated={(email) => {
           setOwnerEmail(email);
           setAuthenticated(true);
@@ -378,13 +410,6 @@ export default function IraAppPage() {
     data?.reminders.filter((r) => r.status === "pending") || [];
   const pendingTasks =
     data?.tasks.filter((t) => t.status === "pending") || [];
-  const filteredMemories =
-    data?.memories.filter(
-      (m) => memFilter === "all" || m.category === memFilter
-    ) || [];
-  const chatsList = Object.values(data?.chatsMeta || {}).sort(
-    (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
-  );
 
   const navItems: Array<{
     id: NavSection;
@@ -392,18 +417,18 @@ export default function IraAppPage() {
     icon: React.ComponentType<{ className?: string }>;
     badge?: number;
   }> = [
-    { id: "overview", label: "Overview", icon: Activity },
+    { id: "overview", label: "Home", icon: Activity },
     {
-      id: "reminders",
-      label: "Reminders",
-      icon: Bell,
-      badge: pendingReminders.length || undefined,
+      id: "chats",
+      label: "Chats",
+      icon: MessageSquare,
+      badge: allChats.length || undefined,
     },
     {
-      id: "tasks",
-      label: "Tasks",
-      icon: ListTodo,
-      badge: pendingTasks.length || undefined,
+      id: "reminders",
+      label: "Remind",
+      icon: Bell,
+      badge: pendingReminders.length || undefined,
     },
     {
       id: "memory",
@@ -411,23 +436,20 @@ export default function IraAppPage() {
       icon: Brain,
       badge: data?.memories?.length || undefined,
     },
-    { id: "voice", label: "Voice", icon: Fingerprint },
-    { id: "shield", label: "Shield", icon: Shield },
+    { id: "setup", label: "Setup", icon: Settings2 },
   ];
 
   return (
     <div className="min-h-screen bg-[#0D0C0B] text-[#F5F2EC] flex flex-col lg:flex-row">
       {/* ============================================================
-          DESKTOP PERSISTENT LEFT COMPANION RAIL
+          DESKTOP LEFT RAIL WITH REAL INTERACTIVE 3D WEBGL IRA MODEL
          ============================================================ */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-[292px] lg:shrink-0 border-r border-[#F5F2EC]/8 bg-[#0D0C0B] sticky top-0 h-screen p-5 justify-between overflow-y-auto">
+      <aside className="hidden lg:flex lg:flex-col lg:w-[296px] lg:shrink-0 border-r border-[#F5F2EC]/8 bg-[#0D0C0B] sticky top-0 h-screen p-5 justify-between overflow-y-auto">
         <div className="space-y-6">
-          {/* Interactive 3D Ira Companion Portrait */}
           <div className="space-y-3">
-            <IraCharacter3D
+            <Ira3DModel
               variant="companion"
               status={iraMood}
-              imageSrc="/ira-companion.png"
               statusLabel={
                 thinking
                   ? "Thinking..."
@@ -436,14 +458,14 @@ export default function IraAppPage() {
                     : isConnected
                       ? `Online · ${formatUptime(data?.workerStatus?.uptimeSeconds)}`
                       : data?.workerStatus?.state === "qr_ready"
-                        ? "Scan QR to Link"
+                        ? "Scan QR"
                         : "Connecting"
               }
             />
 
             <div className="flex items-center justify-between px-1">
               <div>
-                <div className="font-serif text-xl leading-none text-[#F5F2EC]">
+                <div className="font-serif text-2xl leading-none text-[#F5F2EC]">
                   Ira
                 </div>
                 <div className="text-[11px] font-mono text-[#9B948A] mt-1">
@@ -456,11 +478,10 @@ export default function IraAppPage() {
                     payload: { paused: !isPaused },
                   })
                 }
-                title={isPaused ? "Resume Ira" : "Pause Ira (Kill Switch)"}
                 className={`h-8 px-3 rounded-full text-xs font-medium flex items-center gap-1.5 border transition cursor-pointer ${
                   isPaused
-                    ? "border-[#4ADE80]/30 bg-[#4ADE80]/10 text-[#4ADE80] hover:bg-[#4ADE80]/20"
-                    : "border-[#F5F2EC]/12 bg-[#151311] text-[#9B948A] hover:text-[#F5F2EC] hover:border-[#F5F2EC]/25"
+                    ? "border-[#4ADE80]/30 bg-[#4ADE80]/10 text-[#4ADE80]"
+                    : "border-[#F5F2EC]/12 bg-[#151311] text-[#9B948A] hover:text-[#F5F2EC]"
                 }`}
               >
                 {isPaused ? (
@@ -476,7 +497,6 @@ export default function IraAppPage() {
             </div>
           </div>
 
-          {/* Primary Navigation */}
           <nav className="space-y-1">
             {navItems.map((item) => {
               const Icon = item.icon;
@@ -485,7 +505,7 @@ export default function IraAppPage() {
                 <button
                   key={item.id}
                   onClick={() => setSection(item.id)}
-                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm transition cursor-pointer ${
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm transition cursor-pointer ${
                     active
                       ? "bg-[#151311] text-[#F5F2EC] font-medium border border-[#F5F2EC]/10"
                       : "text-[#9B948A] hover:text-[#F5F2EC] hover:bg-[#151311]/50 border border-transparent"
@@ -516,7 +536,6 @@ export default function IraAppPage() {
           </nav>
         </div>
 
-        {/* Footer Session Info */}
         <div className="pt-4 border-t border-[#F5F2EC]/8 flex items-center justify-between gap-2 px-1">
           <div className="min-w-0">
             <div className="text-xs text-[#F5F2EC] truncate">
@@ -537,27 +556,29 @@ export default function IraAppPage() {
       </aside>
 
       {/* ============================================================
-          MOBILE / TABLET STICKY TOP BAR
+          MOBILE / TABLET HEADER
          ============================================================ */}
-      <header className="lg:hidden sticky top-0 z-30 bg-[#0D0C0B]/90 backdrop-blur-xl border-b border-[#F5F2EC]/8 px-4 py-3 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <IraCharacter3D
-            variant="mini"
-            status={iraMood}
-            imageSrc="/ira-companion.png"
-          />
-          <div>
-            <div className="font-serif text-xl leading-none text-[#F5F2EC]">
-              Ira
-            </div>
-            <div className="text-[10px] font-mono text-[#9B948A] mt-0.5">
-              {isPaused
-                ? "Paused"
+      <header className="lg:hidden sticky top-0 z-30 bg-[#0D0C0B]/92 backdrop-blur-xl border-b border-[#F5F2EC]/8 px-4 py-3 flex items-center justify-between">
+        <div className="flex items-center gap-2.5">
+          <span
+            className={`h-2.5 w-2.5 rounded-full ${
+              isPaused
+                ? "bg-[#F87171]"
                 : isConnected
-                  ? `Online · ${formatUptime(data?.workerStatus?.uptimeSeconds)}`
-                  : "WhatsApp"}
-            </div>
-          </div>
+                  ? "bg-[#4ADE80]"
+                  : "bg-[#FBBF24]"
+            }`}
+          />
+          <span className="font-serif text-2xl leading-none text-[#F5F2EC]">
+            Ira
+          </span>
+          <span className="font-mono text-[10px] text-[#9B948A] ml-1">
+            {isPaused
+              ? "Paused"
+              : isConnected
+                ? formatUptime(data?.workerStatus?.uptimeSeconds)
+                : "Offline"}
+          </span>
         </div>
 
         <div className="flex items-center gap-2">
@@ -586,21 +607,21 @@ export default function IraAppPage() {
       </header>
 
       {/* ============================================================
-          MAIN CONTENT STAGE (Generous Breathable Layout)
+          MAIN STAGE
          ============================================================ */}
-      <main className="flex-1 min-w-0 pb-24 lg:pb-12">
-        <div className="max-w-4xl mx-auto px-5 sm:px-8 lg:px-12 py-8 lg:py-12 space-y-10">
-          {/* QR Banner whenever WhatsApp needs linking */}
+      <main className="flex-1 min-w-0 pb-24 lg:pb-14">
+        <div className="max-w-4xl mx-auto px-4 sm:px-8 lg:px-12 py-6 sm:py-8 lg:py-12 space-y-8">
+          {/* Live QR Banner (only shown if WhatsApp needs scanning) */}
           {!isConnected &&
             data?.workerStatus?.state === "qr_ready" &&
             data.workerStatus.qrDataUrl && (
-              <div className="rounded-2xl border border-[#E8925A]/30 bg-[#151311] p-6 flex flex-col sm:flex-row items-center gap-6">
+              <div className="rounded-2xl border border-[#E8925A]/30 bg-[#151311] p-5 flex flex-col sm:flex-row items-center gap-6">
                 <div className="bg-white p-3 rounded-xl shrink-0">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={data.workerStatus.qrDataUrl}
                     alt="WhatsApp QR Code"
-                    className="w-40 h-40"
+                    className="w-44 h-44"
                   />
                 </div>
                 <div className="space-y-1.5 text-center sm:text-left">
@@ -608,32 +629,30 @@ export default function IraAppPage() {
                     Link WhatsApp
                   </p>
                   <h2 className="font-serif text-2xl text-[#F5F2EC]">
-                    Scan once to connect Ira 24/7
+                    Scan once to connect Ira &amp; sync A-to-Z history
                   </h2>
                   <p className="text-xs text-[#9B948A] leading-relaxed">
-                    WhatsApp → Linked Devices → Link a Device. Session persists
-                    in Upstash Redis across restarts.
+                    Open WhatsApp → Linked Devices → Link a Device. Your session
+                    persists automatically in Upstash Redis.
                   </p>
                 </div>
               </div>
             )}
 
           {/* ========================================================
-              SECTION 1: OVERVIEW (Greeting + Live Activity + Ask Ira)
+              1. OVERVIEW (HOME)
              ======================================================== */}
           {section === "overview" && (
-            <div className="space-y-10">
-              {/* Mobile Ira 3D Companion Card */}
-              <div className="lg:hidden flex items-center gap-4 p-4 rounded-2xl border border-[#F5F2EC]/8 bg-[#151311]">
-                <div className="w-20 shrink-0">
-                  <IraCharacter3D
-                    variant="companion"
-                    status={iraMood}
-                    hideOverlay
-                    imageSrc="/ira-companion.png"
-                  />
-                </div>
-                <div className="space-y-1 min-w-0">
+            <div className="space-y-8">
+              {/* Mobile Interactive 3D Ira Card */}
+              <div className="lg:hidden rounded-2xl border border-[#F5F2EC]/10 bg-[#151311] p-4 flex items-center gap-4">
+                <Ira3DModel
+                  variant="compact"
+                  status={iraMood}
+                  hideCaption
+                  className="shrink-0"
+                />
+                <div className="min-w-0 space-y-1">
                   <p className="font-mono text-[10px] uppercase tracking-widest text-[#E8925A]">
                     {getTimeGreeting()}, {data?.config?.ownerName || "Tanish"}
                   </p>
@@ -641,19 +660,20 @@ export default function IraAppPage() {
                     {isPaused
                       ? "Ira is resting."
                       : isConnected
-                        ? "Ira is listening on WhatsApp."
+                        ? "Ira is live on WhatsApp."
                         : "Ira is standing by."}
                   </h1>
-                  <p className="text-xs text-[#9B948A]">
-                    {pendingReminders.length} reminders ·{" "}
-                    {data?.memories?.length || 0} memories · Shield active
+                  <p className="font-mono text-[11px] text-[#9B948A]">
+                    {(data?.workerStatus?.totalMessagesRead ?? 0).toLocaleString()}{" "}
+                    msgs · {allChats.length} chats · {data?.memories?.length || 0}{" "}
+                    memories
                   </p>
                 </div>
               </div>
 
-              {/* Desktop Editorial Hero Header */}
-              <div className="hidden lg:flex items-end justify-between gap-6 border-b border-[#F5F2EC]/8 pb-8">
-                <div className="space-y-2">
+              {/* Desktop Editorial Hero + Key Metrics */}
+              <div className="hidden lg:flex items-end justify-between gap-6 border-b border-[#F5F2EC]/8 pb-7">
+                <div className="space-y-1.5">
                   <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#E8925A]">
                     {getTimeGreeting()}, {data?.config?.ownerName || "Tanish"}
                   </p>
@@ -665,7 +685,7 @@ export default function IraAppPage() {
                     ) : isConnected ? (
                       <>
                         Ira is <span className="italic text-[#E8925A]">live</span>{" "}
-                        on your WhatsApp.
+                        on WhatsApp.
                       </>
                     ) : (
                       <>
@@ -675,11 +695,10 @@ export default function IraAppPage() {
                   </h1>
                 </div>
 
-                {/* Clean Typographic Telemetry Strip (No Box Soup!) */}
                 <div className="flex items-center gap-7 shrink-0">
                   <div>
                     <div className="font-serif text-3xl text-[#F5F2EC] leading-none">
-                      {data?.workerStatus?.totalMessagesRead ?? 0}
+                      {(data?.workerStatus?.totalMessagesRead ?? 0).toLocaleString()}
                     </div>
                     <div className="text-[11px] font-mono text-[#9B948A] mt-1">
                       Msgs Read
@@ -688,10 +707,10 @@ export default function IraAppPage() {
                   <div className="h-8 w-px bg-[#F5F2EC]/10" />
                   <div>
                     <div className="font-serif text-3xl text-[#F5F2EC] leading-none">
-                      {chatsList.length}
+                      {allChats.length}
                     </div>
                     <div className="text-[11px] font-mono text-[#9B948A] mt-1">
-                      Chats Synced
+                      Chats
                     </div>
                   </div>
                   <div className="h-8 w-px bg-[#F5F2EC]/10" />
@@ -703,20 +722,11 @@ export default function IraAppPage() {
                       Memories
                     </div>
                   </div>
-                  <div className="h-8 w-px bg-[#F5F2EC]/10" />
-                  <div>
-                    <div className="font-serif text-3xl text-[#F5F2EC] leading-none">
-                      {pendingReminders.length}
-                    </div>
-                    <div className="text-[11px] font-mono text-[#9B948A] mt-1">
-                      Reminders
-                    </div>
-                  </div>
                 </div>
               </div>
 
-              {/* Direct Private Prompt Bar (Talk to Ira directly) */}
-              <div className="space-y-4">
+              {/* Direct Ask Ira Bar */}
+              <div className="space-y-3">
                 <form
                   onSubmit={handleAskIra}
                   className="flex items-center gap-2 rounded-2xl bg-[#151311] border border-[#F5F2EC]/12 focus-within:border-[#E8925A]/70 p-2 pl-4 transition"
@@ -725,8 +735,8 @@ export default function IraAppPage() {
                     type="text"
                     value={promptInput}
                     onChange={(e) => setPromptInput(e.target.value)}
-                    placeholder="Ask Ira directly (e.g. list reminders, yaad rakhna..., add task...)"
-                    className="flex-1 bg-transparent text-sm text-[#F5F2EC] placeholder-[#9B948A]/60 focus:outline-none py-2"
+                    placeholder="Ask Ira privately (e.g. list reminders, show tasks, what did we discuss...)"
+                    className="flex-1 min-w-0 bg-transparent text-sm text-[#F5F2EC] placeholder-[#9B948A]/60 focus:outline-none py-2"
                   />
                   <button
                     type="submit"
@@ -734,35 +744,26 @@ export default function IraAppPage() {
                     className="rounded-xl bg-[#F5F2EC] hover:bg-[#E8925A] text-[#0D0C0B] font-semibold text-xs px-4 py-2.5 flex items-center gap-1.5 disabled:opacity-35 transition cursor-pointer shrink-0"
                   >
                     <Send className="h-3.5 w-3.5" />
-                    <span>{thinking ? "Thinking" : "Ask"}</span>
+                    <span>{thinking ? "..." : "Ask"}</span>
                   </button>
                 </form>
 
                 {webReplies.length > 0 && (
-                  <div className="space-y-3">
-                    {webReplies.slice(0, 4).map((w) => (
+                  <div className="space-y-2.5">
+                    {webReplies.slice(0, 3).map((w) => (
                       <div
                         key={w.id}
-                        className="rounded-2xl bg-[#151311] border border-[#F5F2EC]/8 p-4 flex items-start gap-3.5"
+                        className="rounded-2xl bg-[#151311] border border-[#F5F2EC]/8 p-4 space-y-1.5"
                       >
-                        <IraCharacter3D
-                          variant="mini"
-                          status="online"
-                          imageSrc="/ira-companion.png"
-                        />
-                        <div className="flex-1 min-w-0 space-y-1.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs text-[#9B948A] truncate">
-                              You: {w.prompt}
-                            </span>
-                            <span className="font-mono text-[10px] text-[#9B948A] shrink-0">
-                              {w.latencyMs ? `${w.latencyMs}ms · ` : ""}
-                              {w.time}
-                            </span>
-                          </div>
-                          <div className="text-sm text-[#F5F2EC]">
-                            {renderMessageBody(w.reply)}
-                          </div>
+                        <div className="flex items-center justify-between gap-2 text-xs text-[#9B948A]">
+                          <span className="truncate">You: {w.prompt}</span>
+                          <span className="font-mono text-[10px] shrink-0">
+                            {w.latencyMs ? `${w.latencyMs}ms · ` : ""}
+                            {w.time}
+                          </span>
+                        </div>
+                        <div className="text-sm text-[#F5F2EC]">
+                          {renderMessageBody(w.reply)}
                         </div>
                       </div>
                     ))}
@@ -775,25 +776,25 @@ export default function IraAppPage() {
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-2">
                     <button
-                      onClick={() => setOverviewFeedMode("reader")}
+                      onClick={() => setFeedMode("reader")}
                       className={`px-3.5 py-1.5 rounded-full text-xs font-mono transition cursor-pointer flex items-center gap-2 ${
-                        overviewFeedMode === "reader"
+                        feedMode === "reader"
                           ? "bg-[#F5F2EC] text-[#0D0C0B] font-medium"
                           : "bg-[#151311] text-[#9B948A] hover:text-[#F5F2EC] border border-[#F5F2EC]/8"
                       }`}
                     >
                       <span className="h-1.5 w-1.5 rounded-full bg-[#4ADE80]" />
-                      Live Chat Reader ({data?.liveFeed?.length || 0})
+                      Live Stream ({data?.liveFeed?.length || 0})
                     </button>
                     <button
-                      onClick={() => setOverviewFeedMode("commands")}
+                      onClick={() => setFeedMode("commands")}
                       className={`px-3.5 py-1.5 rounded-full text-xs font-mono transition cursor-pointer ${
-                        overviewFeedMode === "commands"
+                        feedMode === "commands"
                           ? "bg-[#F5F2EC] text-[#0D0C0B] font-medium"
                           : "bg-[#151311] text-[#9B948A] hover:text-[#F5F2EC] border border-[#F5F2EC]/8"
                       }`}
                     >
-                      Ira Commands ({data?.logs?.length || 0})
+                      Ira Replies ({data?.logs?.length || 0})
                     </button>
                   </div>
 
@@ -805,35 +806,30 @@ export default function IraAppPage() {
                   </button>
                 </div>
 
-                {overviewFeedMode === "reader" ? (
+                {feedMode === "reader" ? (
                   !data?.liveFeed || data.liveFeed.length === 0 ? (
-                    <div className="rounded-2xl border border-[#F5F2EC]/8 bg-[#151311]/70 p-6 sm:p-8 space-y-3">
-                      <p className="font-serif text-2xl text-[#F5F2EC]">
-                        Listening continuously across all WhatsApp chats.
-                      </p>
-                      <p className="text-sm text-[#9B948A] leading-relaxed max-w-xl">
-                        Every incoming and outgoing message across your groups
-                        and DMs streams here automatically as Ira builds context,
-                        learns your Voice DNA, and extracts memories in the
-                        background.
-                      </p>
+                    <div className="rounded-2xl border border-[#F5F2EC]/8 bg-[#151311]/70 p-6 text-sm text-[#9B948A]">
+                      Listening continuously across your WhatsApp chats. New
+                      messages stream here automatically.
                     </div>
                   ) : (
                     <div className="divide-y divide-[#F5F2EC]/8 border-y border-[#F5F2EC]/8">
-                      {data.liveFeed.slice(0, 30).map((item) => (
+                      {data.liveFeed.slice(0, 25).map((item) => (
                         <div key={item.id} className="py-3.5 space-y-1">
-                          <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div className="flex items-center justify-between gap-2">
                             <div className="flex items-center gap-2 min-w-0">
                               <span
-                                className={`font-mono text-[10px] uppercase tracking-wider shrink-0 ${
+                                className={`font-mono text-[11px] font-medium shrink-0 ${
                                   item.fromMe
                                     ? "text-[#E8925A]"
                                     : "text-[#4ADE80]"
                                 }`}
                               >
-                                {item.fromMe ? "YOU" : item.senderName}
+                                {item.fromMe ? "You" : item.senderName}
                               </span>
-                              <span className="text-[#9B948A]">in</span>
+                              <span className="text-[11px] text-[#9B948A] shrink-0">
+                                in
+                              </span>
                               <span className="text-xs font-medium text-[#F5F2EC] truncate">
                                 {item.chatName}
                               </span>
@@ -853,30 +849,24 @@ export default function IraAppPage() {
                     </div>
                   )
                 ) : !data?.logs || data.logs.length === 0 ? (
-                  <div className="rounded-2xl border border-[#F5F2EC]/8 bg-[#151311]/70 p-6 sm:p-8 space-y-4">
-                    <p className="font-serif text-2xl text-[#F5F2EC]">
+                  <div className="rounded-2xl border border-[#F5F2EC]/8 bg-[#151311]/70 p-6 space-y-2">
+                    <p className="font-serif text-xl text-[#F5F2EC]">
                       No Ira commands triggered yet.
                     </p>
-                    <p className="text-sm text-[#9B948A] leading-relaxed max-w-xl">
-                      Open any WhatsApp group, DM, or &quot;Message Yourself&quot; and
-                      start a message with{" "}
-                      <span className="font-mono text-[#E8925A]">Ira</span>.
+                    <p className="text-xs text-[#9B948A]">
+                      Type{" "}
+                      <span className="font-mono text-[#E8925A]">
+                        ira remind @name at 2pm...
+                      </span>{" "}
+                      in any WhatsApp group or DM.
                     </p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 font-mono text-xs">
-                      <div className="rounded-xl bg-[#0D0C0B] border border-[#F5F2EC]/8 px-3.5 py-2.5 text-[#F5F2EC]/85">
-                        Ira remind me in 2 mins to test
-                      </div>
-                      <div className="rounded-xl bg-[#0D0C0B] border border-[#F5F2EC]/8 px-3.5 py-2.5 text-[#F5F2EC]/85">
-                        Ira summarize this group
-                      </div>
-                    </div>
                   </div>
                 ) : (
                   <div className="divide-y divide-[#F5F2EC]/8 border-y border-[#F5F2EC]/8">
                     {data.logs.slice(0, 20).map((log) => (
-                      <div key={log.id} className="py-5 space-y-2.5">
+                      <div key={log.id} className="py-4 space-y-2">
                         <div className="flex items-center justify-between gap-2 flex-wrap">
-                          <div className="flex items-center gap-2.5">
+                          <div className="flex items-center gap-2">
                             <span className="font-mono text-[10px] uppercase tracking-wider text-[#E8925A]">
                               {log.type.replace("_", " ")}
                             </span>
@@ -885,7 +875,7 @@ export default function IraAppPage() {
                               {log.chatName || log.chatId}
                             </span>
                           </div>
-                          <span className="font-mono text-[11px] text-[#9B948A]">
+                          <span className="font-mono text-[10px] text-[#9B948A]">
                             {log.latencyMs ? `${log.latencyMs}ms · ` : ""}
                             {new Date(log.timestamp).toLocaleTimeString([], {
                               hour: "2-digit",
@@ -898,274 +888,371 @@ export default function IraAppPage() {
                             &ldquo;{log.input}&rdquo;
                           </p>
                         )}
-                        <div className="text-sm text-[#F5F2EC]/95 pl-3.5 border-l border-[#F5F2EC]/12">
+                        <div className="text-sm text-[#F5F2EC]/95 pl-3 border-l border-[#F5F2EC]/12">
                           {renderMessageBody(log.output)}
                         </div>
                       </div>
                     ))}
                   </div>
                 )}
-                <div ref={streamEndRef} />
               </div>
             </div>
           )}
 
           {/* ========================================================
-              SECTION 2: REMINDERS
+              2. CHATS DIRECTORY (SEARCHABLE + DOSSIERS + TONE)
+             ======================================================== */}
+          {section === "chats" && (
+            <div className="space-y-6">
+              <div className="border-b border-[#F5F2EC]/8 pb-5 flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#E8925A]">
+                    WhatsApp Context
+                  </p>
+                  <h1 className="font-serif text-4xl text-[#F5F2EC] mt-1">
+                    Synced Chats
+                  </h1>
+                </div>
+                <span className="font-mono text-xs text-[#9B948A]">
+                  {filteredChats.length} of {allChats.length} chats ·{" "}
+                  {allChats.filter((c) => c.historySummary).length} dossiers
+                </span>
+              </div>
+
+              {/* Search & Filter Bar */}
+              <div className="flex flex-col sm:flex-row gap-3">
+                <div className="flex-1 flex items-center gap-2 rounded-xl bg-[#151311] border border-[#F5F2EC]/10 px-3.5 py-2.5">
+                  <Search className="h-4 w-4 text-[#9B948A] shrink-0" />
+                  <input
+                    type="text"
+                    value={chatQuery}
+                    onChange={(e) => {
+                      setChatQuery(e.target.value);
+                      setChatLimit(25);
+                    }}
+                    placeholder="Search chats, contacts, or past topics..."
+                    className="flex-1 bg-transparent text-sm text-[#F5F2EC] placeholder-[#9B948A]/60 focus:outline-none"
+                  />
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {(["all", "groups", "dms"] as const).map((f) => (
+                    <button
+                      key={f}
+                      onClick={() => {
+                        setChatTypeFilter(f);
+                        setChatLimit(25);
+                      }}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-mono capitalize cursor-pointer transition ${
+                        chatTypeFilter === f
+                          ? "bg-[#F5F2EC] text-[#0D0C0B] font-medium"
+                          : "bg-[#151311] text-[#9B948A] border border-[#F5F2EC]/8"
+                      }`}
+                    >
+                      {f}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="divide-y divide-[#F5F2EC]/8 border-y border-[#F5F2EC]/8">
+                {filteredChats.slice(0, chatLimit).map((chat) => (
+                  <div
+                    key={chat.chatId}
+                    className="py-4 flex flex-col sm:flex-row sm:items-start justify-between gap-3"
+                  >
+                    <div className="min-w-0 space-y-1 flex-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-sm font-medium text-[#F5F2EC] truncate">
+                          {chat.name}
+                        </span>
+                        <span className="font-mono text-[10px] text-[#9B948A]">
+                          {chat.isGroup ? "Group" : "Direct"}
+                        </span>
+                        {chat.messageCount ? (
+                          <span className="font-mono text-[10px] text-[#E8925A]">
+                            · {chat.messageCount} msgs
+                          </span>
+                        ) : null}
+                        {chat.historySummary && (
+                          <span className="font-mono text-[10px] text-[#4ADE80]">
+                            · Dossier ready
+                          </span>
+                        )}
+                      </div>
+                      {chat.historySummary ? (
+                        <p className="text-xs text-[#9B948A] leading-relaxed">
+                          {chat.historySummary}
+                        </p>
+                      ) : chat.lastMessagePreview ? (
+                        <p className="text-xs text-[#9B948A] truncate">
+                          {chat.lastSenderName
+                            ? `${chat.lastSenderName}: `
+                            : ""}
+                          {chat.lastMessagePreview}
+                        </p>
+                      ) : null}
+                    </div>
+
+                    <select
+                      value={chat.tone}
+                      onChange={(e) =>
+                        patchDashboard("set_chat_tone", {
+                          payload: { chatId: chat.chatId, tone: e.target.value },
+                        })
+                      }
+                      className="rounded-lg bg-[#151311] border border-[#F5F2EC]/12 px-3 py-1.5 text-xs text-[#F5F2EC] shrink-0 self-start"
+                    >
+                      <option value="auto">Auto tone</option>
+                      <option value="casual">Casual Hinglish</option>
+                      <option value="professional">Professional</option>
+                    </select>
+                  </div>
+                ))}
+              </div>
+
+              {filteredChats.length > chatLimit && (
+                <button
+                  onClick={() => setChatLimit((n) => n + 30)}
+                  className="w-full py-2.5 rounded-xl border border-[#F5F2EC]/10 bg-[#151311] hover:border-[#E8925A]/50 text-xs font-mono text-[#F5F2EC] transition cursor-pointer"
+                >
+                  Load more chats ({filteredChats.length - chatLimit} remaining)
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* ========================================================
+              3. REMINDERS & MASTER TASK LIST
              ======================================================== */}
           {section === "reminders" && (
-            <div className="space-y-8">
-              <div className="border-b border-[#F5F2EC]/8 pb-6 flex items-end justify-between gap-4">
-                <div>
-                  <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#E8925A]">
-                    Schedule
-                  </p>
-                  <h1 className="font-serif text-4xl text-[#F5F2EC] mt-1">
-                    Reminders
-                  </h1>
+            <div className="space-y-10">
+              <div className="space-y-6">
+                <div className="border-b border-[#F5F2EC]/8 pb-5 flex items-end justify-between">
+                  <div>
+                    <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#E8925A]">
+                      Schedule
+                    </p>
+                    <h1 className="font-serif text-4xl text-[#F5F2EC] mt-1">
+                      Reminders
+                    </h1>
+                  </div>
+                  <span className="font-mono text-xs text-[#9B948A]">
+                    {pendingReminders.length} pending
+                  </span>
                 </div>
-                <span className="font-mono text-xs text-[#9B948A]">
-                  {pendingReminders.length} pending
-                </span>
-              </div>
 
-              {(!data?.reminders || data.reminders.length === 0) ? (
-                <div className="rounded-2xl border border-[#F5F2EC]/8 bg-[#151311]/70 p-8 text-center space-y-2">
-                  <p className="font-serif text-2xl text-[#F5F2EC]">
-                    No reminders scheduled
-                  </p>
-                  <p className="text-xs text-[#9B948A]">
-                    Message{" "}
-                    <code className="font-mono text-[#E8925A]">
-                      Ira remind @name at 2PM...
-                    </code>{" "}
-                    or{" "}
-                    <code className="font-mono text-[#E8925A]">
-                      Ira har roz subah 9 baje...
-                    </code>{" "}
-                    on WhatsApp.
-                  </p>
-                </div>
-              ) : (
-                <div className="divide-y divide-[#F5F2EC]/8 border-y border-[#F5F2EC]/8">
-                  {data.reminders.map((r) => (
-                    <div
-                      key={r.id}
-                      className="py-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4"
-                    >
-                      <div className="space-y-1.5 min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap font-mono text-[11px]">
-                          <span
-                            className={
-                              r.status === "pending"
-                                ? "text-[#E8925A]"
-                                : r.status === "sent"
-                                  ? "text-[#4ADE80]"
-                                  : "text-[#9B948A]"
-                            }
-                          >
-                            {r.status.toUpperCase()}
-                          </span>
-                          <span className="text-[#9B948A]">·</span>
-                          <span className="text-[#F5F2EC] flex items-center gap-1">
-                            <Clock className="h-3 w-3 text-[#9B948A]" />
-                            {new Date(r.triggerAt).toLocaleString("en-IN", {
-                              hour: "2-digit",
-                              minute: "2-digit",
-                              day: "numeric",
-                              month: "short",
-                            })}
-                          </span>
-                          {r.recurrence && r.recurrence !== "none" && (
-                            <span className="inline-flex items-center gap-1 text-[#E8925A] bg-[#E8925A]/10 px-2 py-0.5 rounded-full">
-                              <Repeat className="h-2.5 w-2.5" /> {r.recurrence}
-                            </span>
-                          )}
-                          {r.targetChatName && (
-                            <span className="text-[#9B948A]">
-                              → {r.targetChatName}
-                            </span>
-                          )}
-                        </div>
-                        <h3 className="text-base font-medium text-[#F5F2EC]">
-                          {r.taskDescription}
-                        </h3>
-                        <p className="text-xs text-[#9B948A] leading-relaxed">
-                          {r.reminderMessage}
-                        </p>
-                      </div>
-
-                      {r.status === "pending" && (
-                        <div className="flex items-center gap-2 shrink-0">
-                          <button
-                            disabled={firingId === r.id}
-                            onClick={() => handleFireReminder(r.id)}
-                            className="rounded-lg bg-[#F5F2EC] hover:bg-[#E8925A] text-[#0D0C0B] text-xs font-semibold px-3 py-1.5 transition cursor-pointer"
-                          >
-                            {firingId === r.id ? "Sending..." : "Send now"}
-                          </button>
-                          <button
-                            onClick={() =>
-                              patchDashboard("cancel_reminder", { id: r.id })
-                            }
-                            className="rounded-lg border border-[#F5F2EC]/12 hover:border-[#F87171]/50 text-[#9B948A] hover:text-[#FCA5A5] text-xs px-3 py-1.5 transition cursor-pointer"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* ========================================================
-              SECTION 3: MASTER TASK LIST
-             ======================================================== */}
-          {section === "tasks" && (
-            <div className="space-y-8">
-              <div className="border-b border-[#F5F2EC]/8 pb-6 flex items-end justify-between">
-                <div>
-                  <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#E8925A]">
-                    Execution
-                  </p>
-                  <h1 className="font-serif text-4xl text-[#F5F2EC] mt-1">
-                    Master Task List
-                  </h1>
-                </div>
-                <span className="font-mono text-xs text-[#9B948A]">
-                  {pendingTasks.length} open
-                </span>
-              </div>
-
-              {(!data?.tasks || data.tasks.length === 0) ? (
-                <div className="rounded-2xl border border-[#F5F2EC]/8 bg-[#151311]/70 p-8 text-center space-y-2">
-                  <p className="font-serif text-2xl text-[#F5F2EC]">
-                    All clear
-                  </p>
-                  <p className="text-xs text-[#9B948A]">
-                    Type{" "}
-                    <code className="font-mono text-[#E8925A]">
-                      Ira add task ...
-                    </code>{" "}
-                    in any WhatsApp chat to track items here.
-                  </p>
-                </div>
-              ) : (
-                <div className="divide-y divide-[#F5F2EC]/8 border-y border-[#F5F2EC]/8">
-                  {data.tasks.map((t) => (
-                    <div
-                      key={t.id}
-                      className="py-4 flex items-center justify-between gap-4"
-                    >
-                      <button
-                        onClick={() => patchDashboard("toggle_task", { id: t.id })}
-                        className="flex items-start gap-3.5 text-left flex-1 cursor-pointer group"
+                {!data?.reminders || data.reminders.length === 0 ? (
+                  <div className="rounded-2xl border border-[#F5F2EC]/8 bg-[#151311]/70 p-7 text-center space-y-1.5">
+                    <p className="font-serif text-2xl text-[#F5F2EC]">
+                      No reminders yet
+                    </p>
+                    <p className="text-xs text-[#9B948A]">
+                      Type{" "}
+                      <code className="font-mono text-[#E8925A]">
+                        ira remind @name at 2pm...
+                      </code>{" "}
+                      on WhatsApp.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="divide-y divide-[#F5F2EC]/8 border-y border-[#F5F2EC]/8">
+                    {data.reminders.map((r) => (
+                      <div
+                        key={r.id}
+                        className="py-4 flex flex-col sm:flex-row sm:items-start justify-between gap-3"
                       >
-                        <span
-                          className={`mt-0.5 h-5 w-5 rounded-md border flex items-center justify-center shrink-0 transition ${
-                            t.status === "done"
-                              ? "bg-[#E8925A] border-[#E8925A] text-[#0D0C0B]"
-                              : "border-[#F5F2EC]/25 group-hover:border-[#E8925A]"
-                          }`}
-                        >
-                          {t.status === "done" && <Check className="h-3.5 w-3.5" />}
-                        </span>
-                        <div>
-                          <p
-                            className={`text-sm ${
-                              t.status === "done"
-                                ? "line-through text-[#9B948A]"
-                                : "text-[#F5F2EC]"
-                            }`}
-                          >
-                            {t.title}
-                          </p>
-                          <div className="flex items-center gap-2 mt-0.5 text-[11px] font-mono text-[#9B948A]">
-                            {t.assigneeName && (
-                              <span className="text-[#E8925A]">
-                                @{t.assigneeName}
+                        <div className="space-y-1.5 min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap font-mono text-[11px]">
+                            <span
+                              className={
+                                r.status === "pending"
+                                  ? "text-[#E8925A]"
+                                  : r.status === "sent"
+                                    ? "text-[#4ADE80]"
+                                    : "text-[#9B948A]"
+                              }
+                            >
+                              {r.status.toUpperCase()}
+                            </span>
+                            <span className="text-[#9B948A]">·</span>
+                            <span className="text-[#F5F2EC] flex items-center gap-1">
+                              <Clock className="h-3 w-3 text-[#9B948A]" />
+                              {new Date(r.triggerAt).toLocaleString("en-IN", {
+                                hour: "2-digit",
+                                minute: "2-digit",
+                                day: "numeric",
+                                month: "short",
+                              })}
+                            </span>
+                            {r.recurrence && r.recurrence !== "none" && (
+                              <span className="inline-flex items-center gap-1 text-[#E8925A] bg-[#E8925A]/10 px-2 py-0.5 rounded-full">
+                                <Repeat className="h-2.5 w-2.5" />{" "}
+                                {r.recurrence}
                               </span>
                             )}
-                            {t.chatName && <span>{t.chatName}</span>}
+                            {r.targetChatName && (
+                              <span className="text-[#9B948A]">
+                                → {r.targetChatName}
+                              </span>
+                            )}
                           </div>
+                          <h3 className="text-sm font-medium text-[#F5F2EC]">
+                            {r.taskDescription}
+                          </h3>
+                          <p className="text-xs text-[#9B948A]">
+                            {r.reminderMessage}
+                          </p>
                         </div>
-                      </button>
 
-                      <button
-                        onClick={() => patchDashboard("delete_task", { id: t.id })}
-                        className="p-2 text-[#9B948A] hover:text-[#FCA5A5] transition cursor-pointer"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  ))}
+                        {r.status === "pending" && (
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              disabled={firingId === r.id}
+                              onClick={() => handleFireReminder(r.id)}
+                              className="rounded-lg bg-[#F5F2EC] hover:bg-[#E8925A] text-[#0D0C0B] text-xs font-semibold px-3 py-1.5 transition cursor-pointer"
+                            >
+                              {firingId === r.id ? "..." : "Send now"}
+                            </button>
+                            <button
+                              onClick={() =>
+                                patchDashboard("cancel_reminder", { id: r.id })
+                              }
+                              className="rounded-lg border border-[#F5F2EC]/12 text-[#9B948A] hover:text-[#FCA5A5] text-xs px-3 py-1.5 transition cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Master Task List */}
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <h2 className="font-mono text-xs uppercase tracking-[0.18em] text-[#9B948A]">
+                    Master Task List ({pendingTasks.length} open)
+                  </h2>
                 </div>
-              )}
+                {!data?.tasks || data.tasks.length === 0 ? (
+                  <p className="text-xs text-[#9B948A]">
+                    No tasks yet. Type{" "}
+                    <code className="font-mono text-[#E8925A]">
+                      ira add task ...
+                    </code>{" "}
+                    in any WhatsApp chat.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-[#F5F2EC]/8 border-y border-[#F5F2EC]/8">
+                    {data.tasks.map((t) => (
+                      <div
+                        key={t.id}
+                        className="py-3.5 flex items-center justify-between gap-3"
+                      >
+                        <button
+                          onClick={() =>
+                            patchDashboard("toggle_task", { id: t.id })
+                          }
+                          className="flex items-start gap-3 text-left flex-1 cursor-pointer"
+                        >
+                          <span
+                            className={`mt-0.5 h-4 w-4 rounded border flex items-center justify-center shrink-0 ${
+                              t.status === "done"
+                                ? "bg-[#E8925A] border-[#E8925A] text-[#0D0C0B]"
+                                : "border-[#F5F2EC]/25"
+                            }`}
+                          >
+                            {t.status === "done" && (
+                              <Check className="h-3 w-3" />
+                            )}
+                          </span>
+                          <div>
+                            <p
+                              className={`text-sm ${
+                                t.status === "done"
+                                  ? "line-through text-[#9B948A]"
+                                  : "text-[#F5F2EC]"
+                              }`}
+                            >
+                              {t.title}
+                            </p>
+                            {(t.assigneeName || t.chatName) && (
+                              <div className="text-[11px] font-mono text-[#9B948A] mt-0.5">
+                                {t.assigneeName && (
+                                  <span className="text-[#E8925A] mr-2">
+                                    @{t.assigneeName}
+                                  </span>
+                                )}
+                                {t.chatName}
+                              </div>
+                            )}
+                          </div>
+                        </button>
+                        <button
+                          onClick={() =>
+                            patchDashboard("delete_task", { id: t.id })
+                          }
+                          className="p-2 text-[#9B948A] hover:text-[#FCA5A5] cursor-pointer"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
           {/* ========================================================
-              SECTION 4: 3-LAYER MEMORY VAULT + A-TO-Z HISTORY SYNC
+              4. MEMORY VAULT (SEARCHABLE + PAGINATED + A-TO-Z SYNC)
              ======================================================== */}
           {section === "memory" && (
-            <div className="space-y-8">
-              <div className="border-b border-[#F5F2EC]/8 pb-6 flex flex-wrap items-end justify-between gap-4">
+            <div className="space-y-7">
+              <div className="border-b border-[#F5F2EC]/8 pb-5 flex flex-wrap items-end justify-between gap-3">
                 <div>
                   <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#E8925A]">
-                    Second Brain & A-to-Z Archive
+                    Second Brain
                   </p>
                   <h1 className="font-serif text-4xl text-[#F5F2EC] mt-1">
                     Long-Term Memory
                   </h1>
                 </div>
                 <span className="font-mono text-xs text-[#9B948A]">
-                  {data?.memories?.length || 0} facts ·{" "}
-                  {chatsList.filter((c) => c.historySummary).length} chats
-                  digested
+                  {data?.memories?.length || 0} facts learned
                 </span>
               </div>
 
-              {/* A-to-Z Full WhatsApp History Sync Engine Panel */}
-              <div className="rounded-2xl border border-[#F5F2EC]/10 bg-[#151311] p-5 space-y-4">
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div className="space-y-1 max-w-xl">
-                    <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-[#E8925A]">
-                      <span>Full A-to-Z WhatsApp History Sync</span>
-                      {data?.historySync && data.historySync.phase !== "idle" && (
-                        <span className="px-2 py-0.5 rounded-full bg-[#E8925A]/15 text-[#E8925A]">
-                          {data.historySync.phase.replace("_", " ")}
-                        </span>
-                      )}
+              {/* A-to-Z History Sync Compact Bar */}
+              <div className="rounded-2xl border border-[#F5F2EC]/10 bg-[#151311] p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-0.5">
+                    <div className="font-mono text-[11px] uppercase tracking-wider text-[#E8925A]">
+                      A-to-Z History Sync ·{" "}
+                      {data?.historySync?.phase || "ready"}
                     </div>
-                    <p className="text-xs text-[#9B948A] leading-relaxed">
-                      Stream all past WhatsApp groups &amp; DMs from your phone so Ira builds a deep dossier for every chat, learns your exact Voice DNA from months of real texts, and automatically connects new messages to old history.
+                    <p className="text-xs text-[#9B948A]">
+                      {data?.historySync?.totalMessagesReceived
+                        ? `${data.historySync.totalMessagesReceived.toLocaleString()} historical msgs · ${data.historySync.chatsDigested} chats digested · ${data.historySync.memoriesExtracted} memories extracted`
+                        : "Sync all past WhatsApp chats or import a .txt export."}
                     </p>
                   </div>
-
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       disabled={syncBusy}
                       onClick={handleStartFullHistorySync}
-                      className="rounded-xl bg-[#F5F2EC] hover:bg-[#E8925A] disabled:opacity-40 text-[#0D0C0B] font-semibold text-xs px-4 py-2.5 flex items-center gap-1.5 transition cursor-pointer"
+                      className="rounded-xl bg-[#F5F2EC] hover:bg-[#E8925A] disabled:opacity-40 text-[#0D0C0B] font-semibold text-xs px-3.5 py-2 flex items-center gap-1.5 transition cursor-pointer"
                     >
                       <RefreshCw
                         className={`h-3.5 w-3.5 ${syncBusy ? "animate-spin" : ""}`}
                       />
-                      <span>
-                        {syncBusy
-                          ? "Resetting for QR..."
-                          : "Sync All Past Chats (Re-link QR Once)"}
-                      </span>
+                      <span>Re-sync A-to-Z</span>
                     </button>
-
-                    <label className="rounded-xl border border-[#F5F2EC]/14 hover:border-[#E8925A]/60 bg-[#0D0C0B] text-[#F5F2EC] text-xs px-3.5 py-2.5 flex items-center gap-1.5 transition cursor-pointer">
+                    <label className="rounded-xl border border-[#F5F2EC]/14 bg-[#0D0C0B] text-[#F5F2EC] text-xs px-3 py-2 flex items-center gap-1.5 cursor-pointer">
                       <Upload className="h-3.5 w-3.5 text-[#E8925A]" />
-                      <span>
-                        {txtUploading ? "Importing..." : "Import .txt Export"}
-                      </span>
+                      <span>{txtUploading ? "..." : "Import .txt"}</span>
                       <input
                         type="file"
                         accept=".txt"
@@ -1176,59 +1263,15 @@ export default function IraAppPage() {
                     </label>
                   </div>
                 </div>
-
                 {syncNotice && (
-                  <div className="rounded-xl border border-[#4ADE80]/25 bg-[#4ADE80]/10 px-3.5 py-2.5 text-xs text-[#BBF7D0]">
-                    {syncNotice}
-                  </div>
-                )}
-
-                {data?.historySync && data.historySync.phase !== "idle" && (
-                  <div className="pt-3 border-t border-[#F5F2EC]/8 space-y-2">
-                    <div className="flex items-center justify-between text-xs font-mono">
-                      <span className="text-[#F5F2EC]">
-                        {data.historySync.currentChatBeingRead
-                          ? `Reading: ${data.historySync.currentChatBeingRead}`
-                          : data.historySync.phase === "completed"
-                            ? "Full history archive connected to live chats"
-                            : "Waiting for WhatsApp history chunks..."}
-                      </span>
-                      <span className="text-[#E8925A]">
-                        {data.historySync.totalMessagesReceived} msgs ·{" "}
-                        {data.historySync.chatsDigested}/
-                        {data.historySync.chatsQueuedForDigest} chats ·{" "}
-                        {data.historySync.memoriesExtracted} memories
-                      </span>
-                    </div>
-                    <div className="h-1.5 w-full rounded-full bg-[#0D0C0B] overflow-hidden">
-                      <div
-                        className="h-full bg-[#E8925A] transition-all duration-500"
-                        style={{
-                          width: `${
-                            data.historySync.phase === "completed"
-                              ? 100
-                              : data.historySync.chatsQueuedForDigest > 0
-                                ? Math.max(
-                                    12,
-                                    Math.round(
-                                      (data.historySync.chatsDigested /
-                                        data.historySync.chatsQueuedForDigest) *
-                                        100
-                                    )
-                                  )
-                                : Math.max(10, data.historySync.waSyncProgress || 10)
-                          }%`,
-                        }}
-                      />
-                    </div>
-                  </div>
+                  <p className="text-xs text-[#BBF7D0]">{syncNotice}</p>
                 )}
               </div>
 
-              {/* Clean Add Memory Strip */}
+              {/* Add Memory Form */}
               <form
                 onSubmit={handleAddMemory}
-                className="rounded-2xl border border-[#F5F2EC]/10 bg-[#151311] p-4 grid grid-cols-1 sm:grid-cols-12 gap-3"
+                className="rounded-2xl border border-[#F5F2EC]/10 bg-[#151311] p-3.5 grid grid-cols-1 sm:grid-cols-12 gap-2.5"
               >
                 <select
                   value={memCategory}
@@ -1241,120 +1284,141 @@ export default function IraAppPage() {
                         | "general_notes"
                     )
                   }
-                  className="sm:col-span-3 rounded-xl bg-[#0D0C0B] border border-[#F5F2EC]/10 px-3 py-2.5 text-xs text-[#F5F2EC]"
+                  className="sm:col-span-3 rounded-xl bg-[#0D0C0B] border border-[#F5F2EC]/10 px-3 py-2 text-xs text-[#F5F2EC]"
                 >
-                  <option value="owner_profile">Owner Profile</option>
+                  <option value="owner_profile">Owner</option>
                   <option value="people">People</option>
-                  <option value="chat_specific">Chat Context</option>
-                  <option value="general_notes">General Note</option>
+                  <option value="chat_specific">Chat</option>
+                  <option value="general_notes">Note</option>
                 </select>
                 <input
                   type="text"
                   value={memKey}
                   onChange={(e) => setMemKey(e.target.value)}
-                  placeholder="Topic / Label"
-                  className="sm:col-span-3 rounded-xl bg-[#0D0C0B] border border-[#F5F2EC]/10 px-3 py-2.5 text-xs text-[#F5F2EC] placeholder-[#9B948A]/60 focus:outline-none focus:border-[#E8925A]"
+                  placeholder="Label"
+                  className="sm:col-span-3 rounded-xl bg-[#0D0C0B] border border-[#F5F2EC]/10 px-3 py-2 text-xs text-[#F5F2EC] placeholder-[#9B948A]/60 focus:outline-none focus:border-[#E8925A]"
                 />
                 <input
                   type="text"
                   value={memContent}
                   onChange={(e) => setMemContent(e.target.value)}
-                  placeholder="What should Ira remember forever?"
-                  className="sm:col-span-4 rounded-xl bg-[#0D0C0B] border border-[#F5F2EC]/10 px-3 py-2.5 text-xs text-[#F5F2EC] placeholder-[#9B948A]/60 focus:outline-none focus:border-[#E8925A]"
+                  placeholder="Fact to remember..."
+                  className="sm:col-span-4 rounded-xl bg-[#0D0C0B] border border-[#F5F2EC]/10 px-3 py-2 text-xs text-[#F5F2EC] placeholder-[#9B948A]/60 focus:outline-none focus:border-[#E8925A]"
                 />
                 <button
                   type="submit"
-                  className="sm:col-span-2 rounded-xl bg-[#F5F2EC] hover:bg-[#E8925A] text-[#0D0C0B] font-semibold text-xs py-2.5 px-3 flex items-center justify-center gap-1 transition cursor-pointer"
+                  className="sm:col-span-2 rounded-xl bg-[#F5F2EC] hover:bg-[#E8925A] text-[#0D0C0B] font-semibold text-xs py-2 px-3 flex items-center justify-center gap-1 transition cursor-pointer"
                 >
                   <Plus className="h-3.5 w-3.5" /> Save
                 </button>
               </form>
 
-              {/* Filter Pills */}
-              <div className="flex items-center gap-2 flex-wrap">
-                {[
-                  ["all", "All"],
-                  ["owner_profile", "Owner"],
-                  ["people", "People"],
-                  ["chat_specific", "Chats"],
-                  ["general_notes", "Notes"],
-                ].map(([val, label]) => (
-                  <button
-                    key={val}
-                    onClick={() => setMemFilter(val)}
-                    className={`px-3.5 py-1.5 rounded-full text-xs font-mono transition cursor-pointer ${
-                      memFilter === val
-                        ? "bg-[#F5F2EC] text-[#0D0C0B] font-medium"
-                        : "bg-[#151311] text-[#9B948A] hover:text-[#F5F2EC] border border-[#F5F2EC]/8"
-                    }`}
+              {/* Search + Category Pills */}
+              <div className="space-y-3">
+                <div className="flex items-center gap-2 rounded-xl bg-[#151311] border border-[#F5F2EC]/10 px-3.5 py-2.5">
+                  <Search className="h-4 w-4 text-[#9B948A] shrink-0" />
+                  <input
+                    type="text"
+                    value={memQuery}
+                    onChange={(e) => {
+                      setMemQuery(e.target.value);
+                      setMemLimit(25);
+                    }}
+                    placeholder="Search across all memories..."
+                    className="flex-1 bg-transparent text-sm text-[#F5F2EC] placeholder-[#9B948A]/60 focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {[
+                    ["all", "All"],
+                    ["owner_profile", "Owner"],
+                    ["people", "People"],
+                    ["chat_specific", "Chats"],
+                    ["general_notes", "Notes"],
+                  ].map(([val, label]) => (
+                    <button
+                      key={val}
+                      onClick={() => {
+                        setMemFilter(val);
+                        setMemLimit(25);
+                      }}
+                      className={`px-3 py-1 rounded-full text-xs font-mono transition cursor-pointer ${
+                        memFilter === val
+                          ? "bg-[#F5F2EC] text-[#0D0C0B] font-medium"
+                          : "bg-[#151311] text-[#9B948A] border border-[#F5F2EC]/8"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="divide-y divide-[#F5F2EC]/8 border-y border-[#F5F2EC]/8">
+                {filteredMemories.slice(0, memLimit).map((m) => (
+                  <div
+                    key={m.id}
+                    className="py-3.5 flex items-start justify-between gap-3"
                   >
-                    {label}
-                  </button>
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-wider">
+                        <span className="text-[#E8925A]">
+                          {m.category.replace("_", " ")}
+                        </span>
+                        <span className="text-[#9B948A]">·</span>
+                        <span className="text-[#9B948A]">
+                          {m.source === "auto" ? "Auto" : "Saved"}
+                        </span>
+                      </div>
+                      <div className="text-sm font-medium text-[#F5F2EC] break-words">
+                        {m.key}
+                        {m.personName ? ` — ${m.personName}` : ""}
+                      </div>
+                      <p className="text-xs text-[#9B948A] leading-relaxed break-words">
+                        {m.content}
+                      </p>
+                    </div>
+                    <button
+                      onClick={() =>
+                        patchDashboard("delete_memory", { id: m.id })
+                      }
+                      className="p-2 text-[#9B948A] hover:text-[#FCA5A5] shrink-0 cursor-pointer"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
                 ))}
               </div>
 
-              {filteredMemories.length === 0 ? (
-                <div className="rounded-2xl border border-[#F5F2EC]/8 bg-[#151311]/70 p-8 text-center text-xs text-[#9B948A]">
-                  Nothing stored here yet. Ira also quietly saves durable facts
-                  from your conversations automatically.
-                </div>
-              ) : (
-                <div className="divide-y divide-[#F5F2EC]/8 border-y border-[#F5F2EC]/8">
-                  {filteredMemories.map((m) => (
-                    <div
-                      key={m.id}
-                      className="py-4 flex items-start justify-between gap-4"
-                    >
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-wider">
-                          <span className="text-[#E8925A]">
-                            {m.category.replace("_", " ")}
-                          </span>
-                          <span className="text-[#9B948A]">·</span>
-                          <span className="text-[#9B948A]">
-                            {m.source === "auto" ? "Auto-learned" : "Saved"}
-                          </span>
-                        </div>
-                        <div className="text-sm font-medium text-[#F5F2EC]">
-                          {m.key}
-                          {m.personName ? ` — ${m.personName}` : ""}
-                        </div>
-                        <p className="text-xs text-[#9B948A] leading-relaxed">
-                          {m.content}
-                        </p>
-                      </div>
-                      <button
-                        onClick={() =>
-                          patchDashboard("delete_memory", { id: m.id })
-                        }
-                        className="p-2 text-[#9B948A] hover:text-[#FCA5A5] transition cursor-pointer shrink-0"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
+              {filteredMemories.length > memLimit && (
+                <button
+                  onClick={() => setMemLimit((n) => n + 35)}
+                  className="w-full py-2.5 rounded-xl border border-[#F5F2EC]/10 bg-[#151311] hover:border-[#E8925A]/50 text-xs font-mono text-[#F5F2EC] transition cursor-pointer"
+                >
+                  Load more memories ({filteredMemories.length - memLimit}{" "}
+                  remaining)
+                </button>
               )}
             </div>
           )}
 
           {/* ========================================================
-              SECTION 5: VOICE DNA + REAL WHATSAPP CHATS TONE
+              5. SETUP (VOICE DNA + ANTI-BAN SHIELD)
              ======================================================== */}
-          {section === "voice" && (
+          {section === "setup" && (
             <div className="space-y-10">
-              <div className="border-b border-[#F5F2EC]/8 pb-6 flex flex-wrap items-end justify-between gap-4">
-                <div>
-                  <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#E8925A]">
-                    Persona & Tone
-                  </p>
-                  <h1 className="font-serif text-4xl text-[#F5F2EC] mt-1">
-                    {data?.config?.ownerName || "Tanish"}&apos;s Voice DNA
-                  </h1>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-[#9B948A]">Default tone:</span>
+              {/* Voice DNA */}
+              <div className="space-y-5">
+                <div className="border-b border-[#F5F2EC]/8 pb-5 flex flex-wrap items-end justify-between gap-3">
+                  <div>
+                    <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#E8925A]">
+                      Persona
+                    </p>
+                    <h1 className="font-serif text-4xl text-[#F5F2EC] mt-1">
+                      Voice DNA &amp; Safety
+                    </h1>
+                  </div>
                   <select
                     value={data?.persona?.defaultTone || "casual"}
                     onChange={(e) =>
@@ -1364,252 +1428,111 @@ export default function IraAppPage() {
                     }
                     className="rounded-xl bg-[#151311] border border-[#F5F2EC]/12 px-3 py-1.5 text-xs text-[#F5F2EC]"
                   >
-                    <option value="casual">Casual Hinglish</option>
-                    <option value="professional">Professional</option>
+                    <option value="casual">Default: Casual Hinglish</option>
+                    <option value="professional">Default: Professional</option>
                   </select>
                 </div>
-              </div>
 
-              {/* Voice DNA Editor */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <label className="font-mono text-xs uppercase tracking-wider text-[#9B948A]">
-                    Distilled Speaking Style ({data?.persona?.styleSamples?.length || 0} / 80 samples learned)
-                  </label>
-                  <div className="flex items-center gap-2">
-                    <button
-                      disabled={voiceBusy}
-                      onClick={() => patchDashboard("reanalyze_style")}
-                      className="text-xs font-mono text-[#9B948A] hover:text-[#F5F2EC] px-2.5 py-1 cursor-pointer"
-                    >
-                      Re-analyze
-                    </button>
-                    <button
-                      disabled={voiceBusy || !voiceDirty}
-                      onClick={handleSaveVoice}
-                      className="rounded-lg bg-[#F5F2EC] hover:bg-[#E8925A] disabled:opacity-30 text-[#0D0C0B] text-xs font-semibold px-3.5 py-1.5 transition cursor-pointer"
-                    >
-                      Save DNA
-                    </button>
-                  </div>
-                </div>
-                <textarea
-                  rows={4}
-                  value={voiceDraft}
-                  onChange={(e) => {
-                    setVoiceDraft(e.target.value);
-                    setVoiceDirty(true);
-                  }}
-                  className="w-full rounded-2xl bg-[#151311] border border-[#F5F2EC]/10 p-4 text-sm text-[#F5F2EC] leading-relaxed focus:outline-none focus:border-[#E8925A]"
-                />
-              </div>
-
-              {/* Fast-Train Paste Box */}
-              <div className="space-y-3">
-                <label className="font-mono text-xs uppercase tracking-wider text-[#9B948A] block">
-                  Fast-Train with Your Real Messages (Optional)
-                </label>
-                <textarea
-                  rows={3}
-                  value={sampleBatch}
-                  onChange={(e) => setSampleBatch(e.target.value)}
-                  placeholder="Paste 5–10 of your own WhatsApp texts (one per line) so Ira picks up your exact slang & cadence right away..."
-                  className="w-full rounded-2xl bg-[#151311] border border-[#F5F2EC]/10 p-4 text-xs text-[#F5F2EC] placeholder-[#9B948A]/50 focus:outline-none focus:border-[#E8925A]"
-                />
-                <button
-                  disabled={voiceBusy || !sampleBatch.trim()}
-                  onClick={handleTrainSamples}
-                  className="rounded-xl bg-[#F5F2EC] hover:bg-[#E8925A] disabled:opacity-30 text-[#0D0C0B] font-semibold text-xs px-5 py-2.5 transition cursor-pointer"
-                >
-                  {voiceBusy ? "Analyzing..." : "Train Ira on these messages"}
-                </button>
-              </div>
-
-              {/* Per-Chat Tone Override for Real WhatsApp Groups */}
-              <div className="space-y-4 pt-4 border-t border-[#F5F2EC]/8">
-                <div className="flex items-center gap-2">
-                  <Sliders className="h-4 w-4 text-[#E8925A]" />
-                  <h2 className="font-mono text-xs uppercase tracking-wider text-[#9B948A]">
-                    Per-Chat Tone Rules ({chatsList.length} chats seen)
-                  </h2>
-                </div>
-
-                {chatsList.length === 0 ? (
-                  <p className="text-xs text-[#9B948A]">
-                    Active WhatsApp groups & DMs appear here automatically as
-                    you chat.
-                  </p>
-                ) : (
-                  <div className="divide-y divide-[#F5F2EC]/8 border-y border-[#F5F2EC]/8">
-                    {chatsList.map((chat) => (
-                      <div
-                        key={chat.chatId}
-                        className="py-3.5 flex items-center justify-between gap-4"
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-xs text-[#9B948A]">
+                      Learned Style ({data?.persona?.styleSamples?.length || 0} /
+                      80 samples)
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        disabled={voiceBusy}
+                        onClick={() => patchDashboard("reanalyze_style")}
+                        className="text-xs font-mono text-[#9B948A] hover:text-[#F5F2EC] px-2 py-1 cursor-pointer"
                       >
-                        <div className="min-w-0">
-                          <div className="text-sm text-[#F5F2EC] truncate">
-                            {chat.name}
-                          </div>
-                          <div className="font-mono text-[10px] text-[#9B948A] flex items-center gap-1.5 flex-wrap">
-                            <span>{chat.isGroup ? "Group" : "Direct"}</span>
-                            {chat.messageCount ? (
-                              <>
-                                <span>·</span>
-                                <span className="text-[#E8925A]">
-                                  {chat.messageCount} msgs read
-                                </span>
-                              </>
-                            ) : null}
-                            {chat.historySummary ? (
-                              <>
-                                <span>·</span>
-                                <span className="text-[#4ADE80]">
-                                  History connected
-                                </span>
-                              </>
-                            ) : null}
-                          </div>
-                          {chat.historySummary ? (
-                            <p className="text-xs text-[#9B948A] mt-1 leading-relaxed max-w-xl">
-                              {chat.historySummary}
-                            </p>
-                          ) : chat.lastMessagePreview ? (
-                            <p className="text-xs text-[#9B948A] truncate mt-0.5 max-w-md">
-                              {chat.lastSenderName
-                                ? `${chat.lastSenderName}: `
-                                : ""}
-                              {chat.lastMessagePreview}
-                            </p>
-                          ) : null}
-                        </div>
-                        <select
-                          value={chat.tone}
-                          onChange={(e) =>
-                            patchDashboard("set_chat_tone", {
-                              payload: {
-                                chatId: chat.chatId,
-                                tone: e.target.value,
-                              },
-                            })
-                          }
-                          className="rounded-lg bg-[#151311] border border-[#F5F2EC]/12 px-3 py-1.5 text-xs text-[#F5F2EC] shrink-0"
-                        >
-                          <option value="auto">Auto</option>
-                          <option value="casual">Casual Hinglish</option>
-                          <option value="professional">Professional</option>
-                        </select>
-                      </div>
-                    ))}
+                        Re-analyze
+                      </button>
+                      <button
+                        disabled={voiceBusy || !voiceDirty}
+                        onClick={handleSaveVoice}
+                        className="rounded-lg bg-[#F5F2EC] hover:bg-[#E8925A] disabled:opacity-30 text-[#0D0C0B] text-xs font-semibold px-3 py-1.5 cursor-pointer"
+                      >
+                        Save
+                      </button>
+                    </div>
                   </div>
-                )}
-              </div>
-            </div>
-          )}
+                  <textarea
+                    rows={4}
+                    value={voiceDraft}
+                    onChange={(e) => {
+                      setVoiceDraft(e.target.value);
+                      setVoiceDirty(true);
+                    }}
+                    className="w-full rounded-2xl bg-[#151311] border border-[#F5F2EC]/10 p-4 text-sm text-[#F5F2EC] leading-relaxed focus:outline-none focus:border-[#E8925A]"
+                  />
+                </div>
 
-          {/* ========================================================
-              SECTION 6: WHATSAPP LINK & 6-LAYER ANTI-BAN SHIELD
-             ======================================================== */}
-          {section === "shield" && (
-            <div className="space-y-8">
-              <div className="border-b border-[#F5F2EC]/8 pb-6 flex flex-wrap items-end justify-between gap-4">
-                <div>
-                  <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#E8925A]">
-                    Safety & Infrastructure
-                  </p>
-                  <h1 className="font-serif text-4xl text-[#F5F2EC] mt-1">
-                    WhatsApp Link & Anti-Ban Shield
-                  </h1>
-                </div>
-                <span
-                  className={`font-mono text-xs px-3 py-1 rounded-full border ${
-                    isConnected
-                      ? "border-[#4ADE80]/30 bg-[#4ADE80]/10 text-[#4ADE80]"
-                      : "border-[#E8925A]/30 bg-[#E8925A]/10 text-[#E8925A]"
-                  }`}
-                >
-                  {isConnected
-                    ? "CONNECTED 24/7"
-                    : data?.workerStatus?.state?.toUpperCase() || "OFFLINE"}
-                </span>
-              </div>
-
-              {/* Connection Details */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 py-2">
-                <div>
-                  <div className="font-mono text-[11px] text-[#9B948A] uppercase">
-                    Linked Account
-                  </div>
-                  <div className="text-base font-medium text-[#F5F2EC] mt-1">
-                    {data?.workerStatus?.ownerName || "Not linked"}
-                  </div>
-                  <div className="font-mono text-[11px] text-[#9B948A] mt-0.5 truncate">
-                    {data?.workerStatus?.ownerJid || "—"}
-                  </div>
-                </div>
-                <div>
-                  <div className="font-mono text-[11px] text-[#9B948A] uppercase">
-                    Minute Rate Cap
-                  </div>
-                  <div className="font-serif text-3xl text-[#F5F2EC] mt-1">
-                    {data?.antiBan?.sentLastMinute ?? 0}
-                    <span className="text-lg text-[#9B948A]">
-                      {" "}
-                      / {data?.antiBan?.maxPerMinute ?? 6}
-                    </span>
-                  </div>
-                </div>
-                <div>
-                  <div className="font-mono text-[11px] text-[#9B948A] uppercase">
-                    Hourly Rate Cap
-                  </div>
-                  <div className="font-serif text-3xl text-[#F5F2EC] mt-1">
-                    {data?.antiBan?.sentLastHour ?? 0}
-                    <span className="text-lg text-[#9B948A]">
-                      {" "}
-                      / {data?.antiBan?.maxPerHour ?? 40}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* 6-Layer Anti-Ban Checklist */}
-              <div className="divide-y divide-[#F5F2EC]/8 border-y border-[#F5F2EC]/8 text-sm">
-                {[
-                  [
-                    "Stealth Fingerprint",
-                    "Standard Windows Chrome handshake (zero bot metadata)",
-                  ],
-                  [
-                    "Human Pacing & Typing",
-                    "Random reading jitter + proportional typing indicator",
-                  ],
-                  [
-                    "Velocity Circuit Breaker",
-                    "Hard 6/min & 40/hr ceiling + 3s per-chat cooldown",
-                  ],
-                  [
-                    "Single-Instance Lock",
-                    data?.antiBan?.workerLockOwner || "Active on Render Worker",
-                  ],
-                  [
-                    "Session Persistence",
-                    "Upstash Redis (Mumbai ap-south-1) + 10m QStash Keep-Alive",
-                  ],
-                  [
-                    "Owner-Only & Loop Shield",
-                    "Strict fromMe=true + Signature loop guard + Kill Switch",
-                  ],
-                ].map(([label, desc]) => (
-                  <div
-                    key={label}
-                    className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-1"
+                <div className="space-y-2.5">
+                  <textarea
+                    rows={3}
+                    value={sampleBatch}
+                    onChange={(e) => setSampleBatch(e.target.value)}
+                    placeholder="Optional: Paste 5-10 of your own WhatsApp texts (one per line) to train Ira faster..."
+                    className="w-full rounded-2xl bg-[#151311] border border-[#F5F2EC]/10 p-3.5 text-xs text-[#F5F2EC] placeholder-[#9B948A]/50 focus:outline-none focus:border-[#E8925A]"
+                  />
+                  <button
+                    disabled={voiceBusy || !sampleBatch.trim()}
+                    onClick={handleTrainSamples}
+                    className="rounded-xl bg-[#F5F2EC] hover:bg-[#E8925A] disabled:opacity-30 text-[#0D0C0B] font-semibold text-xs px-4 py-2 transition cursor-pointer"
                   >
-                    <span className="font-medium text-[#F5F2EC]">{label}</span>
-                    <span className="text-xs font-mono text-[#9B948A]">
-                      {desc}
-                    </span>
-                  </div>
-                ))}
+                    {voiceBusy ? "Analyzing..." : "Train on these samples"}
+                  </button>
+                </div>
+              </div>
+
+              {/* Anti-Ban Shield */}
+              <div className="space-y-5 pt-4 border-t border-[#F5F2EC]/8">
+                <div className="flex items-center justify-between">
+                  <h2 className="font-mono text-xs uppercase tracking-[0.18em] text-[#9B948A]">
+                    6-Layer Anti-Ban Shield
+                  </h2>
+                  <span className="font-mono text-xs text-[#4ADE80]">
+                    {data?.antiBan?.sentLastMinute ?? 0}/
+                    {data?.antiBan?.maxPerMinute ?? 6} min ·{" "}
+                    {data?.antiBan?.sentLastHour ?? 0}/
+                    {data?.antiBan?.maxPerHour ?? 40} hr
+                  </span>
+                </div>
+
+                <div className="divide-y divide-[#F5F2EC]/8 border-y border-[#F5F2EC]/8 text-xs">
+                  {[
+                    [
+                      "Linked WhatsApp",
+                      `${data?.workerStatus?.ownerName || "—"} (${data?.workerStatus?.ownerJid?.split("@")[0] || "offline"})`,
+                    ],
+                    [
+                      "Browser Fingerprint",
+                      "Standard Ubuntu Chrome (Stealth, zero bot metadata)",
+                    ],
+                    [
+                      "Human Pacing",
+                      "Reading pause + typing indicator + staggered reminders",
+                    ],
+                    [
+                      "Velocity Circuit Breaker",
+                      "6 msgs/min · 40 msgs/hr · 3s per-chat cooldown",
+                    ],
+                    [
+                      "Single-Instance Lock",
+                      data?.antiBan?.workerLockOwner || "Dedicated Render",
+                    ],
+                  ].map(([k, v]) => (
+                    <div
+                      key={k}
+                      className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1"
+                    >
+                      <span className="text-[#F5F2EC] font-medium">{k}</span>
+                      <span className="font-mono text-[#9B948A] break-all">
+                        {v}
+                      </span>
+                    </div>
+                  ))}
+                </div>
               </div>
             </div>
           )}
@@ -1617,9 +1540,9 @@ export default function IraAppPage() {
       </main>
 
       {/* ============================================================
-          MOBILE BOTTOM NAVIGATION BAR (App-Grade Ergonomics)
+          MOBILE 5-TAB BOTTOM BAR (Clean, Spacious, Zero Cramping)
          ============================================================ */}
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-[#0D0C0B]/92 backdrop-blur-xl border-t border-[#F5F2EC]/10 px-2 py-2 grid grid-cols-6 gap-1">
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-[#0D0C0B]/95 backdrop-blur-xl border-t border-[#F5F2EC]/10 px-2 py-2 grid grid-cols-5">
         {navItems.map((item) => {
           const Icon = item.icon;
           const active = section === item.id;
@@ -1632,9 +1555,7 @@ export default function IraAppPage() {
               }`}
             >
               <Icon className="h-4 w-4" />
-              <span className="text-[10px] font-medium truncate">
-                {item.label}
-              </span>
+              <span className="text-[10px] font-medium">{item.label}</span>
             </button>
           );
         })}

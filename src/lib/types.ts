@@ -18,8 +18,10 @@ export interface IncomingWhatsAppMessage {
   text: string;
   timestamp: number;
   mentionedJids: string[];
-  /** Map of JID or bareId -> display name resolved from group metadata / contacts */
+  /** Map of JID or bareId -> display name resolved from saved contacts / group metadata */
   mentionNames?: Record<string, string>;
+  /** Exact JIDs of participants in this group (matches group's addressingMode: @lid or @s.whatsapp.net) */
+  groupParticipantJids?: string[];
   quotedText?: string;
   quotedSenderJid?: string;
   quotedSenderName?: string;
@@ -102,6 +104,7 @@ export interface ChatMeta {
   isGroup: boolean;
   tone: ChatToneMode;
   participantNames?: Record<string, string>;
+  participantJids?: string[];
   messageCount?: number;
   lastMessagePreview?: string;
   lastSenderName?: string;

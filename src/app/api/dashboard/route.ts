@@ -6,8 +6,13 @@ import {
 } from "@/lib/ai-client";
 import { getAntiBanMetrics, setAntiBanPausedLocal } from "@/lib/anti-ban";
 import { getSessionFromRequest } from "@/lib/auth";
+import { loadContactBook, resolveSavedDisplayName } from "@/lib/contacts";
 import { importWhatsAppTxtExport } from "@/lib/history-sync";
-import { getAssistantName, getOwnerName } from "@/lib/mentions";
+import {
+  getAssistantName,
+  getOwnerName,
+  humanizeTextMentions,
+} from "@/lib/mentions";
 import {
   analyzeAndUpdateVoiceDna,
   ingestBulkStyleSamples,
@@ -36,8 +41,51 @@ export async function GET(req: NextRequest) {
   }
 
   try {
+    await loadContactBook(true);
     const newlyFired = await processDueReminders();
     const snapshot = await loadDashboardSnapshot();
+
+    // Auto-heal numeric LID / phone chatNames, senderNames, and @mentions using the persistent Contact Book!
+    const isNumeric = (s?: string) =>
+      !s || /^\+?\d{7,}$/.test(s.replace(/[\s\-()]/g, ""));
+
+    const healedChatsMeta: typeof snapshot.chatsMeta = {};
+    for (const [cid, meta] of Object.entries(snapshot.chatsMeta)) {
+      const resolved = !meta.isGroup ? resolveSavedDisplayName(cid) : undefined;
+      healedChatsMeta[cid] = {
+        ...meta,
+        name:
+          resolved && (isNumeric(meta.name) || meta.name === "Direct Chat")
+            ? resolved
+            : meta.name,
+        lastMessagePreview: meta.lastMessagePreview
+          ? humanizeTextMentions(meta.lastMessagePreview, meta.participantNames)
+          : undefined,
+      };
+    }
+
+    const healedLiveFeed = snapshot.liveFeed.map((item) => {
+      const meta = healedChatsMeta[item.chatId];
+      const resolvedChat =
+        (!item.isGroup && resolveSavedDisplayName(item.chatId)) ||
+        (meta?.name && !isNumeric(meta.name) ? meta.name : undefined) ||
+        item.chatName;
+      const resolvedSender =
+        !item.fromMe && isNumeric(item.senderName)
+          ? resolveSavedDisplayName(item.senderName) || item.senderName
+          : item.senderName;
+      return {
+        ...item,
+        chatName: resolvedChat,
+        senderName: resolvedSender,
+        text: humanizeTextMentions(item.text, meta?.participantNames),
+      };
+    });
+
+    const healedReminders = snapshot.reminders.map((r) => ({
+      ...r,
+      reminderMessage: humanizeTextMentions(r.reminderMessage, r.mentionNames),
+    }));
 
     return NextResponse.json({
       ok: true,
@@ -55,6 +103,9 @@ export async function GET(req: NextRequest) {
       },
       antiBan: snapshot.workerStatus.antiBan || getAntiBanMetrics(snapshot.settings.paused),
       ...snapshot,
+      chatsMeta: healedChatsMeta,
+      liveFeed: healedLiveFeed,
+      reminders: healedReminders,
     });
   } catch (err) {
     return NextResponse.json(

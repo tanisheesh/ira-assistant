@@ -2,7 +2,7 @@ import {
   calculateReminderStaggerMs,
   sleep,
 } from "./anti-ban";
-import { appendAssistantSignature } from "./mentions";
+import { appendAssistantSignature, humanizeTextMentions } from "./mentions";
 import {
   appendActivityLog,
   getAssistantSettings,
@@ -227,7 +227,7 @@ export async function fireReminderById(
     input: `${
       reminder.recurrence !== "none" ? `[${reminder.recurrence}] ` : ""
     }${reminder.taskDescription}`,
-    output: finalMessage,
+    output: humanizeTextMentions(finalMessage, reminder.mentionNames),
   });
 
   if (!delivered) {

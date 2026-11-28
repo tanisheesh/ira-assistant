@@ -133,8 +133,7 @@ export interface DashboardState {
 
 export type NavSection =
   | "overview"
+  | "chats"
   | "reminders"
-  | "tasks"
   | "memory"
-  | "voice"
-  | "shield";
+  | "setup";

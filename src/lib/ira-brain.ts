@@ -11,6 +11,7 @@ import {
   formatOutgoingMentions,
   getAssistantName,
   getOwnerName,
+  humanizeTextMentions,
   isAssistantOwnOutput,
   parseMentions,
 } from "./mentions";
@@ -397,10 +398,21 @@ export async function processIncomingMessage(
     ...(chatMeta?.participantNames || {}),
     ...(msg.mentionNames || {}),
   };
+  const groupParticipantJids =
+    msg.groupParticipantJids && msg.groupParticipantJids.length > 0
+      ? msg.groupParticipantJids
+      : chatMeta?.participantJids || [];
 
   const mentions = parseMentions(
     msg.text,
     msg.mentionedJids,
+    combinedMentionNames,
+    groupParticipantJids
+  );
+
+  // Give the LLM clean humanized text (e.g. "@Sam" instead of "@100000000000013") so it NEVER writes raw numbers!
+  const cleanHumanCommand = humanizeTextMentions(
+    commandPrompt,
     combinedMentionNames
   );
 
@@ -431,9 +443,10 @@ export async function processIncomingMessage(
   const mentionContextStr =
     mentions.length > 0
       ? mentions
-          .map(
-            (m) =>
-              `- Tag in text as "@${m.displayName || m.bareId}" (JID: ${m.jid}, BareID: ${m.bareId})`
+          .map((m) =>
+            m.displayName
+              ? `- Mention them as "@${m.displayName}" (System automatically turns "@${m.displayName}" into a real clickable blue WhatsApp tag — NEVER write raw digits!)`
+              : `- Mentioned user (tag as "@${m.bareId}")`
           )
           .join("\n")
       : "None mentioned";
@@ -570,9 +583,9 @@ JSON SCHEMA:
 }`;
 
   const userPrompt = `Command from ${ownerName} in "${resolvedChatName}":
-"${commandPrompt}"${
+"${cleanHumanCommand}"${
     msg.quotedText
-      ? `\n(Replying directly to quoted message from ${msg.quotedSenderName || "someone"}: "${msg.quotedText}")`
+      ? `\n(Replying directly to quoted message from ${msg.quotedSenderName || "someone"}: "${humanizeTextMentions(msg.quotedText, combinedMentionNames)}")`
       : ""
   }`;
 
@@ -629,7 +642,9 @@ JSON SCHEMA:
         const formattedReminderMsg = formatOutgoingMentions(
           decision.reminder.scheduledMessage,
           mentions,
-          mode
+          mode,
+          groupParticipantJids,
+          combinedMentionNames
         );
         const mentionNamesMap: Record<string, string> = {};
         for (const m of mentions) {
@@ -854,22 +869,40 @@ JSON SCHEMA:
       break;
   }
 
-  // Format mentions and ALWAYS attach `> Message from Ira, Tanish's Assistant`
-  const formattedOut = formatOutgoingMentions(replyBody, mentions, mode);
+  // Format outgoing mentions for WhatsApp socket (exact clickable blue tag!) AND clean display text for Dashboard logs!
+  const formattedOut = formatOutgoingMentions(
+    replyBody,
+    mentions,
+    mode,
+    groupParticipantJids,
+    combinedMentionNames
+  );
+  const formattedDisplay = formatOutgoingMentions(
+    replyBody,
+    mentions,
+    "display",
+    groupParticipantJids,
+    combinedMentionNames
+  );
   const finalReply = appendAssistantSignature(
     formattedOut.text,
     assistantName,
     ownerName
   );
+  const finalDisplayReply = appendAssistantSignature(
+    formattedDisplay.text,
+    assistantName,
+    ownerName
+  );
   const latencyMs = Date.now() - startTime;
 
-  // Store Ira's own reply in chat history too (as context for future turns!)
+  // Store Ira's own reply in chat history (humanized!) for future turns
   await appendChatHistory(
     msg.chatId,
     {
       senderName: `${ownerName} (${assistantName})`,
       senderJid: msg.senderJid,
-      text: formattedOut.text,
+      text: formattedDisplay.text,
       timestamp: new Date().toISOString(),
       fromMe: true,
     },
@@ -891,8 +924,8 @@ JSON SCHEMA:
                 : "command",
     chatId: msg.chatId,
     chatName: resolvedChatName,
-    input: msg.text,
-    output: finalReply,
+    input: humanizeTextMentions(msg.text, combinedMentionNames),
+    output: finalDisplayReply,
     latencyMs,
   });
 

@@ -560,15 +560,21 @@ export async function upsertChatMeta(
     isGroup: chatId.endsWith("@g.us"),
     tone: "auto" as ChatToneMode,
     participantNames: {},
+    participantJids: [],
     messageCount: 0,
     updatedAt: new Date().toISOString(),
   };
 
-  // Don't overwrite a resolved real name with a generic placeholder
+  // Never overwrite a real saved name with a numeric LID/phone or generic placeholder!
+  const isNumericOrPlaceholder = (s?: string) =>
+    !s ||
+    s === "Direct Chat" ||
+    s.startsWith("Group (") ||
+    /^\+?\d{7,}$/.test(s.replace(/[\s\-()]/g, ""));
+
   const nextName =
     patch.name &&
-    (!patch.name.startsWith("Group (") || existing.name.startsWith("Group (")) &&
-    (patch.name !== "Direct Chat" || existing.name === "Direct Chat")
+    (!isNumericOrPlaceholder(patch.name) || isNumericOrPlaceholder(existing.name))
       ? patch.name
       : existing.name;
 
@@ -580,6 +586,15 @@ export async function upsertChatMeta(
       ...(existing.participantNames || {}),
       ...(patch.participantNames || {}),
     },
+    participantJids:
+      patch.participantJids && patch.participantJids.length > 0
+        ? Array.from(
+            new Set([
+              ...(existing.participantJids || []),
+              ...patch.participantJids,
+            ])
+          )
+        : existing.participantJids || [],
     updatedAt: new Date().toISOString(),
   };
 
