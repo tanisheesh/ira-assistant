@@ -226,6 +226,23 @@ export async function fireReminderById(
     return { fired: false, reminder };
   }
 
+  const destinationChatId = reminder.targetChatId || reminder.chatId;
+  const finalMessage = appendAssistantSignature(reminder.reminderMessage);
+
+  const delivered = await dispatchWhatsAppMessage({
+    chatId: destinationChatId,
+    text: finalMessage,
+    mentions: reminder.mentionedJids,
+    isScheduled: true,
+  });
+
+  if (!delivered && destinationChatId !== "web_console@local") {
+    console.warn(
+      `[IraScheduler] Reminder ${reminder.id} delivery failed/refused — preserving pending occurrence for retry.`
+    );
+    return { fired: false, reminder };
+  }
+
   const occurrenceCount = (reminder.occurrenceCount || 0) + 1;
   const nextTriggerISO = computeNextRecurrenceISO(
     reminder.triggerAt,
@@ -245,16 +262,6 @@ export async function fireReminderById(
     await updateReminderStatus(reminder.id, "sent", { occurrenceCount });
   }
 
-  const destinationChatId = reminder.targetChatId || reminder.chatId;
-  const finalMessage = appendAssistantSignature(reminder.reminderMessage);
-
-  const delivered = await dispatchWhatsAppMessage({
-    chatId: destinationChatId,
-    text: finalMessage,
-    mentions: reminder.mentionedJids,
-    isScheduled: true,
-  });
-
   await appendActivityLog({
     type: "reminder_fired",
     chatId: destinationChatId,
@@ -264,12 +271,6 @@ export async function fireReminderById(
     }${reminder.taskDescription}`,
     output: humanizeTextMentions(finalMessage, reminder.mentionNames),
   });
-
-  if (!delivered) {
-    console.log(
-      `[IraScheduler] Reminder ${reminder.id} triggered (socket offline or simulator mode).`
-    );
-  }
 
   return { fired: true, reminder };
 }
