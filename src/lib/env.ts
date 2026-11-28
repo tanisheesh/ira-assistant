@@ -56,8 +56,12 @@ export function validateProductionEnv(): { ok: boolean; missing: string[] } {
   ) {
     missing.push("UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN");
   }
-  if (!process.env.GEMINI_API_KEY?.trim() && !process.env.GROQ_API_KEY?.trim()) {
-    missing.push("GEMINI_API_KEY or GROQ_API_KEY");
+  if (
+    !process.env.OPENROUTER_API_KEY?.trim() &&
+    !process.env.GROQ_API_KEY?.trim() &&
+    !process.env.GEMINI_API_KEY?.trim()
+  ) {
+    missing.push("OPENROUTER_API_KEY or GROQ_API_KEY");
   }
   return { ok: missing.length === 0, missing };
 }

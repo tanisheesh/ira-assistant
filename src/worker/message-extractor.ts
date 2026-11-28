@@ -24,6 +24,63 @@ export function isIgnoredChatJid(chatId?: string | null): boolean {
   );
 }
 
+/**
+ * Safely parses Baileys `messageTimestamp` (handles number, bigint, or protobuf Long objects).
+ */
+export function parseBaileysTimestampMs(rawTs: unknown, nowMs = Date.now()): number {
+  let num = NaN;
+  if (typeof rawTs === "number") {
+    num = rawTs;
+  } else if (typeof rawTs === "bigint") {
+    num = Number(rawTs);
+  } else if (rawTs && typeof rawTs === "object") {
+    const maybeLong = rawTs as { toNumber?: () => number; low?: number };
+    if (typeof maybeLong.toNumber === "function") {
+      num = maybeLong.toNumber();
+    } else if (typeof maybeLong.low === "number") {
+      num = maybeLong.low >>> 0;
+    } else {
+      num = Number(String(rawTs));
+    }
+  } else if (typeof rawTs === "string" && rawTs.trim()) {
+    num = Number(rawTs);
+  }
+
+  if (!Number.isFinite(num) || num <= 0) return nowMs;
+  return num < 1e12 ? num * 1000 : num;
+}
+
+/**
+ * Distinguishes offline/reconnect catch-up messages from real-time live messages.
+ *
+ * Critical Multi-Device rule: Baileys frequently emits live `fromMe` messages sent from
+ * the owner's primary phone/desktop with `type: "append"` (especially after reconnects).
+ * Treating fresh post-connect `fromMe` appends (<60s old) as live prevents silent drops
+ * while still blocking all offline catch-up history replays!
+ */
+export function isHistoricalCatchupMessage(params: {
+  upsertType: string;
+  fromMe: boolean;
+  msgTimestampMs: number;
+  connectedAtMs: number;
+  nowMs?: number;
+}): boolean {
+  const nowMs = params.nowMs ?? Date.now();
+  const ageMs = nowMs - params.msgTimestampMs;
+
+  if (ageMs > 90_000) return true;
+  if (params.upsertType === "notify") return false;
+  if (params.upsertType === "append") {
+    const isFreshLiveOwnerMessage =
+      params.fromMe &&
+      params.connectedAtMs > 0 &&
+      params.msgTimestampMs >= params.connectedAtMs - 5_000 &&
+      ageMs <= 60_000;
+    return !isFreshLiveOwnerMessage;
+  }
+  return true;
+}
+
 export function extractMessageDetails(message?: proto.IMessage | null): ExtractedMessageDetails {
   if (!message) {
     return {

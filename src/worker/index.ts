@@ -91,7 +91,12 @@ import {
 } from "./group-sync";
 import { createWorkerHttpServer } from "./http-bridge";
 import { extractLiveMediaAttachments } from "./media-handler";
-import { extractMessageDetails, isIgnoredChatJid } from "./message-extractor";
+import {
+  extractMessageDetails,
+  isHistoricalCatchupMessage,
+  isIgnoredChatJid,
+  parseBaileysTimestampMs,
+} from "./message-extractor";
 
 const logger = pino({ level: "silent" });
 const workerStartTime = Date.now();
@@ -105,6 +110,7 @@ let totalReconnects = 0;
 let hasWorkerLock = false;
 let isShuttingDown = false;
 let lastSocketEventAt = Date.now();
+let connectedAtMs = 0;
 let totalMessagesRead = 0;
 let lastMessageReadAt: string | null = null;
 let statusMetricsDirty = false;
@@ -443,6 +449,7 @@ async function startWhatsAppWorker() {
 
     if (connection === "open") {
       reconnectAttempts = 0;
+      connectedAtMs = Date.now();
       const ownerJid = sock.user?.id ? jidNormalizedUser(sock.user.id) : null;
       const ownerLid = sock.user?.lid ? jidNormalizedUser(sock.user.lid) : null;
       const ownerName = sock.user?.name || getOwnerName();
@@ -560,12 +567,16 @@ async function startWhatsAppWorker() {
         const fromMe = Boolean(msg.key.fromMe);
         const isGroup = chatId.endsWith("@g.us");
 
-        const msgTimestampMs =
-          typeof msg.messageTimestamp === "number" ? msg.messageTimestamp * 1000 : Date.now();
+        const msgTimestampMs = parseBaileysTimestampMs(msg.messageTimestamp);
         const msgTimestampIso = new Date(msgTimestampMs).toISOString();
 
-        // Bug #3 Fix: Messages from `append` OR older than 90s are historical catch-up -> NEVER auto-reply!
-        const isHistoricalCatchup = type !== "notify" || Date.now() - msgTimestampMs > 90_000;
+        // Distinguish offline catch-up from fresh live `fromMe` phone/desktop appends!
+        const isHistoricalCatchup = isHistoricalCatchupMessage({
+          upsertType: type,
+          fromMe,
+          msgTimestampMs,
+          connectedAtMs,
+        });
 
         // Cross-link LID <-> PN whenever WhatsApp provides both
         if (msg.key.senderLid && msg.key.senderPn) {
@@ -801,6 +812,18 @@ async function startWhatsAppWorker() {
             quotedMsg: result.shouldQuoteOriginal ? msg : undefined,
             bypassPauseCheck:
               result.actionTaken === "pause_assistant" || result.actionTaken === "resume_assistant",
+          });
+        } else if (
+          fromMe &&
+          details.text &&
+          new RegExp(`\\b${assistantName}\\b`, "i").test(details.text)
+        ) {
+          appLogger.info("IraWorker", "Skipped owner wake message", {
+            upsertType: type,
+            isHistoricalCatchup,
+            paused: Boolean(result.paused),
+            ageMs: Date.now() - msgTimestampMs,
+            chatName: sanitizeLogValue(chatName, 40),
           });
         }
       } catch (err) {
