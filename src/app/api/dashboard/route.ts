@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getFastModelName, getPrimaryModelName, isAIConfigured } from "@/lib/ai-client";
+import {
+  getFastModelName,
+  getPaidAiUsageToday,
+  getPrimaryModelName,
+  isAIConfigured,
+} from "@/lib/ai-client";
 import { getAntiBanMetrics } from "@/lib/anti-ban";
 import { getSessionFromRequest } from "@/lib/auth";
 import { loadContactBook, resolveFormattedPhone, resolveSavedDisplayName } from "@/lib/contacts";
@@ -43,7 +48,10 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ ok: true, chatId: chatHistoryId, meta, messages });
     }
 
-    const snapshot = await loadDashboardSnapshot();
+    const [snapshot, paidAiUsage] = await Promise.all([
+      loadDashboardSnapshot(),
+      getPaidAiUsageToday(),
+    ]);
     const healedChatsMeta: typeof snapshot.chatsMeta = Object.create(null);
 
     for (const [cid, meta] of Object.entries(snapshot.chatsMeta)) {
@@ -116,6 +124,7 @@ export async function GET(req: NextRequest) {
         qstashConfigured: Boolean(process.env.QSTASH_TOKEN),
       },
       antiBan: snapshot.workerStatus.antiBan || getAntiBanMetrics(snapshot.settings.paused),
+      paidAiUsage,
       ...snapshot,
       chatsMeta: healedChatsMeta,
       liveFeed: healedLiveFeed,

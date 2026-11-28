@@ -62,6 +62,10 @@ export interface DashboardState {
     lastSendAt: string | null;
     workerLockOwner: string | null;
   };
+  paidAiUsage?: {
+    used: number;
+    limit: number;
+  };
   workerStatus: {
     state: "connected" | "connecting" | "qr_ready" | "disconnected" | "standby";
     qrDataUrl?: string | null;
