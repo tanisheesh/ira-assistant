@@ -1,0 +1,64 @@
+# Changelog
+
+All notable changes to **Ira** are documented here.
+
+This format is based on [Keep a Changelog](https://keepachangelog.com), and releases follow [Semantic Versioning](https://semver.org).
+
+---
+
+## [Unreleased]
+
+### ✨ Added
+- Grounded Privacy Policy (`/privacy`), Terms of Use (`/terms`), real HTTP `404` (`not-found.tsx`), error boundary (`error.tsx`), `/sitemap.xml`, `/llms.txt`, `/indexnow-key.txt`, and AI-crawler-friendly `/robots.txt`
+- Full `setup-toolkit` documentation suite (`AGENTS.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `ACCESSIBILITY.md`, `CHANGELOG.md`, and `docs/`) plus GitHub Sponsors (`FUNDING.yml`), PR template, and automated `seo-ping.yml` workflow
+
+---
+
+## [2.0.0] — 2026-11-29
+
+### ✨ Added
+- **Zero-Trace Privacy Sync:** Real-time sync for WhatsApp Delete-for-Me, Delete-for-Everyone (`REVOKE`), Clear Chat (`clearChatAction`), Delete Chat (`chats.delete`), and Ira's own sent replies across linked `@lid` / `@s.whatsapp.net` aliases, plus 1-click Dashboard `Wipe trace` and WhatsApp `ira forget chat`
+- **Scoped GitHub PR Engine:** Autonomous 2-minute watcher for `introbotai/*` PR reviewer assignments, reviewer swaps, and re-requests with clickable `@reviewer` mentions in `INT: Introbot Tech Team`, plus private Self-Chat pings on `APPROVED`, `CHANGES_REQUESTED`, and CI failures
+- **Conversational Brain v5:** Split-brain OpenRouter (`anthropic/claude-haiku-4.5`) + free Groq (`openai/gpt-oss-20b` / `120b` + `whisper-large-v3-turbo`), relative time & elapsed-gap context, deterministic anti-repeat/quality guard, hard loyalty & addressee clarity, WhatsApp Markdown normalization, and instant command fast-paths
+- **Obsidian Web Command Center:** Dark-only UI with compressed studio WebP portraits (`-94%` payload), single-scroll Chats directory, toast feedback, target WhatsApp chat picker on manual reminders, Morning Brief time picker, JSON backup export, and Focus Mode auto-expiry missed-ping digests
+- **Observability & API Docs:** Live `GET /api/health` contract, OpenAPI 3.1 spec (`/api/openapi.json`), Scalar `/api-docs` viewer, and dynamic `<SiteFooter />`
+
+### 🎊 Improved
+- Eliminated Redis polling bandwidth bloat via 5-minute contact-book caching, visibility-aware 15s dashboard polling, and non-blocking `SCAN` session cleanup
+- Pruned empty 0-message phantom chat stubs automatically on worker boot and stopped creating metadata entries for empty chats
+- Persisted weekly memory compaction timestamp in Redis across worker restarts and added 60s `chatsMeta` refresh TTL for live Dashboard edits
+
+### 🐛 Fixed
+- Handled fresh post-connect `fromMe` WhatsApp `append` messages and protobuf `Long` timestamps so live owner commands are never silently dropped
+- Closed Baileys socket cleanly with key-settle wait before `SIGTERM` exit to prevent Signal ratchet `Bad MAC` errors across redeploys
+- Fixed 1st-person female Hindi verb sanitizer so 2nd/3rd-person male verbs are never misgendered, and stopped `extractSpeakerTargetBurst` behind Ira's last reply
+- Routed `"remind him ..."` phrases without a future time/delay to conversational reply instead of creating unintended timers
+
+### 🔒 Security
+- Enforced fail-closed `BRIDGE_SECRET` (`crypto.timingSafeEqual`) and production `AUTH_SECRET`, allowlisted Email OTP login with HMAC-SHA256 HttpOnly sessions, Zod boundary validation, Upstash sliding-window IP rate limits, and CSP + 5 HTTP security headers
+- Added Redis-persisted Anti-Ban velocity caps (`5/min`, `35/hr`, `150/day`, `4s` per-chat cooldown), 24h cached group hydration, conditional history sync, and saved-contacts-only Focus away replies
+
+### ♻️ Changed
+- Modularized core backend into `src/lib/store/` (`redis-core`, `chats-store`), `src/lib/ai/` (`budget`, `multimodal`), `src/lib/brain/` (`action-handlers`, `quality-guard`, `schemas`), `src/lib/history-txt-parser.ts`, and `src/worker/` (`group-sync`, `media-handler`, `http-bridge`, `message-extractor`)
+
+### 💀 Removed
+- Removed `three` and the 3D `.glb` mannequin in favor of compressed studio WebP portraits
+- Removed depleted `GEMINI_API_KEY` from production hosts in favor of clean OpenRouter → Groq fallback
+
+---
+
+[Unreleased]: https://github.com/tanisheesh/ira-assistant/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/tanisheesh/ira-assistant/releases/tag/v2.0.0
+
+---
+
+<div align="center">
+
+<h3>Tanish Poddar</h3>
+
+<a href="https://tanisheesh.in"><img src="https://img.shields.io/badge/Website-tanisheesh.in-111111?style=flat-square&logo=googlechrome&logoColor=white" alt="Website"></a>
+<a href="https://linkedin.com/in/tanisheesh"><img src="https://img.shields.io/badge/LinkedIn-tanisheesh-0A66C2?style=flat-square&logo=linkedin&logoColor=white" alt="LinkedIn"></a>
+<a href="https://github.com/tanisheesh"><img src="https://img.shields.io/badge/GitHub-tanisheesh-181717?style=flat-square&logo=github&logoColor=white" alt="GitHub"></a>
+<a href="mailto:hi@tanisheesh.in"><img src="https://img.shields.io/badge/Email-hi%40tanisheesh.in-EA4335?style=flat-square&logo=gmail&logoColor=white" alt="Email"></a>
+
+</div>
