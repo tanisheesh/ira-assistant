@@ -25,6 +25,11 @@ import {
 import { DashboardState, NavSection } from "@/components/DashboardTypes";
 import { Ira3DModel } from "@/components/Ira3DModel";
 import { LoginGate } from "@/components/LoginGate";
+import {
+  ActionDialog,
+  ActionDialogConfig,
+} from "@/components/ui/action-dialog";
+import { SiteFooter } from "@/components/ui/site-footer";
 
 interface WebReply {
   id: string;
@@ -108,6 +113,9 @@ export default function IraAppPage() {
   const [newRemRec, setNewRemRec] = useState<"none" | "daily" | "weekdays" | "weekly">("none");
   const [newTaskTitle, setNewTaskTitle] = useState("");
   const [compacting, setCompacting] = useState(false);
+  const [dialogConfig, setDialogConfig] = useState<ActionDialogConfig | null>(
+    null
+  );
 
   // Memory search + pagination + sync
   const [memFilter, setMemFilter] = useState<string>("all");
@@ -166,9 +174,16 @@ export default function IraAppPage() {
 
   useEffect(() => {
     if (!authenticated) return;
-    fetchDashboard();
-    const t = setInterval(fetchDashboard, 6000);
-    return () => clearInterval(t);
+    const initialTimer = setTimeout(() => {
+      void fetchDashboard();
+    }, 0);
+    const t = setInterval(() => {
+      void fetchDashboard();
+    }, 6000);
+    return () => {
+      clearTimeout(initialTimer);
+      clearInterval(t);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authenticated]);
 
@@ -271,12 +286,7 @@ export default function IraAppPage() {
     setMemContent("");
   };
 
-  const handleStartFullHistorySync = async () => {
-    if (syncBusy) return;
-    const confirmed = window.confirm(
-      "This generates a fresh WhatsApp QR code so your phone streams ALL past chats & saved contact names A-to-Z into Ira. Continue?"
-    );
-    if (!confirmed) return;
+  const executeFullHistorySync = async () => {
     setSyncBusy(true);
     setSyncNotice(null);
     try {
@@ -295,6 +305,18 @@ export default function IraAppPage() {
     } finally {
       setSyncBusy(false);
     }
+  };
+
+  const handleStartFullHistorySync = () => {
+    if (syncBusy) return;
+    setDialogConfig({
+      mode: "confirm",
+      title: "Start Full A-to-Z History Sync?",
+      description:
+        "This generates a fresh WhatsApp QR code so your phone streams all past chats and saved contact names A-to-Z into Ira.",
+      confirmLabel: "Generate Fresh QR",
+      onConfirm: executeFullHistorySync,
+    });
   };
 
   const handleUploadTxtExport = async (
@@ -363,11 +385,20 @@ export default function IraAppPage() {
     }
   };
 
-  const handleRenameChat = async (chatId: string, currentName: string) => {
-    const next = window.prompt("Save contact name for this chat:", currentName);
-    if (!next || !next.trim() || next.trim() === currentName) return;
-    await patchDashboard("rename_chat", {
-      payload: { chatId, name: next.trim() },
+  const handleRenameChat = (chatId: string, currentName: string) => {
+    setDialogConfig({
+      mode: "prompt",
+      title: "Save contact name",
+      description: "Update the saved display name for this chat across Ira.",
+      initialValue: currentName,
+      placeholder: "Contact name",
+      confirmLabel: "Save Name",
+      onConfirm: async (next) => {
+        if (!next || next === currentName) return;
+        await patchDashboard("rename_chat", {
+          payload: { chatId, name: next },
+        });
+      },
     });
   };
 
@@ -413,12 +444,20 @@ export default function IraAppPage() {
     setNewRemTime("");
   };
 
-  const handleEditReminder = async (id: string, currentTask: string) => {
-    const nextTask = window.prompt("Edit reminder description:", currentTask);
-    if (!nextTask || !nextTask.trim()) return;
-    await patchDashboard("edit_reminder", {
-      id,
-      payload: { taskDescription: nextTask.trim() },
+  const handleEditReminder = (id: string, currentTask: string) => {
+    setDialogConfig({
+      mode: "prompt",
+      title: "Edit reminder description",
+      initialValue: currentTask,
+      placeholder: "Reminder description",
+      confirmLabel: "Update Reminder",
+      onConfirm: async (nextTask) => {
+        if (!nextTask || nextTask === currentTask) return;
+        await patchDashboard("edit_reminder", {
+          id,
+          payload: { taskDescription: nextTask },
+        });
+      },
     });
   };
 
@@ -1854,9 +1893,16 @@ export default function IraAppPage() {
                 </div>
               </div>
             )}
+
+            <SiteFooter apiDocsHref="/api-docs" className="mt-10 px-0" />
           </div>
         </main>
       </div>
+
+      <ActionDialog
+        config={dialogConfig}
+        onClose={() => setDialogConfig(null)}
+      />
 
       {/* ============================================================
           SLIDE-OVER FULL CHAT THREAD & DOSSIER DRAWER

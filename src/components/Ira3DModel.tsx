@@ -30,7 +30,10 @@ export function Ira3DModel({
 }: Ira3DModelProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const statusRef = useRef(status);
-  statusRef.current = status;
+
+  useEffect(() => {
+    statusRef.current = status;
+  }, [status]);
 
   const [loadingPct, setLoadingPct] = useState(0);
   const [loaded, setLoaded] = useState(false);
@@ -51,7 +54,7 @@ export function Ira3DModel({
         powerPreference: "high-performance",
       });
     } catch {
-      setLoadError("WebGL unavailable");
+      queueMicrotask(() => setLoadError("WebGL unavailable"));
       return;
     }
 
