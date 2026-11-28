@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { LogOut, Pause, Play } from "lucide-react";
+import { Download, LogOut, Pause, Play } from "lucide-react";
 import { DashboardState } from "./dashboard-types";
 
 interface SetupTabProps {
@@ -18,6 +18,8 @@ interface SetupTabProps {
   onTogglePause: () => Promise<void>;
   onToggleFocus: () => Promise<void>;
   onToggleMorningBrief: () => Promise<void>;
+  onUpdateMorningBriefTime: (hour: number, minute: number) => Promise<void>;
+  onExportBackup: () => Promise<void>;
   onLogout: () => Promise<void>;
 }
 
@@ -35,10 +37,17 @@ export function SetupTab({
   onTogglePause,
   onToggleFocus,
   onToggleMorningBrief,
+  onUpdateMorningBriefTime,
+  onExportBackup,
   onLogout,
 }: SetupTabProps) {
   const [sampleBatch, setSampleBatch] = useState("");
   const [voiceBusy, setVoiceBusy] = useState(false);
+  const currentBriefTime = `${String(data?.morningBrief?.hour ?? 8).padStart(2, "0")}:${String(
+    data?.morningBrief?.minute ?? 30
+  ).padStart(2, "0")}`;
+  const [briefTimeDraft, setBriefTimeDraft] = useState<string | null>(null);
+  const effectiveBriefTime = briefTimeDraft ?? currentBriefTime;
 
   const handleSave = async () => {
     setVoiceBusy(true);
@@ -201,26 +210,56 @@ export function SetupTab({
             </button>
           </div>
 
-          {/* Morning Brief */}
-          <div className="flex items-center justify-between gap-3 pt-3 border-t border-white/[0.06]">
-            <div>
-              <div className="text-sm font-medium text-[#F5F4F0]">Daily Morning Brief</div>
-              <p className="text-xs tabular-nums text-[#8B8A84] mt-0.5">
-                Self-Chat at {String(data?.morningBrief?.hour ?? 8).padStart(2, "0")}:
-                {String(data?.morningBrief?.minute ?? 30).padStart(2, "0")} IST
-              </p>
+          {/* Morning Brief + Editable Time */}
+          <div className="space-y-2.5 pt-3 border-t border-white/[0.06]">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <div className="text-sm font-medium text-[#F5F4F0]">Daily Morning Brief</div>
+                <p className="text-xs tabular-nums text-[#8B8A84] mt-0.5">
+                  Auto-sent to Self-Chat at {currentBriefTime} IST
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void onToggleMorningBrief()}
+                className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
+                  (data?.morningBrief?.enabled ?? true)
+                    ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
+                    : "bg-[#141417] border border-white/[0.1] text-[#8B8A84]"
+                }`}
+              >
+                {(data?.morningBrief?.enabled ?? true) ? "Enabled" : "Off"}
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => void onToggleMorningBrief()}
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
-                (data?.morningBrief?.enabled ?? true)
-                  ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
-                  : "bg-[#141417] border border-white/[0.1] text-[#8B8A84]"
-              }`}
-            >
-              {(data?.morningBrief?.enabled ?? true) ? "Enabled" : "Off"}
-            </button>
+            <div className="flex items-center gap-2">
+              <label htmlFor="morning-brief-time" className="font-mono text-[11px] text-[#8B8A84]">
+                Time (IST):
+              </label>
+              <input
+                id="morning-brief-time"
+                type="time"
+                value={effectiveBriefTime}
+                onChange={(e) => setBriefTimeDraft(e.target.value)}
+                className="h-7 rounded-md bg-[#141417] border border-white/[0.1] px-2 text-xs font-mono text-[#F5F4F0]"
+              />
+              {briefTimeDraft && briefTimeDraft !== currentBriefTime ? (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const [hStr, mStr] = briefTimeDraft.split(":");
+                    const h = Number(hStr);
+                    const m = Number(mStr);
+                    if (Number.isFinite(h) && Number.isFinite(m)) {
+                      await onUpdateMorningBriefTime(h, m);
+                      setBriefTimeDraft(null);
+                    }
+                  }}
+                  className="h-7 px-2.5 rounded-md bg-[#F5F4F0] hover:bg-[#E8925A] text-[#09090B] text-[11px] font-semibold cursor-pointer"
+                >
+                  Save
+                </button>
+              ) : null}
+            </div>
           </div>
 
           <p className="font-mono text-[10px] text-[#8B8A84] pt-2">
@@ -265,24 +304,43 @@ export function SetupTab({
           </div>
         </section>
 
-        {/* Account & Sign Out */}
-        <section className="p-5 sm:p-6 flex items-center justify-between gap-4">
-          <div className="min-w-0">
-            <div className="font-mono text-[10px] uppercase tracking-wider text-[#8B8A84]">
-              Signed-in Owner
+        {/* Data Backup & Account Sign Out */}
+        <section className="p-5 sm:p-6 space-y-4">
+          <div className="flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              <div className="text-sm font-medium text-[#F5F4F0]">Export Ira Backup</div>
+              <p className="text-xs text-[#8B8A84] mt-0.5">
+                Download memories, dossiers, reminders, tasks &amp; Voice DNA as JSON.
+              </p>
             </div>
-            <div className="text-sm font-medium text-[#F5F4F0] truncate mt-0.5">
-              {ownerEmail || "Authorized Owner"}
-            </div>
+            <button
+              type="button"
+              onClick={() => void onExportBackup()}
+              className="h-8 px-3 rounded-md border border-white/[0.12] bg-[#141417] hover:bg-[#1C1C20] text-[#F5F4F0] text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+            >
+              <Download className="h-3.5 w-3.5 text-[#E8925A]" aria-hidden="true" />
+              <span>Export JSON</span>
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => void onLogout()}
-            className="h-8 px-3 rounded-md border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
-          >
-            <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Sign out</span>
-          </button>
+
+          <div className="pt-4 border-t border-white/[0.06] flex items-center justify-between gap-4">
+            <div className="min-w-0">
+              <div className="font-mono text-[10px] uppercase tracking-wider text-[#8B8A84]">
+                Signed-in Owner
+              </div>
+              <div className="text-sm font-medium text-[#F5F4F0] truncate mt-0.5">
+                {ownerEmail || "Authorized Owner"}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => void onLogout()}
+              className="h-8 px-3 rounded-md border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0"
+            >
+              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Sign out</span>
+            </button>
+          </div>
         </section>
       </div>
     </div>

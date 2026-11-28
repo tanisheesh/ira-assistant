@@ -13,6 +13,7 @@ import { ActionDialog, ActionDialogConfig } from "@/components/ui/action-dialog"
 import { DashboardSkeleton } from "@/components/ui/dashboard-skeleton";
 import { ErrorBanner } from "@/components/ui/error-banner";
 import { SiteFooter } from "@/components/ui/site-footer";
+import { ToastBanner } from "@/components/ui/toast-banner";
 import { useDashboard } from "@/hooks/use-dashboard";
 
 export default function IraCommandCenter() {
@@ -180,8 +181,12 @@ export default function IraCommandCenter() {
               reminders={d.data?.reminders || []}
               tasks={d.data?.tasks || []}
               expenses={d.data?.expenses || []}
+              chats={allChats}
               firingId={d.firingId}
-              onCreateReminder={(payload) => d.patchDashboard("create_reminder", { payload })}
+              onCreateReminder={async (payload) => {
+                await d.patchDashboard("create_reminder", { payload });
+                d.showToast("Reminder scheduled");
+              }}
               onEditReminder={(id, currentTask) =>
                 setDialogConfig({
                   mode: "prompt",
@@ -248,21 +253,39 @@ export default function IraCommandCenter() {
                   payload: { voiceDna: d.voiceDraft },
                 });
                 d.setVoiceDirty(false);
+                d.showToast("Voice DNA saved");
               }}
-              onReanalyzeStyle={() => d.patchDashboard("reanalyze_style")}
-              onTrainSamples={(samplesText) =>
-                d.patchDashboard("train_style_samples", { payload: { samplesText } })
-              }
+              onReanalyzeStyle={async () => {
+                await d.patchDashboard("reanalyze_style");
+                d.showToast("Voice DNA re-analyzed");
+              }}
+              onTrainSamples={async (samplesText) => {
+                await d.patchDashboard("train_style_samples", { payload: { samplesText } });
+                d.showToast("Style samples trained");
+              }}
               onUpdateDefaultTone={(defaultTone) =>
                 d.patchDashboard("update_persona", { payload: { defaultTone } })
               }
-              onTogglePause={handleTogglePause}
-              onToggleFocus={handleToggleFocus}
+              onTogglePause={async () => {
+                await handleTogglePause();
+                d.showToast(isPaused ? "Ira resumed" : "Ira paused");
+              }}
+              onToggleFocus={async () => {
+                await handleToggleFocus();
+                d.showToast(d.data?.focusMode?.active ? "Focus mode off" : "Focus mode ON (2h)");
+              }}
               onToggleMorningBrief={() =>
                 d.patchDashboard("update_morning_brief", {
                   payload: { enabled: !(d.data?.morningBrief?.enabled ?? true) },
                 })
               }
+              onUpdateMorningBriefTime={async (hour, minute) => {
+                await d.patchDashboard("update_morning_brief", {
+                  payload: { hour, minute },
+                });
+                d.showToast("Morning brief schedule updated");
+              }}
+              onExportBackup={d.handleExportBackup}
               onLogout={d.handleLogout}
             />
           ) : null}
@@ -272,6 +295,7 @@ export default function IraCommandCenter() {
       </div>
 
       <ActionDialog config={dialogConfig} onClose={() => setDialogConfig(null)} />
+      <ToastBanner message={d.toastMessage} onClose={() => d.setToastMessage(null)} />
     </div>
   );
 }

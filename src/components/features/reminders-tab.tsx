@@ -9,11 +9,14 @@ interface RemindersTabProps {
   reminders: DashboardState["reminders"];
   tasks: DashboardState["tasks"];
   expenses: NonNullable<DashboardState["expenses"]>;
+  chats: Array<{ chatId: string; name: string; isGroup: boolean }>;
   firingId: string | null;
   onCreateReminder: (payload: {
     taskDescription: string;
     triggerAt: string;
     recurrence: "none" | "daily" | "weekdays" | "weekly";
+    chatId?: string;
+    chatName?: string;
   }) => Promise<void>;
   onEditReminder: (id: string, currentTask: string) => void;
   onFireReminder: (id: string) => Promise<void>;
@@ -28,6 +31,7 @@ export function RemindersTab({
   reminders,
   tasks,
   expenses,
+  chats,
   firingId,
   onCreateReminder,
   onEditReminder,
@@ -41,6 +45,7 @@ export function RemindersTab({
   const [newRemTask, setNewRemTask] = useState("");
   const [newRemTime, setNewRemTime] = useState("");
   const [newRemRec, setNewRemRec] = useState<"none" | "daily" | "weekdays" | "weekly">("none");
+  const [newRemChatId, setNewRemChatId] = useState("");
   const [newTaskTitle, setNewTaskTitle] = useState("");
 
   const pendingReminders = reminders.filter((r) => r.status === "pending");
@@ -50,10 +55,13 @@ export function RemindersTab({
   const handleReminderSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newRemTask.trim() || !newRemTime) return;
+    const selectedChat = chats.find((c) => c.chatId === newRemChatId);
     await onCreateReminder({
       taskDescription: newRemTask.trim(),
       triggerAt: new Date(newRemTime).toISOString(),
       recurrence: newRemRec,
+      chatId: selectedChat?.chatId,
+      chatName: selectedChat?.name,
     });
     setNewRemTask("");
     setNewRemTime("");
@@ -75,41 +83,59 @@ export function RemindersTab({
             Scheduled Reminders ({pendingReminders.length} pending)
           </h2>
 
-          <form onSubmit={handleReminderSubmit} className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-            <input
-              aria-label="New reminder description"
-              type="text"
-              value={newRemTask}
-              onChange={(e) => setNewRemTask(e.target.value)}
-              placeholder="New personal reminder..."
-              className="sm:col-span-5 h-9 rounded-md bg-[#141417] border border-white/[0.1] px-3 text-xs text-[#F5F4F0] placeholder:text-[#8B8A84] focus:border-[#E8925A]"
-            />
-            <input
-              aria-label="Reminder date and time"
-              type="datetime-local"
-              value={newRemTime}
-              onChange={(e) => setNewRemTime(e.target.value)}
-              className="sm:col-span-3 h-9 rounded-md bg-[#141417] border border-white/[0.1] px-2.5 text-xs text-[#F5F4F0] focus:border-[#E8925A]"
-            />
-            <select
-              aria-label="Reminder recurrence"
-              value={newRemRec}
-              onChange={(e) =>
-                setNewRemRec(e.target.value as "none" | "daily" | "weekdays" | "weekly")
-              }
-              className="sm:col-span-2 h-9 rounded-md bg-[#141417] border border-white/[0.1] px-2 text-xs text-[#F5F4F0]"
-            >
-              <option value="none">Once</option>
-              <option value="daily">Daily</option>
-              <option value="weekdays">Weekdays</option>
-              <option value="weekly">Weekly</option>
-            </select>
-            <button
-              type="submit"
-              className="sm:col-span-2 h-9 rounded-md bg-[#F5F4F0] hover:bg-[#E8925A] text-[#09090B] font-semibold text-xs px-3 flex items-center justify-center gap-1 transition-colors cursor-pointer"
-            >
-              <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add
-            </button>
+          <form onSubmit={handleReminderSubmit} className="space-y-2">
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+              <input
+                aria-label="New reminder description"
+                type="text"
+                value={newRemTask}
+                onChange={(e) => setNewRemTask(e.target.value)}
+                placeholder="New reminder..."
+                className="sm:col-span-7 h-9 rounded-md bg-[#141417] border border-white/[0.1] px-3 text-xs text-[#F5F4F0] placeholder:text-[#8B8A84] focus:border-[#E8925A]"
+              />
+              <select
+                aria-label="Target WhatsApp chat"
+                value={newRemChatId}
+                onChange={(e) => setNewRemChatId(e.target.value)}
+                className="sm:col-span-5 h-9 rounded-md bg-[#141417] border border-white/[0.1] px-2.5 text-xs text-[#F5F4F0]"
+              >
+                <option value="">Deliver to: Personal Self-Chat</option>
+                {chats.slice(0, 60).map((c) => (
+                  <option key={c.chatId} value={c.chatId}>
+                    {c.isGroup ? "[Group] " : ""}
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+              <input
+                aria-label="Reminder date and time"
+                type="datetime-local"
+                value={newRemTime}
+                onChange={(e) => setNewRemTime(e.target.value)}
+                className="sm:col-span-6 h-9 rounded-md bg-[#141417] border border-white/[0.1] px-2.5 text-xs text-[#F5F4F0] focus:border-[#E8925A]"
+              />
+              <select
+                aria-label="Reminder recurrence"
+                value={newRemRec}
+                onChange={(e) =>
+                  setNewRemRec(e.target.value as "none" | "daily" | "weekdays" | "weekly")
+                }
+                className="sm:col-span-3 h-9 rounded-md bg-[#141417] border border-white/[0.1] px-2 text-xs text-[#F5F4F0]"
+              >
+                <option value="none">Once</option>
+                <option value="daily">Daily</option>
+                <option value="weekdays">Weekdays</option>
+                <option value="weekly">Weekly</option>
+              </select>
+              <button
+                type="submit"
+                className="sm:col-span-3 h-9 rounded-md bg-[#F5F4F0] hover:bg-[#E8925A] text-[#09090B] font-semibold text-xs px-3 flex items-center justify-center gap-1 transition-colors cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add Reminder
+              </button>
+            </div>
           </form>
         </div>
 
