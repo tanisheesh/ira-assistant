@@ -370,17 +370,18 @@ async function startWhatsAppWorker() {
   activeClearSession = clearSession;
   const { version } = await fetchLatestBaileysVersion();
 
-  // Match WhatsApp handshake subplatform strictly to how this session was registered:
-  // - Fresh QR link (unregistered) OR already flagged as Desktop full-sync -> Desktop + syncFullHistory: true
-  // - Legacy existing Web-registered session -> Web + syncFullHistory: false (avoids HTTP 428 subplatform mismatch until user clicks "Sync All Past Chats")
+  // Match WhatsApp handshake subplatform strictly to how this session was paired:
+  // NOTE: In Baileys QR sessions, `Boolean(state.creds.me?.id)` indicates an already-paired session!
+  // - Fresh QR link (`!isAlreadyPaired`) OR already flagged as Desktop full-sync -> Desktop + syncFullHistory: true
+  // - Legacy existing Web-paired session -> Web + syncFullHistory: false (avoids HTTP 428 subplatform mismatch until user clicks "Sync All Past Chats")
+  const isAlreadyPaired = Boolean(state.creds.me?.id);
   const storedFullSyncFlag = await redisCommand<string>([
     "GET",
     "ira:wa_auth:v2:desktop_full_sync",
   ]);
-  const useDesktopFullSync =
-    !state.creds.registered || storedFullSyncFlag === "1";
+  const useDesktopFullSync = !isAlreadyPaired || storedFullSyncFlag === "1";
 
-  if (!state.creds.registered) {
+  if (!isAlreadyPaired) {
     await redisCommand(["SET", "ira:wa_auth:v2:desktop_full_sync", "1"]);
   }
 
@@ -629,7 +630,7 @@ async function startWhatsAppWorker() {
       }
 
       const isQrWaitingTimeout =
-        statusCode === DisconnectReason.timedOut && !state.creds.registered;
+        statusCode === DisconnectReason.timedOut && !Boolean(state.creds.me?.id);
       const delayMs = isQrWaitingTimeout
         ? 6000
         : computeReconnectDelayMs(reconnectAttempts);
