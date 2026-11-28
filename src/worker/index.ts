@@ -51,6 +51,7 @@ import {
   getAssistantSettings,
   getChatMeta,
   getWorkerStatus,
+  redisCommand,
   recordContinuousChatRead,
   releaseWorkerLock,
   renewWorkerLock,
@@ -369,14 +370,27 @@ async function startWhatsAppWorker() {
   activeClearSession = clearSession;
   const { version } = await fetchLatestBaileysVersion();
 
+  // Match WhatsApp handshake subplatform strictly to how this session was registered:
+  // - Fresh QR link (unregistered) OR already flagged as Desktop full-sync -> Desktop + syncFullHistory: true
+  // - Legacy existing Web-registered session -> Web + syncFullHistory: false (avoids HTTP 428 subplatform mismatch until user clicks "Sync All Past Chats")
+  const storedFullSyncFlag = await redisCommand<string>([
+    "GET",
+    "ira:wa_auth:v2:desktop_full_sync",
+  ]);
+  const useDesktopFullSync =
+    !state.creds.registered || storedFullSyncFlag === "1";
+
+  if (!state.creds.registered) {
+    await redisCommand(["SET", "ira:wa_auth:v2:desktop_full_sync", "1"]);
+  }
+
   const sock = makeWASocket({
     version,
     logger,
     auth: state,
     printQRInTerminal: false,
-    browser: getAuthenticBrowserTuple(),
-    // FULL A-TO-Z HISTORY SYNC ENABLED: streams past chats & messages cleanly in chunks
-    syncFullHistory: true,
+    browser: getAuthenticBrowserTuple(useDesktopFullSync),
+    syncFullHistory: useDesktopFullSync,
     shouldSyncHistoryMessage: () => true,
     markOnlineOnConnect: false,
     generateHighQualityLinkPreview: false,
