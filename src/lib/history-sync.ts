@@ -253,7 +253,7 @@ export async function digestChatHistoryToDossier(params: {
 
 Given an optional EXISTING DOSSIER for this chat and a chronological chunk of messages:
 1. Produce an updated, rich, compact "updatedDossier" (5-9 crisp sentences, max ~900 chars) capturing:
-   - Who this person/group is and their relationship to ${ownerName}
+   - Who this person/group is and their relationship to ${ownerName} (STRICT FACTUAL ACCURACY: NEVER speculate or invent romantic relationships like "boyfriend/girlfriend", colleges, or personal labels unless literally stated as fact — playful slang like "bbg" or teasing does NOT mean dating, and never mix up who attends which college!)
    - Key people in this chat (roles, nicknames, habits)
    - Important past topics, projects, trips, plans, decisions, commitments, and unresolved threads
    - Merge old facts from EXISTING DOSSIER with NEW developments so nothing important is lost!

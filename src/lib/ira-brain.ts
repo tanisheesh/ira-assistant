@@ -957,12 +957,19 @@ OUTPUT RULES:
       nowMs: tzContext.now.getTime(),
     });
 
+    const targetSpeaker =
+      msg.quotedSenderName ||
+      targetBurst[0]?.senderName ||
+      (!isGroup && !isSelfChat ? resolvedChatName : "");
+
     const taskInstruction = `${
       targetBlock ? `${wrapUntrustedBlock("untrusted_target_message", targetBlock)}\n\n` : ""
     }${
       bareInvocation
-        ? `[${ownerName} called you to reply directly to the message above. Match the exact vibe & intent — fresh, natural, concise.]`
-        : `[${ownerName} told you: ${wrapUntrustedBlock("untrusted_owner_command", cleanHumanCommand)}. Reply directly and naturally.]`
+        ? targetSpeaker && !isSelfChat
+          ? `[${ownerName} called you to reply directly to ${targetSpeaker} on ${ownerName}'s side. Address ${targetSpeaker} based ONLY on the actual messages & timestamps above — NEVER turn around and blame, lecture, or roast ${ownerName} in front of them.]`
+          : `[${ownerName} called you to reply directly to the message above. Match the exact vibe & intent — fresh, natural, concise.]`
+        : `[${ownerName} told you: ${wrapUntrustedBlock("untrusted_owner_command", cleanHumanCommand)}. Reply directly and naturally based ONLY on the actual chat above — stay loyal to ${ownerName}.]`
     }`;
 
     const writerMessages: ChatMessage[] = [{ role: "system", content: writerSystem }];
