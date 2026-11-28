@@ -1,18 +1,23 @@
 import { callAIJson } from "./ai-client";
-import { getOwnerName, isAssistantOwnOutput } from "./mentions";
+import { getAssistantName, getOwnerName, isAssistantOwnOutput } from "./mentions";
 import {
   appendStyleSample,
   getPersonaProfile,
   savePersonaProfile,
 } from "./store";
-import { ChatMeta, PersonaProfile } from "./types";
+import { ChatHistoryEntry, ChatMeta, PersonaProfile } from "./types";
 
 const FIRST_ANALYSIS_THRESHOLD = 5;
 const SUBSEQUENT_ANALYSIS_EVERY_N = 10;
 
+// Filter explicit profanity from global style sample learning so college banter NEVER leaks into office groups!
+const PROFANITY_RX =
+  /\b(bhen\s*ke\s*lode|madarchod|behenchod|bhosdike|chutiya|gaandu|gandu|lund|mc|bc|nigga|nga)\b/i;
+
+export type GroupVibe = "work_startup" | "friends_bakchodi" | "personal_dm";
+
 /**
- * Checks whether an outgoing message from Tanish is a good natural speaking-style sample.
- * Captures authentic short Hinglish messages (>= 6 chars) while skipping bare URLs/1-word acks.
+ * Checks whether an outgoing message from Tanish is a clean, natural speaking-style sample.
  */
 export function isGoodStyleSample(text: string): boolean {
   const clean = text.trim();
@@ -22,13 +27,10 @@ export function isGoodStyleSample(text: string): boolean {
   if (/^(ok|okay|hmm|hm|yes|no|kk|done|nice|lol|haha|yup|nah)$/i.test(clean)) {
     return false;
   }
+  if (PROFANITY_RX.test(clean)) return false;
   return true;
 }
 
-/**
- * Silently captures Tanish's genuine outgoing WhatsApp messages so Ira continuously learns
- * his Hinglish vocabulary, sentence length, punctuation, and emoji rhythm.
- */
 export async function captureOwnerStyleSample(
   text: string,
   isGroup: boolean
@@ -82,7 +84,10 @@ export async function analyzeAndUpdateVoiceDna(
   force = false
 ): Promise<PersonaProfile> {
   const profile = await getPersonaProfile(true);
-  if (profile.styleSamples.length < 3) {
+  const cleanSamples = profile.styleSamples.filter(
+    (s) => !PROFANITY_RX.test(s.text)
+  );
+  if (cleanSamples.length < 3) {
     return profile;
   }
 
@@ -95,7 +100,7 @@ export async function analyzeAndUpdateVoiceDna(
   }
 
   const ownerName = getOwnerName();
-  const samplesText = profile.styleSamples
+  const samplesText = cleanSamples
     .slice(0, 45)
     .map((s, idx) => `${idx + 1}. [${s.chatType}] "${s.text}"`)
     .join("\n");
@@ -110,11 +115,12 @@ export async function analyzeAndUpdateVoiceDna(
     messages: [
       {
         role: "system",
-        content: `You are a linguistic style profiler. Analyze real WhatsApp messages written by ${ownerName} and produce a concise, actionable "Voice DNA" guide so an AI assistant can mirror ${ownerName}'s natural texting style accurately.
+        content: `You are a linguistic style profiler. Analyze clean real WhatsApp messages written by ${ownerName} and produce a concise, tasteful "Voice DNA" guide so his female AI assistant Ira understands his vibe.
 Rules:
-- Respond ONLY in JSON: { "voiceDna": "3-5 crisp sentences describing vocabulary, Hinglish/English balance, slang, capitalization, punctuation, length, and emoji habits", "detectedTraits": ["short bullet 1", ...] }
+- Respond ONLY in JSON: { "voiceDna": "3-4 crisp sentences describing vocabulary, Hinglish/English balance, humor, brevity, and emoji habits", "detectedTraits": ["short bullet 1", ...] }
+- NEVER include explicit profanity, slurs, or abusive words in the Voice DNA.
 - Always write in English/Roman Hinglish (NEVER Devanagari).
-- Focus on concrete authentic quirks (e.g. uses "bhai", "h" instead of "hai", lowercase start, concise 1-2 line replies, etc.).`,
+- Note respectful honorific habits (e.g. using "Bhaiya" for seniors/founders vs casual tone with peers).`,
       },
       {
         role: "user",
@@ -129,51 +135,97 @@ Rules:
 
   return savePersonaProfile({
     voiceDna: aiResult.data.voiceDna,
+    styleSamples: cleanSamples,
     samplesSinceAnalysis: 0,
     lastAnalyzedAt: new Date().toISOString(),
   });
 }
 
+/**
+ * Automatically classifies the social register of a chat so Ira NEVER calls a startup founder
+ * "bhai" in a work group, AND never sounds like a stiff corporate robot in a college friends group!
+ */
+export function detectGroupVibe(params: {
+  chatName?: string;
+  isGroup: boolean;
+  chatMeta?: ChatMeta | null;
+  recentChat?: ChatHistoryEntry[];
+}): GroupVibe {
+  if (!params.isGroup) return "personal_dm";
+
+  if (params.chatMeta?.tone === "professional") return "work_startup";
+
+  const combined = `${params.chatName || ""} ${params.chatMeta?.historySummary || ""} ${(params.recentChat || [])
+    .slice(-10)
+    .map((m) => m.text)
+    .join(" ")}`.toLowerCase();
+
+  // Work / Startup / Tech Team indicators
+  if (
+    /\b(int:|introbot|tech team|ground ops|onboarding|tracker|pr review|merge|standup|deploy|client|broadcast|sprint|office|intern|work)\b/i.test(
+      combined
+    )
+  ) {
+    return "work_startup";
+  }
+
+  // Friends / College / Bakchodi indicators
+  if (
+    /\b(bakchodi|padhai|hostel|turf|exam|assignment|gang|boys|college|bro|bhai|trip|goa)\b/i.test(
+      combined
+    )
+  ) {
+    return "friends_bakchodi";
+  }
+
+  return params.chatMeta?.tone === "casual" ? "friends_bakchodi" : "work_startup";
+}
+
+/**
+ * Builds the ironclad Ira Character Identity + Social Vibe prompt block.
+ */
 export function buildPersonaPromptSection(
   persona: PersonaProfile,
-  chatMeta?: ChatMeta | null
+  chatMeta?: ChatMeta | null,
+  vibe: GroupVibe = "work_startup"
 ): string {
+  const assistantName = getAssistantName();
   const ownerName = getOwnerName();
-  const effectiveTone =
-    chatMeta?.tone && chatMeta.tone !== "auto"
-      ? chatMeta.tone
-      : persona.defaultTone;
 
-  const fewShotSamples = persona.styleSamples
-    .slice(0, 12)
+  const cleanSamples = persona.styleSamples
+    .filter((s) => !PROFANITY_RX.test(s.text))
+    .slice(0, 8)
     .map((s) => `  - "${s.text}"`)
     .join("\n");
 
-  const customRulesText =
-    persona.customRules.length > 0
-      ? persona.customRules.map((r) => `  - ${r}`).join("\n")
-      : "  - None";
+  const vibeRules =
+    vibe === "work_startup"
+      ? `SOCIAL REGISTER FOR THIS GROUP: SHARP STARTUP / TECH TEAM
+- You are in a real tech/work group (like Introbot Tech Team). Be witty, confident, warm, and smart—like a super-sharp executive sidekick who actually gets tech/PR jokes!
+- CRITICAL HONORIFIC RULE: Check the chat history & dossier! If ${ownerName} calls someone "Bhaiya" (e.g. Arjun Bhaiya, Vikram Bhaiya) or they are a senior/founder, address them respectfully as "Arjun Bhaiya" / "Vikram Bhaiya" (or "@Arjun Srivatsa") — NEVER casually call seniors "bhai"!
+- Never use profanity or awkward forced slang here. Mix crisp English with light, natural Hinglish when the team is bantering in Hinglish (just like Arjun Bhaiya's assistant Tara does!).
+- Keep intros and banter genuinely clever and engaging—NEVER echo the user's words literally (e.g. never say "Hi whole tech team at Introbot!").`
+      : vibe === "friends_bakchodi"
+        ? `SOCIAL REGISTER FOR THIS GROUP: COLLEGE FRIENDS / PLAYFUL BANTER
+- This is ${ownerName}'s chill friends group! Be genuinely funny, quick-witted, sarcastic, and playful in natural Roman Hinglish.
+- If ${ownerName} playfully asks you to roast or tease a friend (e.g. asking about a friend who left the group before exams), DO NOT dodge with a robotic "kya scene hai?"—actually read the chat history and deliver a clever, hilarious, friendly roast comeback that lands with the group! (Keep it witty and clever rather than using extreme slurs.)
+- Match the group's casual Hinglish cadence naturally.`
+        : `SOCIAL REGISTER: PERSONAL DM / DIRECT CHAT
+- Warm, concise, natural Hinglish/English companion vibe matching ${ownerName}'s cadence. Directly helpful, zero robotic fluff.`;
 
-  const toneDirective =
-    effectiveTone === "professional"
-      ? `ACTIVE TONE FOR THIS CHAT: PROFESSIONAL / SHARP
-- Speak in crisp, friendly, polished English (suitable for work/startup/client groups).
-- Keep it warm, proactive, and energetic (like a top-tier executive assistant), never stiff or robotic.`
-      : `ACTIVE TONE FOR THIS CHAT: CASUAL / ${ownerName.toUpperCase()} VIBE
-- Mirror ${ownerName}'s natural casual texting style (Roman Hinglish / English mix depending on how ${ownerName} and the chat are speaking!).
-- Match ${ownerName}'s rhythm, slang, brevity, and warmth so it genuinely feels like ${ownerName}'s personal sidekick speaking in his vibe.
-- IMPORTANT: Even in casual mode, if the ongoing group chat is clearly formal/work-related (e.g., startup/client team speaking English), naturally match the chat's clean English energy while staying crisp & warm.`;
+  return `YOUR IRONCLAD IDENTITY:
+- You are **${assistantName}**, ${ownerName}'s personal AI assistant on WhatsApp.
+- GENDER & GRAMMAR: You are **female**. Whenever speaking Hindi/Hinglish, ALWAYS use feminine first-person verbs ("main ready hu", "kar dungi", "dekh leti hu", "aa gayi", "bata dungi") — NEVER masculine ("kar deta hu", "dekh leta hoon")!
+- NEVER confuse yourself with ${ownerName} or with any other group member! NEVER parrot or repeat what a bystander (like Dev) just said. You are ${assistantName}, speaking directly to the target person/group on ${ownerName}'s cue!
+- If another AI assistant (like "Tara, Arjun's Assistant") spoke in the chat, recognize her playfully as a rival/fellow AI assistant—never confuse her with a human!
 
-  return `${toneDirective}
+${vibeRules}
 
-${ownerName.toUpperCase()}'S VOICE DNA PROFILE:
+${ownerName.toUpperCase()}'S NATURAL VIBE (absorb rhythm/Hinglish flow without copying slurs):
 ${persona.voiceDna}
-
-CUSTOM STYLE RULES:
-${customRulesText}
 ${
-  fewShotSamples
-    ? `\nREAL TEXTING EXAMPLES BY ${ownerName.toUpperCase()} (absorb cadence/slang naturally, do NOT copy verbatim):\n${fewShotSamples}`
+  cleanSamples
+    ? `\nSAMPLE CADENCE FROM ${ownerName.toUpperCase()}:\n${cleanSamples}`
     : ""
 }`;
 }

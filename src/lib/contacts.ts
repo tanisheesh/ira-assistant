@@ -32,11 +32,15 @@ let book: ContactBookSnapshot = {
 let loaded = false;
 let dirty = false;
 
-function isLikelyNumericId(str?: string | null): boolean {
+function isUnusableDisplayName(str?: string | null): boolean {
   if (!str) return true;
   const clean = str.trim();
   if (!clean) return true;
-  return /^\+?\d{7,}$/.test(clean.replace(/[\s\-()]/g, ""));
+  // Reject bare numeric phone/LID IDs
+  if (/^\+?\d{7,}$/.test(clean.replace(/[\s\-()]/g, ""))) return true;
+  // Reject weird symbol/punctuation/emoji-only pushNames like "?" or "..." or lone emojis!
+  if (!/[a-zA-Z]/.test(clean)) return true;
+  return false;
 }
 
 export async function loadContactBook(force = false): Promise<void> {
@@ -74,7 +78,7 @@ export async function flushContactBook(): Promise<boolean> {
 }
 
 function storeNameKey(key: string, name: string, priority: number) {
-  if (!key || !name || isLikelyNumericId(name)) return;
+  if (!key || !name || isUnusableDisplayName(name)) return;
   const trimmed = name.trim();
   const existing = book.names[key];
   if (!existing || priority >= existing.priority) {
@@ -144,13 +148,13 @@ export function registerContactRecord(rec: {
   // Pick best name with strict priority: Phonebook Saved Name > Verified > PushName
   let bestName: string | null = null;
   let bestPriority = 0;
-  if (rec.name && !isLikelyNumericId(rec.name)) {
+  if (rec.name && !isUnusableDisplayName(rec.name)) {
     bestName = rec.name.trim();
     bestPriority = 3;
-  } else if (rec.verifiedName && !isLikelyNumericId(rec.verifiedName)) {
+  } else if (rec.verifiedName && !isUnusableDisplayName(rec.verifiedName)) {
     bestName = rec.verifiedName.trim();
     bestPriority = 2;
-  } else if (rec.notify && !isLikelyNumericId(rec.notify)) {
+  } else if (rec.notify && !isUnusableDisplayName(rec.notify)) {
     bestName = rec.notify.trim();
     bestPriority = 1;
   }
