@@ -125,7 +125,7 @@ export function LoginGate({ onAuthenticated }: LoginGateProps) {
         <div className="flex items-center gap-2.5">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src="/ira-companion.png"
+            src="/ira-companion.webp"
             alt="Ira"
             className="h-6 w-6 rounded-md object-cover border border-white/10"
           />
@@ -147,7 +147,7 @@ export function LoginGate({ onAuthenticated }: LoginGateProps) {
             <div className="relative w-full max-w-[440px] aspect-[3/4] flex items-end justify-center">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src="/ira-hero.png"
+                src="/ira-hero.webp"
                 alt="Ira, Tanish's personal WhatsApp assistant"
                 className="w-full h-full object-contain object-bottom select-none"
                 style={{
@@ -174,7 +174,7 @@ export function LoginGate({ onAuthenticated }: LoginGateProps) {
             <div className="flex items-center gap-3.5 lg:hidden">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src="/ira-companion.png"
+                src="/ira-companion.webp"
                 alt="Ira portrait"
                 className="h-14 w-14 rounded-lg object-cover border border-white/10 shrink-0"
               />

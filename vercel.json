@@ -8,7 +8,7 @@
   },
   "headers": [
     {
-      "source": "/ira-(hero|companion)\\.png",
+      "source": "/ira-(hero|companion)\\.webp",
       "headers": [
         {
           "key": "Cache-Control",

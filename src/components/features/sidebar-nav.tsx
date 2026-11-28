@@ -86,7 +86,7 @@ export function SidebarNav({
             <div className="relative shrink-0">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src="/ira-companion.png"
+                src="/ira-companion.webp"
                 alt="Ira"
                 className="h-10 w-10 rounded-lg object-cover border border-white/10"
               />
@@ -206,7 +206,7 @@ export function WorkspaceHeader({
       <div className="flex items-center gap-3 min-w-0">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src="/ira-companion.png"
+          src="/ira-companion.webp"
           alt="Ira"
           className="lg:hidden h-7 w-7 rounded-md object-cover border border-white/10 shrink-0"
         />
