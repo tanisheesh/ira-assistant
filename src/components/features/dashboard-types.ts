@@ -53,8 +53,10 @@ export interface DashboardState {
     paused: boolean;
     sentLastMinute: number;
     sentLastHour: number;
+    sentToday?: number;
     maxPerMinute: number;
     maxPerHour: number;
+    maxPerDay?: number;
     chatCooldownMs: number;
     circuitTripped: boolean;
     lastSendAt: string | null;

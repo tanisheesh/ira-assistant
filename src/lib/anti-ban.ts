@@ -1,3 +1,4 @@
+import { isRedisConfigured, redisCommand } from "./store";
 import { AntiBanMetrics } from "./types";
 
 /**
@@ -5,15 +6,27 @@ import { AntiBanMetrics } from "./types";
  *
  * Layer 1: Authentic Desktop Chrome Browser Fingerprint (never advertises "Bot"/"AI")
  * Layer 2: Human-Like Reading Pause + Proportional Typing Indicator + Reminder Staggering
- * Layer 3: Sliding Window Rate Limiter (6/min, 40/hr) + Per-Chat 3s Cooldown + Circuit Breaker
+ * Layer 3: Redis-Persisted Sliding Velocity Caps (5/min, 35/hr, 150/day) + 4s Per-Chat Cooldown + Circuit Breaker
  * Layer 4: Triple Loop Deduplication (sentMessageIds + processedMessageIds + signature guard)
  * Layer 5: Smart Exponential Backoff Reconnects (never spams WhatsApp auth servers)
  * Layer 6: Instant Kill Switch (`paused`) + Distributed Single-Instance Worker Lock
  */
 
-const MAX_PER_MINUTE = Number(process.env.ANTIBAN_MAX_PER_MIN || 6);
-const MAX_PER_HOUR = Number(process.env.ANTIBAN_MAX_PER_HOUR || 40);
-const CHAT_COOLDOWN_MS = Number(process.env.ANTIBAN_CHAT_COOLDOWN_MS || 3000);
+function getMaxPerMinute(): number {
+  return Number(process.env.ANTIBAN_MAX_PER_MIN || 5);
+}
+
+function getMaxPerHour(): number {
+  return Number(process.env.ANTIBAN_MAX_PER_HOUR || 35);
+}
+
+function getMaxPerDay(): number {
+  return Number(process.env.ANTIBAN_MAX_PER_DAY || 150);
+}
+
+function getChatCooldownMs(): number {
+  return Number(process.env.ANTIBAN_CHAT_COOLDOWN_MS || 4000);
+}
 
 const sentTimestamps: number[] = [];
 const lastChatSendAt = new Map<string, number>();
@@ -22,9 +35,33 @@ const perChatQueues = new Map<string, { id: number; done: Promise<void> }>();
 const sentMessageIds = new Set<string>();
 const processedMessageIds = new Set<string>();
 
+let cachedRedisHourlyCount = 0;
+let cachedRedisDailyCount = 0;
+let cachedDayKey = "";
+let memoryDailyCount = 0;
+
+function getLocalDateHourKeys(): { dayKey: string; hourKey: string } {
+  const tz = process.env.TIMEZONE || "Asia/Kolkata";
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone: tz,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      hour12: false,
+    })
+      .formatToParts(new Date())
+      .map((p) => [p.type, p.value])
+  );
+  const dayKey = `${parts.year}-${parts.month}-${parts.day}`;
+  const hourKey = `${dayKey}-${parts.hour}`;
+  return { dayKey, hourKey };
+}
+
 /**
  * Serializes outgoing sends per chat (async mutex) so two simultaneous commands
- * in the same group NEVER collide or bypass the 3s per-chat cooldown!
+ * in the same group NEVER collide or bypass the per-chat cooldown!
  */
 export async function runWithChatSendLock<T>(chatId: string, fn: () => Promise<T>): Promise<T> {
   const prev = perChatQueues.get(chatId)?.done || Promise.resolve();
@@ -64,18 +101,27 @@ export function setWorkerLockOwnerLabel(owner: string | null) {
   currentLockOwner = owner;
 }
 
+export function resetAntiBanCountersForTest() {
+  sentTimestamps.length = 0;
+  lastChatSendAt.clear();
+  cachedRedisHourlyCount = 0;
+  cachedRedisDailyCount = 0;
+  cachedDayKey = "";
+  memoryDailyCount = 0;
+  circuitTripped = false;
+  circuitResetAt = 0;
+  localPausedState = false;
+}
+
 /**
  * Layer 1: Authentic standard Chrome browser tuple (never advertises "Bot" or "AI").
- * Uses Ubuntu Chrome (`WEB_BROWSER` subplatform) which works with `syncFullHistory: true`
+ * Uses Ubuntu Chrome (`WEB_BROWSER` subplatform) which works cleanly with Baileys
  * without triggering WhatsApp's 428 Desktop subplatform rejection.
  */
 export function getAuthenticBrowserTuple(): [string, string, string] {
   return ["Ubuntu", "Chrome", "22.04.4"];
 }
 
-/**
- * Random integer between min and max (inclusive)
- */
 export function randomBetween(minMs: number, maxMs: number): number {
   return Math.floor(Math.random() * (maxMs - minMs + 1)) + minMs;
 }
@@ -92,7 +138,7 @@ export function calculateReadingDelayMs(): number {
 }
 
 /**
- * Layer 2b: Proportional typing simulation duration based on reply length (700ms - 2200ms)
+ * Layer 2b: Proportional typing simulation duration based on reply length (600ms - 2200ms)
  */
 export function calculateTypingDelayMs(text: string): number {
   const base = Math.min(Math.max(text.length * 16, 700), 2100);
@@ -128,7 +174,7 @@ export function wasMessageSentByIra(messageId?: string | null): boolean {
 export function markMessageProcessed(messageId?: string | null): boolean {
   if (!messageId) return true;
   if (processedMessageIds.has(messageId)) {
-    return false; // Already processed!
+    return false;
   }
   processedMessageIds.add(messageId);
   if (processedMessageIds.size > 1500) {
@@ -149,14 +195,19 @@ function pruneOldTimestamps(now: number) {
 }
 
 /**
- * Layer 3: Enforces per-chat cooldown + sliding window velocity caps + circuit breaker.
- * If per-chat cooldown is still active, waits gracefully; if velocity cap hit, trips circuit breaker.
+ * Layer 3: Enforces per-chat cooldown + Redis-persisted hourly & daily velocity caps + circuit breaker.
+ * Persisting counters in Redis guarantees worker restarts NEVER wipe safety rate limits!
  */
 export async function checkAndReserveSendSlot(
   chatId: string
 ): Promise<{ allowed: boolean; reason?: string }> {
   const now = Date.now();
   pruneOldTimestamps(now);
+
+  const maxPerMin = getMaxPerMinute();
+  const maxPerHour = getMaxPerHour();
+  const maxPerDay = getMaxPerDay();
+  const chatCooldownMs = getChatCooldownMs();
 
   if (localPausedState) {
     return { allowed: false, reason: "Assistant is paused (Kill Switch ON)" };
@@ -169,39 +220,88 @@ export async function checkAndReserveSendSlot(
     };
   }
 
+  const { dayKey, hourKey } = getLocalDateHourKeys();
+  if (cachedDayKey !== dayKey) {
+    cachedDayKey = dayKey;
+    memoryDailyCount = 0;
+    cachedRedisDailyCount = 0;
+  }
+
   const oneMinAgo = now - 60_000;
   const sentLastMinute = sentTimestamps.filter((t) => t >= oneMinAgo).length;
-  const sentLastHour = sentTimestamps.length;
+  let sentLastHour = sentTimestamps.length;
+  let sentToday = memoryDailyCount;
 
-  if (sentLastMinute >= MAX_PER_MINUTE) {
+  // Read persistent cross-restart hourly & daily counts from Redis when available
+  if (isRedisConfigured()) {
+    const [rHour, rDay] = await Promise.all([
+      redisCommand<string | number>(["GET", `ira:antiban:hr:${hourKey}`]),
+      redisCommand<string | number>(["GET", `ira:antiban:day:${dayKey}`]),
+    ]);
+    if (rHour !== null) {
+      cachedRedisHourlyCount = Number(rHour) || 0;
+      sentLastHour = Math.max(sentLastHour, cachedRedisHourlyCount);
+    }
+    if (rDay !== null) {
+      cachedRedisDailyCount = Number(rDay) || 0;
+      sentToday = Math.max(sentToday, cachedRedisDailyCount);
+    }
+  }
+
+  if (sentLastMinute >= maxPerMin) {
     circuitTripped = true;
-    circuitResetAt = now + 90_000; // Cool down 90 seconds
+    circuitResetAt = now + 90_000;
     return {
       allowed: false,
-      reason: `Per-minute safety cap reached (${sentLastMinute}/${MAX_PER_MINUTE}). Cooling down 90s.`,
+      reason: `Per-minute safety cap reached (${sentLastMinute}/${maxPerMin}). Cooling down 90s.`,
     };
   }
 
-  if (sentLastHour >= MAX_PER_HOUR) {
+  if (sentLastHour >= maxPerHour) {
     circuitTripped = true;
-    circuitResetAt = now + 10 * 60_000; // Cool down 10 minutes
+    circuitResetAt = now + 10 * 60_000;
     return {
       allowed: false,
-      reason: `Hourly safety cap reached (${sentLastHour}/${MAX_PER_HOUR}). Cooling down 10m.`,
+      reason: `Hourly safety cap reached (${sentLastHour}/${maxPerHour}). Cooling down 10m.`,
+    };
+  }
+
+  if (sentToday >= maxPerDay) {
+    circuitTripped = true;
+    circuitResetAt = now + 30 * 60_000;
+    return {
+      allowed: false,
+      reason: `Daily safety cap reached (${sentToday}/${maxPerDay}). Pausing 30m.`,
     };
   }
 
   // Per-chat cooldown: wait remaining milliseconds smoothly instead of dropping
   const lastInChat = lastChatSendAt.get(chatId) || 0;
   const elapsed = now - lastInChat;
-  if (elapsed < CHAT_COOLDOWN_MS) {
-    await sleep(CHAT_COOLDOWN_MS - elapsed + randomBetween(100, 350));
+  if (elapsed < chatCooldownMs) {
+    await sleep(chatCooldownMs - elapsed + randomBetween(150, 450));
   }
 
   const reserveNow = Date.now();
   sentTimestamps.push(reserveNow);
   lastChatSendAt.set(chatId, reserveNow);
+  memoryDailyCount += 1;
   lastSendIso = new Date(reserveNow).toISOString();
+
+  if (isRedisConfigured()) {
+    const [nextHr, nextDay] = await Promise.all([
+      redisCommand<number>(["INCR", `ira:antiban:hr:${hourKey}`]),
+      redisCommand<number>(["INCR", `ira:antiban:day:${dayKey}`]),
+    ]);
+    if (nextHr === 1) {
+      void redisCommand(["EXPIRE", `ira:antiban:hr:${hourKey}`, 2 * 3600]);
+    }
+    if (nextDay === 1) {
+      void redisCommand(["EXPIRE", `ira:antiban:day:${dayKey}`, 36 * 3600]);
+    }
+    if (typeof nextHr === "number") cachedRedisHourlyCount = nextHr;
+    if (typeof nextDay === "number") cachedRedisDailyCount = nextDay;
+  }
 
   return { allowed: true };
 }
@@ -227,10 +327,12 @@ export function getAntiBanMetrics(pausedOverride?: boolean): AntiBanMetrics {
   return {
     paused: pausedOverride ?? localPausedState,
     sentLastMinute: sentTimestamps.filter((t) => t >= oneMinAgo).length,
-    sentLastHour: sentTimestamps.length,
-    maxPerMinute: MAX_PER_MINUTE,
-    maxPerHour: MAX_PER_HOUR,
-    chatCooldownMs: CHAT_COOLDOWN_MS,
+    sentLastHour: Math.max(sentTimestamps.length, cachedRedisHourlyCount),
+    sentToday: Math.max(memoryDailyCount, cachedRedisDailyCount),
+    maxPerMinute: getMaxPerMinute(),
+    maxPerHour: getMaxPerHour(),
+    maxPerDay: getMaxPerDay(),
+    chatCooldownMs: getChatCooldownMs(),
     circuitTripped,
     lastSendAt: lastSendIso,
     workerLockOwner: currentLockOwner,

@@ -259,7 +259,7 @@ export async function buildAdminStatusMessage(): Promise<string> {
     `• Contacts Synced: ${contacts.savedPhonebookNames} saved names`,
     `• Memory Vault: ${memories.length} facts | Tasks: ${tasks.length} | Reminders: ${reminders.length} | Splits: ${expenses.length}`,
     `• Focus Mode: ${focus.active ? `🔒 ON (${focus.reason || "busy"})` : "Off"}`,
-    `• Anti-Ban: ${antiBan.sentLastMinute}/${antiBan.maxPerMinute} min · ${antiBan.sentLastHour}/${antiBan.maxPerHour} hr`,
+    `• Anti-Ban: ${antiBan.sentLastMinute}/${antiBan.maxPerMinute} min · ${antiBan.sentLastHour}/${antiBan.maxPerHour} hr · ${antiBan.sentToday ?? 0}/${antiBan.maxPerDay ?? 150} day`,
   ].join("\n");
 }
 

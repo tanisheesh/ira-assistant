@@ -68,9 +68,12 @@ import {
   getAssistantSettings,
   getChatMeta,
   getFocusMode,
+  getHistorySyncState,
   getWorkerStatus,
   healStoredChatsAndFeed,
+  isRedisConfigured,
   recordContinuousChatRead,
+  redisCommand,
   releaseWorkerLock,
   renewWorkerLock,
   updateHistorySyncState,
@@ -171,8 +174,34 @@ async function syncPhonebookFromWhatsApp(sock: ReturnType<typeof makeWASocket>):
   }
 }
 
+const GROUP_HYDRATION_INTERVAL_MS = 24 * 3600_000;
+const GROUP_HYDRATION_REDIS_KEY = "ira:worker:groups:hydratedAt";
+
 async function hydrateAllParticipatingGroups(sock: ReturnType<typeof makeWASocket>) {
   try {
+    // Anti-Ban Shield: avoid firing heavy groupFetchAllParticipating() IQ query on every reconnect!
+    const existingMeta = await getAllChatMeta(false);
+    const cachedGroups = Object.values(existingMeta).filter((m) => m.isGroup);
+    if (cachedGroups.length > 0 && isRedisConfigured()) {
+      const lastHydratedRaw = await redisCommand<string>(["GET", GROUP_HYDRATION_REDIS_KEY]);
+      const lastHydratedMs = lastHydratedRaw ? Number(lastHydratedRaw) : 0;
+      if (lastHydratedMs > 0 && Date.now() - lastHydratedMs < GROUP_HYDRATION_INTERVAL_MS) {
+        // Hydrate RAM groupMetaCache from Redis with ZERO WhatsApp IQ traffic!
+        for (const g of cachedGroups) {
+          groupMetaCache.set(g.chatId, {
+            name: g.name,
+            participants: g.participantNames || {},
+            participantJids: g.participantJids || [],
+            fetchedAt: lastHydratedMs,
+          });
+        }
+        console.log(
+          `📚 Loaded ${cachedGroups.length} cached WhatsApp groups from Redis (0 IQ calls).`
+        );
+        return;
+      }
+    }
+
     const groups = await sock.groupFetchAllParticipating();
     let count = 0;
     for (const [jid, meta] of Object.entries(groups)) {
@@ -220,6 +249,9 @@ async function hydrateAllParticipatingGroups(sock: ReturnType<typeof makeWASocke
     }
     await flushDirtyChatHistories();
     await flushContactBook();
+    if (isRedisConfigured()) {
+      await redisCommand(["SET", GROUP_HYDRATION_REDIS_KEY, String(Date.now()), "EX", 48 * 3600]);
+    }
     console.log(`📚 Hydrated ${count} WhatsApp groups into live context registry.`);
   } catch (err) {
     console.warn("[IraWorker] Group hydration skipped:", err);
@@ -445,14 +477,16 @@ async function startWhatsAppWorker() {
   activeClearSession = clearSession;
   const { version } = await fetchLatestBaileysVersion();
 
+  const isInitialPairing = !Boolean(state.creds.me?.id);
   const sock = makeWASocket({
     version,
     logger,
     auth: state,
     printQRInTerminal: false,
     browser: getAuthenticBrowserTuple(),
-    syncFullHistory: true,
-    shouldSyncHistoryMessage: () => true,
+    // Anti-Ban Shield: only request full A-to-Z history during initial QR pairing, not routine reconnects!
+    syncFullHistory: isInitialPairing,
+    shouldSyncHistoryMessage: () => isInitialPairing,
     markOnlineOnConnect: false,
     generateHighQualityLinkPreview: false,
   });
@@ -863,10 +897,10 @@ async function startWhatsAppWorker() {
                 timestamp: msgTimestampIso,
                 isMention: mentionsOwner,
               });
-              // Optional polite 1-time-per-chat DM away reply (cooldown 2 hours per person)
-              if (!isGroup && focus.autoReplyInDms) {
+              // Anti-Ban Safety: ONLY auto-reply to known saved phonebook contacts (never unknown numbers) with 12h cooldown!
+              if (!isGroup && focus.autoReplyInDms && resolveSavedDisplayName(chatId)) {
                 const lastAuto = focusAutoRepliedChats.get(chatId) || 0;
-                if (Date.now() - lastAuto > 2 * 3600_000) {
+                if (Date.now() - lastAuto > 12 * 3600_000) {
                   focusAutoRepliedChats.set(chatId, Date.now());
                   const untilStr = focus.untilISO
                     ? ` till ${new Date(focus.untilISO).toLocaleTimeString("en-IN", { timeZone: process.env.TIMEZONE || "Asia/Kolkata", hour: "numeric", minute: "2-digit", hour12: true })}`
@@ -1029,26 +1063,31 @@ async function startWhatsAppWorker() {
           });
         }
 
-        // Gentle on-demand history backfill
+        // Gentle on-demand history backfill (skipped once full A-to-Z sync is already completed!)
         if (
           !isHistoricalCatchup &&
           !backfilledThisSession.has(chatId) &&
-          Date.now() - lastOnDemandBackfillAt > 12_000 &&
+          Date.now() - lastOnDemandBackfillAt > 30_000 &&
           typeof msg.messageTimestamp === "number"
         ) {
-          const existingMeta = await getChatMeta(chatId);
-          if (!existingMeta?.backfillRequested && !existingMeta?.historyDigestedAt) {
+          const histState = await getHistorySyncState(false);
+          if (histState.phase === "completed") {
             backfilledThisSession.add(chatId);
-            lastOnDemandBackfillAt = Date.now();
-            void upsertChatMeta(chatId, { backfillRequested: true }, false);
-            void sock.fetchMessageHistory(50, msg.key, msg.messageTimestamp).catch((histErr) => {
-              appLogger.warn("IraWorker", "On-demand history backfill skipped", {
-                chatId: sanitizeLogValue(chatId, 60),
-                err: sanitizeLogValue(histErr, 80),
-              });
-            });
           } else {
-            backfilledThisSession.add(chatId);
+            const existingMeta = await getChatMeta(chatId);
+            if (!existingMeta?.backfillRequested && !existingMeta?.historyDigestedAt) {
+              backfilledThisSession.add(chatId);
+              lastOnDemandBackfillAt = Date.now();
+              void upsertChatMeta(chatId, { backfillRequested: true }, false);
+              void sock.fetchMessageHistory(50, msg.key, msg.messageTimestamp).catch((histErr) => {
+                appLogger.warn("IraWorker", "On-demand history backfill skipped", {
+                  chatId: sanitizeLogValue(chatId, 60),
+                  err: sanitizeLogValue(histErr, 80),
+                });
+              });
+            } else {
+              backfilledThisSession.add(chatId);
+            }
           }
         }
 

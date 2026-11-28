@@ -190,8 +190,9 @@ export function SetupTab({
         <div className="flex items-center justify-between gap-3 flex-wrap">
           <h2 className="text-base font-bold text-white">6-Layer Anti-Ban Shield</h2>
           <span className="font-mono text-xs tabular-nums text-emerald-400">
-            {data?.antiBan?.sentLastMinute ?? 0}/{data?.antiBan?.maxPerMinute ?? 6} min ·{" "}
-            {data?.antiBan?.sentLastHour ?? 0}/{data?.antiBan?.maxPerHour ?? 40} hr
+            {data?.antiBan?.sentLastMinute ?? 0}/{data?.antiBan?.maxPerMinute ?? 5} min ·{" "}
+            {data?.antiBan?.sentLastHour ?? 0}/{data?.antiBan?.maxPerHour ?? 35} hr ·{" "}
+            {data?.antiBan?.sentToday ?? 0}/{data?.antiBan?.maxPerDay ?? 150} day
           </span>
         </div>
 
@@ -203,7 +204,7 @@ export function SetupTab({
             ],
             ["Browser Fingerprint", "Ubuntu Chrome (Stealth, zero bot metadata)"],
             ["Human Pacing", "Reading pause + typing indicator + staggered reminders"],
-            ["Velocity Cap", "6 msgs/min · 40 msgs/hr · 3s per-chat cooldown"],
+            ["Velocity Cap", "5 msgs/min · 35 msgs/hr · 150 msgs/day · 4s per-chat cooldown"],
             ["Single-Instance Lock", data?.antiBan?.workerLockOwner || "Dedicated Render"],
           ].map(([k, v]) => (
             <div
