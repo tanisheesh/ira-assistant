@@ -17,9 +17,9 @@ const dmMono = DM_Mono({
 });
 
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") || "https://ira.tanisheesh.in";
-const APP_TITLE = "Ira — Tanish's Personal Assistant";
+const APP_TITLE = "Ira — Owner-Only WhatsApp AI Assistant";
 const APP_DESCRIPTION =
-  "Owner-only 24/7 personal WhatsApp AI assistant with Claude Haiku 4.5 intelligence, Whisper voice transcription, image vision, follow-up radar, long-term memory, and 6-layer anti-ban protection.";
+  "Self-hosted owner-only 24/7 WhatsApp AI assistant with Claude Haiku 4.5 + Groq intelligence, Whisper voice notes, vision, long-term memory, and Zero-Trace delete sync.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(APP_URL),
@@ -31,6 +31,16 @@ export const metadata: Metadata = {
   description: APP_DESCRIPTION,
   authors: [{ name: "Tanish Poddar", url: "https://tanisheesh.in" }],
   creator: "Tanish Poddar",
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      "max-image-preview": "large",
+      "max-snippet": -1,
+    },
+  },
   keywords: [
     "WhatsApp AI Assistant",
     "Personal Assistant",
@@ -63,10 +73,40 @@ export const viewport: Viewport = {
   colorScheme: "dark",
 };
 
+const STRUCTURED_DATA = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareApplication",
+      name: "Ira",
+      applicationCategory: "CommunicationApplication",
+      operatingSystem: "Web, Node.js, Linux",
+      url: APP_URL,
+      description: APP_DESCRIPTION,
+      license: "https://www.gnu.org/licenses/gpl-3.0.en.html",
+      codeRepository: "https://github.com/tanisheesh/ira-assistant",
+      author: {
+        "@type": "Person",
+        name: "Tanish Poddar",
+        url: "https://tanisheesh.in",
+        sameAs: [
+          "https://github.com/tanisheesh",
+          "https://linkedin.com/in/tanisheesh",
+          "https://orcid.org/0009-0008-3809-4192",
+        ],
+      },
+    },
+  ],
+};
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`dark ${wixMadefor.variable} ${dmMono.variable}`}>
       <body className="min-h-screen bg-[#09090B] text-[#F5F4F0] font-sans antialiased selection:bg-[#E8925A]/25 selection:text-white">
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(STRUCTURED_DATA) }}
+        />
         {children}
       </body>
     </html>

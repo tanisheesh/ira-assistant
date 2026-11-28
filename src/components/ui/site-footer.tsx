@@ -7,6 +7,9 @@ type HealthState = "checking" | "ok" | "degraded";
 export interface SiteFooterProps {
   healthEndpoint?: string;
   apiDocsHref?: string;
+  privacyHref?: string | null;
+  termsHref?: string | null;
+  sponsorHref?: string | null;
   className?: string;
 }
 
@@ -28,6 +31,9 @@ const STATUS_META: Record<HealthState, { dotClass: string; label: string }> = {
 export function SiteFooter({
   healthEndpoint = "/api/health",
   apiDocsHref = "/api-docs",
+  privacyHref = "/privacy",
+  termsHref = "/terms",
+  sponsorHref = "https://github.com/sponsors/tanisheesh",
   className = "",
 }: SiteFooterProps) {
   const [health, setHealth] = useState<HealthState>("checking");
@@ -71,12 +77,14 @@ export function SiteFooter({
   }, [healthEndpoint]);
 
   const { dotClass, label } = STATUS_META[health];
+  const linkClass =
+    "text-[#B4B2AC] transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2";
 
   return (
     <footer
-      className={`border-t border-white/[0.08] bg-[#0D0D10] py-3 px-4 sm:px-6 text-[11px] text-[#8B8A84] shrink-0 ${className}`.trim()}
+      className={`border-t border-white/[0.08] bg-[#0D0D10] py-3.5 px-4 sm:px-6 text-[11px] text-[#8B8A84] shrink-0 ${className}`.trim()}
     >
-      <div className="mx-auto flex w-full flex-col items-center justify-between gap-2 sm:flex-row">
+      <div className="mx-auto flex w-full flex-col items-center justify-between gap-2.5 sm:flex-row">
         <p className="text-center sm:text-left">
           © <span suppressHydrationWarning>{currentYear}</span> |{" "}
           <a
@@ -93,12 +101,16 @@ export function SiteFooter({
           </span>
         </p>
 
-        <div className="flex items-center gap-3.5 font-mono" aria-live="polite">
+        <nav
+          aria-label="Footer links and system status"
+          className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 font-mono"
+        >
           <a
             href={healthEndpoint}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 text-[#B4B2AC] transition-colors hover:text-white"
+            aria-live="polite"
+            className={`inline-flex items-center gap-1.5 ${linkClass}`}
           >
             <span
               aria-hidden="true"
@@ -112,12 +124,53 @@ export function SiteFooter({
               <span aria-hidden="true" className="text-white/20">
                 ·
               </span>
-              <a href={apiDocsHref} className="text-[#B4B2AC] transition-colors hover:text-white">
+              <a href={apiDocsHref} className={linkClass}>
                 API Docs
               </a>
             </>
           ) : null}
-        </div>
+
+          {privacyHref ? (
+            <>
+              <span aria-hidden="true" className="text-white/20">
+                ·
+              </span>
+              <a href={privacyHref} className={linkClass}>
+                Privacy
+              </a>
+            </>
+          ) : null}
+
+          {termsHref ? (
+            <>
+              <span aria-hidden="true" className="text-white/20">
+                ·
+              </span>
+              <a href={termsHref} className={linkClass}>
+                Terms
+              </a>
+            </>
+          ) : null}
+
+          {sponsorHref ? (
+            <>
+              <span aria-hidden="true" className="text-white/20">
+                ·
+              </span>
+              <a
+                href={sponsorHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`inline-flex items-center gap-1 ${linkClass}`}
+              >
+                <span aria-hidden="true" className="text-pink-400">
+                  ♥
+                </span>
+                <span>Sponsor</span>
+              </a>
+            </>
+          ) : null}
+        </nav>
       </div>
     </footer>
   );
