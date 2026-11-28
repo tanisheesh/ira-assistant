@@ -20,16 +20,28 @@ const DEFAULT_TECH_TEAM_CHAT_ID = "";
 const DEFAULT_GITHUB_ORG = "introbotai";
 const DEFAULT_GITHUB_USER = "tanisheesh";
 
-const PR_WATCHER_SEEDED_KEY = "ira:github:pr_watcher:seeded:v1";
-const PR_POSTED_PREFIX = "ira:github:pr_posted:v1:";
-const PR_POSTED_TTL_SECONDS = 30 * 24 * 3600;
-const MAX_AUTO_POST_AGE_MS = 12 * 3600_000;
+const PR_WATCHER_SEEDED_KEY = "ira:github:pr_watcher:seeded:v2";
+const PR_STATE_PREFIX = "ira:github:pr_state:v2:";
+const PR_LOCK_PREFIX = "ira:github:pr_lock:v2:";
+const PR_STATE_TTL_SECONDS = 30 * 24 * 3600;
 
 export interface ResolvedReviewer {
   githubLogin?: string;
   jid?: string;
   bareId?: string;
   displayName: string;
+}
+
+export interface PrWatcherState {
+  lastSeenReviewers: string[];
+  alertedReviewIds: number[];
+  alertedCiFailureShas: string[];
+  updatedAt: string;
+}
+
+export interface PrWatcherTickResult {
+  postedReviews: number;
+  alertsSent: number;
 }
 
 /**
@@ -53,7 +65,8 @@ function getGitHubReviewerMap(): Record<string, { jid: string; displayName: stri
   }
 }
 
-const memoryPostedPrs = new Set<string>();
+const memoryPrStates = new Map<string, PrWatcherState>();
+const memoryShortLocks = new Map<string, number>();
 let memorySeeded = false;
 
 export function getTechTeamChatId(): string {
@@ -89,13 +102,24 @@ function getGitHubHeaders(): Record<string, string> | null {
   };
 }
 
-function isBotReviewer(user: { login?: string; type?: string }): boolean {
-  const login = (user.login || "").toLowerCase();
+function isBotReviewer(user?: { login?: string; type?: string }): boolean {
+  const login = (user?.login || "").toLowerCase();
   if (!login) return true;
-  if (user.type === "Bot" || login.endsWith("[bot]") || login.endsWith("-bot")) return true;
+  if (user?.type === "Bot" || login.endsWith("[bot]") || login.endsWith("-bot")) return true;
   return /^(coderabbitai|dependabot|renovate|github-actions|vercel|sonarcloud|introbot0101)$/i.test(
     login
   );
+}
+
+function resolveFriendlyLoginName(
+  login: string,
+  participantNames: Record<string, string> = {}
+): string {
+  const mapped = getGitHubReviewerMap()[login.toLowerCase()];
+  if (mapped) {
+    return participantNames[mapped.jid] || mapped.displayName;
+  }
+  return login;
 }
 
 /**
@@ -232,45 +256,71 @@ export function formatPrReviewRequestMessage(params: {
   };
 }
 
-async function hasPrBeenPosted(prKey: string): Promise<boolean> {
-  if (memoryPostedPrs.has(prKey)) return true;
-  if (!isRedisConfigured()) return false;
-  const exists = await redisCommand<string | null>(["GET", `${PR_POSTED_PREFIX}${prKey}`]);
-  if (exists) {
-    memoryPostedPrs.add(prKey);
-    return true;
+async function loadPrWatcherState(prKey: string): Promise<PrWatcherState | null> {
+  if (!isRedisConfigured()) {
+    return memoryPrStates.get(prKey) || null;
   }
-  return false;
+  const raw = await redisCommand<string | null>(["GET", `${PR_STATE_PREFIX}${prKey}`]);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<PrWatcherState>;
+    return {
+      lastSeenReviewers: Array.isArray(parsed.lastSeenReviewers) ? parsed.lastSeenReviewers : [],
+      alertedReviewIds: Array.isArray(parsed.alertedReviewIds) ? parsed.alertedReviewIds : [],
+      alertedCiFailureShas: Array.isArray(parsed.alertedCiFailureShas)
+        ? parsed.alertedCiFailureShas
+        : [],
+      updatedAt: parsed.updatedAt || new Date().toISOString(),
+    };
+  } catch {
+    return null;
+  }
 }
 
-/**
- * Atomically claims a PR key via Redis `SET NX EX` so neither concurrent worker ticks
- * nor manual + auto-watcher overlap can ever double-post the same PR!
- */
-export async function claimPrPostedLock(prKey: string): Promise<boolean> {
-  if (memoryPostedPrs.has(prKey)) return false;
+async function savePrWatcherState(prKey: string, state: PrWatcherState): Promise<void> {
+  const normalized: PrWatcherState = {
+    lastSeenReviewers: Array.from(
+      new Set(state.lastSeenReviewers.map((s) => s.toLowerCase()))
+    ).sort(),
+    alertedReviewIds: Array.from(new Set(state.alertedReviewIds)).slice(-40),
+    alertedCiFailureShas: Array.from(new Set(state.alertedCiFailureShas)).slice(-10),
+    updatedAt: new Date().toISOString(),
+  };
+
   if (!isRedisConfigured()) {
-    memoryPostedPrs.add(prKey);
-    return true;
+    memoryPrStates.set(prKey, normalized);
+    return;
   }
+  await redisCommand([
+    "SET",
+    `${PR_STATE_PREFIX}${prKey}`,
+    JSON.stringify(normalized),
+    "EX",
+    PR_STATE_TTL_SECONDS,
+  ]);
+}
+
+async function acquireShortPrLock(lockSuffix: string, ttlSeconds: number): Promise<boolean> {
+  const now = Date.now();
+  const existingExp = memoryShortLocks.get(lockSuffix);
+  if (existingExp && existingExp > now) return false;
+  memoryShortLocks.set(lockSuffix, now + ttlSeconds * 1000);
+
+  if (!isRedisConfigured()) return true;
   const res = await redisCommand<string | null>([
     "SET",
-    `${PR_POSTED_PREFIX}${prKey}`,
-    new Date().toISOString(),
+    `${PR_LOCK_PREFIX}${lockSuffix}`,
+    "1",
     "NX",
     "EX",
-    PR_POSTED_TTL_SECONDS,
+    ttlSeconds,
   ]);
-  if (res === "OK") {
-    memoryPostedPrs.add(prKey);
-    return true;
-  }
-  memoryPostedPrs.add(prKey);
-  return false;
+  return res === "OK";
 }
 
 export function resetPrWatcherMemoryForTest() {
-  memoryPostedPrs.clear();
+  memoryPrStates.clear();
+  memoryShortLocks.clear();
   memorySeeded = false;
 }
 
@@ -282,12 +332,27 @@ interface GitHubPullDetail {
   draft: boolean;
   html_url: string;
   created_at?: string;
+  updated_at?: string;
   additions?: number;
   deletions?: number;
   changed_files?: number;
   head?: { sha?: string };
   user?: { login?: string };
   requested_reviewers?: Array<{ login: string; type?: string; name?: string | null }>;
+}
+
+interface GitHubReviewItem {
+  id: number;
+  state: string;
+  body?: string | null;
+  submitted_at?: string;
+  user?: { login?: string; type?: string };
+}
+
+interface GitHubCheckRunItem {
+  name?: string;
+  status: string;
+  conclusion: string | null;
 }
 
 async function fetchPullDetails(
@@ -303,55 +368,63 @@ async function fetchPullDetails(
   return (await res.json()) as GitHubPullDetail;
 }
 
-async function fetchPrChecksAndReviews(
+async function fetchPrReviewsAndCheckRuns(
   repoFull: string,
   pr: GitHubPullDetail,
   headers: Record<string, string>
-): Promise<{ ciSummary: string; reviewSummary: string }> {
-  let ciSummary = "";
-  let reviewSummary = "";
-
+): Promise<{ reviews: GitHubReviewItem[]; checkRuns: GitHubCheckRunItem[] }> {
   const sha = pr.head?.sha;
   const [checksRes, reviewsRes] = await Promise.all([
     sha
-      ? fetch(`https://api.github.com/repos/${repoFull}/commits/${sha}/check-runs?per_page=20`, {
+      ? fetch(`https://api.github.com/repos/${repoFull}/commits/${sha}/check-runs?per_page=30`, {
           headers,
           signal: AbortSignal.timeout(7000),
         }).catch(() => null)
       : Promise.resolve(null),
-    fetch(`https://api.github.com/repos/${repoFull}/pulls/${pr.number}/reviews?per_page=20`, {
+    fetch(`https://api.github.com/repos/${repoFull}/pulls/${pr.number}/reviews?per_page=30`, {
       headers,
       signal: AbortSignal.timeout(7000),
     }).catch(() => null),
   ]);
 
+  let checkRuns: GitHubCheckRunItem[] = [];
   if (checksRes?.ok) {
-    const data = (await checksRes.json()) as {
-      check_runs?: Array<{ status: string; conclusion: string | null }>;
-    };
-    const runs = data.check_runs || [];
-    if (runs.length > 0) {
-      const failing = runs.filter(
-        (r) => r.conclusion === "failure" || r.conclusion === "timed_out"
-      );
-      const pending = runs.filter((r) => r.status !== "completed");
-      if (failing.length > 0) ciSummary = `❌ CI failing (${failing.length}/${runs.length})`;
-      else if (pending.length > 0) ciSummary = `⏳ CI running (${pending.length} pending)`;
-      else ciSummary = `✅ CI passed (${runs.length})`;
-    }
+    const data = (await checksRes.json()) as { check_runs?: GitHubCheckRunItem[] };
+    checkRuns = data.check_runs || [];
+  }
+
+  let reviews: GitHubReviewItem[] = [];
+  if (reviewsRes?.ok) {
+    const data = (await reviewsRes.json()) as GitHubReviewItem[];
+    reviews = Array.isArray(data) ? data : [];
+  }
+
+  return { reviews, checkRuns };
+}
+
+async function fetchPrChecksAndReviews(
+  repoFull: string,
+  pr: GitHubPullDetail,
+  headers: Record<string, string>
+): Promise<{ ciSummary: string; reviewSummary: string }> {
+  const { reviews, checkRuns } = await fetchPrReviewsAndCheckRuns(repoFull, pr, headers);
+
+  let ciSummary = "";
+  if (checkRuns.length > 0) {
+    const failing = checkRuns.filter(
+      (r) => r.conclusion === "failure" || r.conclusion === "timed_out"
+    );
+    const pending = checkRuns.filter((r) => r.status !== "completed");
+    if (failing.length > 0) ciSummary = `❌ CI failing (${failing.length}/${checkRuns.length})`;
+    else if (pending.length > 0) ciSummary = `⏳ CI running (${pending.length} pending)`;
+    else ciSummary = `✅ CI passed (${checkRuns.length})`;
   }
 
   const latestByUser = new Map<string, string>();
-  if (reviewsRes?.ok) {
-    const reviews = (await reviewsRes.json()) as Array<{
-      state: string;
-      user?: { login?: string; type?: string };
-    }>;
-    for (const r of reviews) {
-      if (!r.user?.login || isBotReviewer(r.user)) continue;
-      if (r.state === "APPROVED" || r.state === "CHANGES_REQUESTED") {
-        latestByUser.set(r.user.login, r.state);
-      }
+  for (const r of reviews) {
+    if (!r.user?.login || isBotReviewer(r.user)) continue;
+    if (r.state === "APPROVED" || r.state === "CHANGES_REQUESTED") {
+      latestByUser.set(r.user.login, r.state);
     }
   }
 
@@ -369,142 +442,316 @@ async function fetchPrChecksAndReviews(
   if (approved.length > 0) parts.push(`✅ Approved by ${approved.join(", ")}`);
   if (changesReq.length > 0) parts.push(`🔁 Changes requested by ${changesReq.join(", ")}`);
   if (waiting.length > 0) parts.push(`👀 Waiting on ${waiting.join(", ")}`);
-  reviewSummary = parts.join(" · ");
 
-  return { ciSummary, reviewSummary };
+  return { ciSummary, reviewSummary: parts.join(" · ") };
 }
 
 /**
- * Option C — Autonomous 2-Minute Introbot PR Watcher:
- * Detects newly opened non-draft PRs by Tanish in `org:introbotai` that have a human
- * requested reviewer assigned, and auto-posts the exact `*REQUEST FOR PR REVIEW*`
- * message with clickable blue `@reviewer` tags straight to `INT: Introbot Tech Team`!
+ * Autonomous 2-Minute Introbot PR Watcher:
+ * 1. Tech Team Group (`INT: Introbot Tech Team`):
+ *    - Detects ANY newly assigned, changed, added, or re-requested human reviewer on any open
+ *      non-draft PR by Tanish in `org:introbotai` (including Draft -> Ready PRs of any age!).
+ *    - Posts exact `*REQUEST FOR PR REVIEW*` with clickable blue `@reviewer` tags + signature.
+ * 2. Owner Self-Chat ONLY (`ownerJid`):
+ *    - Sends instant private pings when a human reviewer submits `APPROVED` or `CHANGES_REQUESTED`,
+ *      or when CI checks fail on the latest commit SHA.
  *
- * First-run safety: seeds all currently open PRs on first boot so existing PRs are NEVER spammed!
+ * First-run safety: seeds current reviewers, review IDs, and failing SHAs on first boot -> 0 spam!
  */
-export async function checkAndAutoPostNewIntrobotPRs(): Promise<number> {
-  if (process.env.GITHUB_AUTO_PR_WATCHER === "false") return 0;
+export async function checkAndAutoPostNewIntrobotPRs(
+  ownerJid?: string
+): Promise<PrWatcherTickResult> {
+  if (process.env.GITHUB_AUTO_PR_WATCHER === "false") {
+    return { postedReviews: 0, alertsSent: 0 };
+  }
   const headers = getGitHubHeaders();
-  if (!headers) return 0;
+  if (!headers) return { postedReviews: 0, alertsSent: 0 };
 
   const settings = await getAssistantSettings();
-  if (settings.paused) return 0;
+  if (settings.paused) return { postedReviews: 0, alertsSent: 0 };
 
   const org = getGitHubOrg();
   const user = getGitHubUsername();
+  const userLower = user.toLowerCase();
   const techChatId = getTechTeamChatId();
 
   try {
-    const searchUrl = `https://api.github.com/search/issues?q=is:pr+is:open+org:${encodeURIComponent(org)}+author:${encodeURIComponent(user)}+draft:false&sort=created&order=desc&per_page=10`;
+    const searchUrl = `https://api.github.com/search/issues?q=is:pr+is:open+org:${encodeURIComponent(org)}+author:${encodeURIComponent(user)}+draft:false&sort=updated&order=desc&per_page=15`;
     const searchRes = await fetch(searchUrl, {
       headers,
       signal: AbortSignal.timeout(9000),
     });
-    if (!searchRes.ok) return 0;
+    if (!searchRes.ok) return { postedReviews: 0, alertsSent: 0 };
 
     const searchData = (await searchRes.json()) as {
-      items?: Array<{ number: number; repository_url: string; created_at?: string }>;
+      items?: Array<{ number: number; repository_url: string }>;
     };
     const items = searchData.items || [];
 
-    // First-run seeding: mark all currently open PRs as already seen so we NEVER spam old PRs!
     const isSeeded = isRedisConfigured()
       ? Boolean(await redisCommand<string | null>(["GET", PR_WATCHER_SEEDED_KEY]))
       : memorySeeded;
 
+    // First-run seeding: capture current reviewers, review IDs & CI state without spamming!
     if (!isSeeded) {
       for (const item of items) {
         const repoFull = item.repository_url.replace(/^https:\/\/api\.github\.com\/repos\//, "");
-        await claimPrPostedLock(`${repoFull}#${item.number}`);
+        const prKey = `${repoFull}#${item.number}`;
+        const pr = await fetchPullDetails(repoFull, item.number, headers);
+        if (!pr || pr.state !== "open" || pr.draft) continue;
+
+        const { reviews, checkRuns } = await fetchPrReviewsAndCheckRuns(repoFull, pr, headers);
+        const humanReqLogins = (pr.requested_reviewers || [])
+          .filter((r) => !isBotReviewer(r))
+          .map((r) => r.login.toLowerCase());
+        const existingReviewIds = reviews
+          .filter(
+            (r) =>
+              r.id &&
+              !isBotReviewer(r.user) &&
+              (r.state === "APPROVED" || r.state === "CHANGES_REQUESTED")
+          )
+          .map((r) => r.id);
+        const failingNow = checkRuns.some(
+          (c) =>
+            c.status === "completed" && (c.conclusion === "failure" || c.conclusion === "timed_out")
+        );
+
+        await savePrWatcherState(prKey, {
+          lastSeenReviewers: humanReqLogins,
+          alertedReviewIds: existingReviewIds,
+          alertedCiFailureShas: failingNow && pr.head?.sha ? [pr.head.sha] : [],
+          updatedAt: new Date().toISOString(),
+        });
       }
+
       if (isRedisConfigured()) {
         await redisCommand(["SET", PR_WATCHER_SEEDED_KEY, new Date().toISOString()]);
       } else {
         memorySeeded = true;
       }
-      logger.info("GitHubPRWatcher", "Seeded existing open introbotai PRs (0 spam)", {
+      logger.info("GitHubPRWatcher", "Seeded v2 state for existing open introbotai PRs (0 spam)", {
         seededCount: items.length,
       });
-      return 0;
+      return { postedReviews: 0, alertsSent: 0 };
     }
 
-    let postedCount = 0;
+    const techMeta = await getChatMeta(techChatId);
+    const participantNames = techMeta?.participantNames || {};
+
+    let postedReviews = 0;
+    let alertsSent = 0;
+
     for (const item of items) {
       const repoFull = item.repository_url.replace(/^https:\/\/api\.github\.com\/repos\//, "");
       const repoName = repoFull.split("/").slice(-1)[0] || repoFull;
       const prKey = `${repoFull}#${item.number}`;
 
-      if (await hasPrBeenPosted(prKey)) continue;
-
-      // Safety guard: never auto-post PRs created >12 hours ago
-      if (item.created_at) {
-        const ageMs = Date.now() - new Date(item.created_at).getTime();
-        if (ageMs > MAX_AUTO_POST_AGE_MS) {
-          await claimPrPostedLock(prKey);
-          continue;
-        }
-      }
-
       const pr = await fetchPullDetails(repoFull, item.number, headers);
       if (!pr || pr.state !== "open" || pr.draft) continue;
 
-      // CRITICAL: wait until Tanish has assigned at least 1 human reviewer on GitHub!
-      const reviewers = await resolveGitHubReviewersToWhatsApp(pr.requested_reviewers || []);
-      if (reviewers.length === 0) continue;
+      const existingState = await loadPrWatcherState(prKey);
+      const isFreshPr = existingState === null;
+      const state: PrWatcherState = existingState || {
+        lastSeenReviewers: [],
+        alertedReviewIds: [],
+        alertedCiFailureShas: [],
+        updatedAt: new Date().toISOString(),
+      };
+      let stateChanged = isFreshPr;
 
-      // Atomic Redis NX lock prevents duplicate posts across restarts/ticks
-      const claimed = await claimPrPostedLock(prKey);
-      if (!claimed) continue;
+      // -----------------------------------------------------------------------
+      // A. REVIEWER ASSIGNED / CHANGED / RE-REQUESTED -> INT: Introbot Tech Team
+      // -----------------------------------------------------------------------
+      const humanRequested = (pr.requested_reviewers || []).filter((r) => !isBotReviewer(r));
+      const currentLogins = Array.from(
+        new Set(humanRequested.map((r) => r.login.toLowerCase()))
+      ).sort();
+      const prevSet = new Set(state.lastSeenReviewers.map((s) => s.toLowerCase()));
+      const newlyAssigned = humanRequested.filter((r) => !prevSet.has(r.login.toLowerCase()));
 
-      const formatted = formatPrReviewRequestMessage({
-        repoName,
-        title: pr.title,
-        htmlUrl: pr.html_url,
-        reviewers,
-        mode: "whatsapp-socket",
-      });
+      if (newlyAssigned.length > 0) {
+        const resolvedReviewers = await resolveGitHubReviewersToWhatsApp(newlyAssigned);
+        if (resolvedReviewers.length > 0) {
+          const newLoginsKey = newlyAssigned
+            .map((r) => r.login.toLowerCase())
+            .sort()
+            .join(",");
+          const lockOk = await acquireShortPrLock(`post:${prKey}:${newLoginsKey}`, 90);
 
-      const finalSocketText = appendAssistantSignature(formatted.text);
-      const finalDisplayText = appendAssistantSignature(formatted.displayText);
+          if (lockOk) {
+            const formatted = formatPrReviewRequestMessage({
+              repoName,
+              title: pr.title,
+              htmlUrl: pr.html_url,
+              reviewers: resolvedReviewers,
+              mode: "whatsapp-socket",
+            });
+            const finalSocketText = appendAssistantSignature(formatted.text);
+            const finalDisplayText = appendAssistantSignature(formatted.displayText);
 
-      const sent = await dispatchWhatsAppMessage({
-        chatId: techChatId,
-        text: finalSocketText,
-        mentions: formatted.mentionedJids,
-      });
+            const sent = await dispatchWhatsAppMessage({
+              chatId: techChatId,
+              text: finalSocketText,
+              mentions: formatted.mentionedJids,
+            });
 
-      if (sent) {
-        postedCount++;
-        await appendChatHistory(
-          techChatId,
-          {
-            senderName: "Tanish (Ira)",
-            senderJid: "owner",
-            text: formatted.displayText,
-            timestamp: new Date().toISOString(),
-            fromMe: true,
-            isAssistantReply: true,
-          },
-          true
-        );
-        await appendActivityLog({
-          type: "github",
-          chatId: techChatId,
-          chatName: "INT: Introbot Tech Team",
-          input: `Auto-detected new PR ${prKey}`,
-          output: humanizeTextMentions(finalDisplayText, formatted.mentionNames),
-        });
-        logger.info("GitHubPRWatcher", "Auto-posted PR review request", {
-          pr: prKey,
-          reviewers: reviewers.map((r) => r.displayName).join(", "),
-        });
+            if (sent) {
+              postedReviews++;
+              const wasReviewerChange = prevSet.size > 0;
+              state.lastSeenReviewers = currentLogins;
+              stateChanged = true;
+
+              const actionLabel = wasReviewerChange
+                ? `Reviewer updated on ${prKey}`
+                : `Reviewer assigned on ${prKey}`;
+
+              await appendChatHistory(
+                techChatId,
+                {
+                  senderName: "Tanish (Ira)",
+                  senderJid: "owner",
+                  text: formatted.displayText,
+                  timestamp: new Date().toISOString(),
+                  fromMe: true,
+                  isAssistantReply: true,
+                },
+                true
+              );
+              await appendActivityLog({
+                type: "github",
+                chatId: techChatId,
+                chatName: "INT: Introbot Tech Team",
+                input: actionLabel,
+                output: humanizeTextMentions(finalDisplayText, formatted.mentionNames),
+              });
+              logger.info("GitHubPRWatcher", "Auto-posted PR review request", {
+                pr: prKey,
+                reviewers: resolvedReviewers.map((r) => r.displayName).join(", "),
+              });
+            }
+          }
+        }
+      } else if (currentLogins.join(",") !== [...prevSet].sort().join(",")) {
+        // Reviewer completed review or was removed -> sync state so future re-request triggers cleanly!
+        state.lastSeenReviewers = currentLogins;
+        stateChanged = true;
+      }
+
+      // -----------------------------------------------------------------------
+      // B. PRIVATE SELF-CHAT ALERTS (APPROVED / CHANGES_REQUESTED / CI FAILED)
+      // -----------------------------------------------------------------------
+      if (ownerJid) {
+        const { reviews, checkRuns } = await fetchPrReviewsAndCheckRuns(repoFull, pr, headers);
+
+        // 1. Human PR reviews (exclude Tanish's own reviews and bots)
+        const relevantReviews = reviews
+          .filter(
+            (r) =>
+              r.id &&
+              r.user?.login &&
+              !isBotReviewer(r.user) &&
+              r.user.login.toLowerCase() !== userLower &&
+              (r.state === "APPROVED" || r.state === "CHANGES_REQUESTED")
+          )
+          .sort((a, b) => a.id - b.id);
+
+        const alertedSet = new Set(state.alertedReviewIds);
+        for (const rev of relevantReviews) {
+          if (alertedSet.has(rev.id)) continue;
+
+          // If this PR was just discovered (e.g. old Draft flipped to Ready), don't spam >1h old reviews
+          if (isFreshPr && rev.submitted_at) {
+            const ageMs = Date.now() - new Date(rev.submitted_at).getTime();
+            if (ageMs > 60 * 60_000) {
+              state.alertedReviewIds.push(rev.id);
+              alertedSet.add(rev.id);
+              stateChanged = true;
+              continue;
+            }
+          }
+
+          const revLock = await acquireShortPrLock(`rev:${prKey}:${rev.id}`, 600);
+          if (!revLock) continue;
+
+          const reviewerName = resolveFriendlyLoginName(rev.user!.login!, participantNames);
+          const cleanBody = (rev.body || "").replace(/\s+/g, " ").trim().slice(0, 160);
+
+          const alertBody =
+            rev.state === "APPROVED"
+              ? `✅ *${reviewerName}* approved *${repoName}#${pr.number}* — ready to merge!\n_${pr.title}_\n${pr.html_url}`
+              : `🔁 *${reviewerName}* requested changes on *${repoName}#${pr.number}*\n_${pr.title}_${cleanBody ? `\n"${cleanBody}"` : ""}\n${pr.html_url}`;
+
+          const signedAlert = appendAssistantSignature(alertBody);
+          const sent = await dispatchWhatsAppMessage({
+            chatId: ownerJid,
+            text: signedAlert,
+            isScheduled: true,
+          });
+          if (sent) {
+            alertsSent++;
+            state.alertedReviewIds.push(rev.id);
+            alertedSet.add(rev.id);
+            stateChanged = true;
+            await appendActivityLog({
+              type: "github",
+              chatId: ownerJid,
+              chatName: "Self-Chat (PR Alert)",
+              input: `${rev.state} on ${prKey} by ${reviewerName}`,
+              output: signedAlert,
+            });
+          }
+        }
+
+        // 2. CI Check Run Failures (max once per head commit SHA)
+        const headSha = pr.head?.sha;
+        if (headSha && !state.alertedCiFailureShas.includes(headSha)) {
+          const failingRuns = checkRuns.filter(
+            (c) =>
+              c.status === "completed" &&
+              (c.conclusion === "failure" || c.conclusion === "timed_out")
+          );
+          if (failingRuns.length > 0) {
+            const ciLock = await acquireShortPrLock(`ci:${prKey}:${headSha}`, 600);
+            if (ciLock) {
+              const failingNames = failingRuns
+                .map((r) => r.name || "check")
+                .slice(0, 3)
+                .join(", ");
+              const moreSuffix = failingRuns.length > 3 ? ` +${failingRuns.length - 3} more` : "";
+              const ciBody = `❌ *CI failed* on *${repoName}#${pr.number}* (${failingNames}${moreSuffix})\n_${pr.title}_\n${pr.html_url}`;
+              const signedCi = appendAssistantSignature(ciBody);
+              const sent = await dispatchWhatsAppMessage({
+                chatId: ownerJid,
+                text: signedCi,
+                isScheduled: true,
+              });
+              if (sent) {
+                alertsSent++;
+                state.alertedCiFailureShas.push(headSha);
+                stateChanged = true;
+                await appendActivityLog({
+                  type: "github",
+                  chatId: ownerJid,
+                  chatName: "Self-Chat (CI Alert)",
+                  input: `CI failed on ${prKey} (${headSha.slice(0, 7)})`,
+                  output: signedCi,
+                });
+              }
+            }
+          }
+        }
+      }
+
+      if (stateChanged) {
+        await savePrWatcherState(prKey, state);
       }
     }
 
-    return postedCount;
+    return { postedReviews, alertsSent };
   } catch (err) {
     logger.warn("GitHubPRWatcher", "Poll error", { err: String(err) });
-    return 0;
+    return { postedReviews: 0, alertsSent: 0 };
   }
 }
 
@@ -536,7 +783,6 @@ export async function buildOnDemandPrReviewRequest(params: {
   const org = getGitHubOrg();
   const user = getGitHubUsername();
 
-  // Strip @mentions and "pr review" prefix to parse optional URL / repo / PR number
   const cleaned = params.commandText
     .replace(/@\S+/g, " ")
     .replace(/\b(post|send|to\s+tech\s*team|request\s+for|pr\s+review|review\s+pr)\b/gi, " ")
@@ -577,7 +823,6 @@ export async function buildOnDemandPrReviewRequest(params: {
           list.find((p) => p.user?.login?.toLowerCase() === user.toLowerCase()) || list[0] || null;
       }
     } else {
-      // No repo specified -> grab Tanish's latest open PR across introbotai org!
       const sRes = await fetch(
         `https://api.github.com/search/issues?q=is:pr+is:open+org:${encodeURIComponent(org)}+author:${encodeURIComponent(user)}&sort=created&order=desc&per_page=3`,
         { headers, signal: AbortSignal.timeout(8000) }
@@ -604,7 +849,6 @@ export async function buildOnDemandPrReviewRequest(params: {
     const repoName = repoFull.split("/").slice(-1)[0] || repoFull;
     const prKey = `${repoFull}#${pr.number}`;
 
-    // Explicit WhatsApp @mentions always win; otherwise auto-resolve from GitHub requested_reviewers!
     let reviewers: ResolvedReviewer[] = [];
     if (params.explicitMentions.length > 0) {
       reviewers = params.explicitMentions.map((m) => ({
@@ -624,7 +868,18 @@ export async function buildOnDemandPrReviewRequest(params: {
       mode: params.mode,
     });
 
-    await claimPrPostedLock(prKey);
+    // Sync current requested reviewers into watcher state so the background watcher won't duplicate
+    // this exact assignment, while STILL firing if Tanish later changes/adds a reviewer!
+    const existing = await loadPrWatcherState(prKey);
+    const currentHumanLogins = (pr.requested_reviewers || [])
+      .filter((r) => !isBotReviewer(r))
+      .map((r) => r.login.toLowerCase());
+    await savePrWatcherState(prKey, {
+      lastSeenReviewers: currentHumanLogins,
+      alertedReviewIds: existing?.alertedReviewIds || [],
+      alertedCiFailureShas: existing?.alertedCiFailureShas || [],
+      updatedAt: new Date().toISOString(),
+    });
 
     return {
       ok: true,

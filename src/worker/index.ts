@@ -70,11 +70,13 @@ import {
   getChatMeta,
   getFocusMode,
   getHistorySyncState,
+  getLastMemoryCompactAt,
   getWorkerStatus,
   healStoredChatsAndFeed,
   recordContinuousChatRead,
   releaseWorkerLock,
   renewWorkerLock,
+  setLastMemoryCompactAt,
   updateHistorySyncState,
   updateWorkerStatus,
   upsertChatMeta,
@@ -880,7 +882,8 @@ setInterval(async () => {
   }
 }, 12_000);
 
-let lastWeeklyCompactAt = 0;
+let memoryCompactInFlight = false;
+const WEEKLY_COMPACT_INTERVAL_MS = 7 * 24 * 3600_000;
 
 setInterval(async () => {
   if (isShuttingDown) return;
@@ -894,10 +897,16 @@ setInterval(async () => {
       // 🔓 Focus Mode auto-expiry missed-pings digest
       void checkAndSendFocusExpiryDigest(ownerJid);
 
-      // 🧠 Weekly automatic Memory Hygiene Compactor
-      if (Date.now() - lastWeeklyCompactAt > 7 * 24 * 3600_000) {
-        lastWeeklyCompactAt = Date.now();
-        void compactAndCleanMemories();
+      // 🧠 Weekly automatic Memory Hygiene Compactor (persisted timestamp in Redis -> survives redeploys!)
+      if (!memoryCompactInFlight) {
+        const lastCompactAt = await getLastMemoryCompactAt();
+        if (Date.now() - lastCompactAt > WEEKLY_COMPACT_INTERVAL_MS) {
+          memoryCompactInFlight = true;
+          await setLastMemoryCompactAt(Date.now());
+          void compactAndCleanMemories().finally(() => {
+            memoryCompactInFlight = false;
+          });
+        }
       }
 
       // 🩺 Socket Watchdog
@@ -916,11 +925,12 @@ setInterval(async () => {
   }
 }, 60_000);
 
-// 🐙 Option C: 2-Minute Introbot PR Auto-Poster (strictly scoped to INT: Introbot Tech Team)
+// 🐙 2-Minute Introbot PR Watcher (Tech Team reviewer posts + Private Self-Chat review/CI alerts)
 setInterval(async () => {
   if (!hasWorkerLock || isShuttingDown || !activeSocket?.user) return;
   try {
-    await checkAndAutoPostNewIntrobotPRs();
+    const ownerJid = jidNormalizedUser(activeSocket.user.id);
+    await checkAndAutoPostNewIntrobotPRs(ownerJid);
   } catch (err) {
     appLogger.warn("GitHubPRWatcher", "Interval check failed", { err: String(err) });
   }
@@ -928,7 +938,8 @@ setInterval(async () => {
 
 setTimeout(() => {
   if (hasWorkerLock && !isShuttingDown && activeSocket?.user) {
-    void checkAndAutoPostNewIntrobotPRs();
+    const ownerJid = jidNormalizedUser(activeSocket.user.id);
+    void checkAndAutoPostNewIntrobotPRs(ownerJid);
   }
 }, 20_000);
 
