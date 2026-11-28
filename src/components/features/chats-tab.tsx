@@ -1,7 +1,16 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { ChevronDown, ChevronUp, MessageSquare, Pencil, RefreshCw, Search, X } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronUp,
+  MessageSquare,
+  Pencil,
+  RefreshCw,
+  Search,
+  Trash2,
+  X,
+} from "lucide-react";
 import { DrawerMessage } from "@/hooks/use-dashboard";
 import { EmptyState } from "../ui/empty-state";
 import { DashboardState } from "./dashboard-types";
@@ -25,6 +34,7 @@ interface ChatsTabProps {
   onSaveChatContext: () => Promise<void>;
   onRenameChat: (chatId: string, currentName: string) => void;
   onSetTone: (chatId: string, tone: string) => void;
+  onPurgeChat: (chatId: string, chatName: string) => void;
 }
 
 export function ChatsTab({
@@ -44,6 +54,7 @@ export function ChatsTab({
   onSaveChatContext,
   onRenameChat,
   onSetTone,
+  onPurgeChat,
 }: ChatsTabProps) {
   const [chatQuery, setChatQuery] = useState("");
   const [chatTypeFilter, setChatTypeFilter] = useState<"all" | "groups" | "dms">("all");
@@ -265,6 +276,14 @@ export function ChatsTab({
                           <span>
                             {showMessagesPeek ? "Hide messages" : `Peek msgs (${messages.length})`}
                           </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onPurgeChat(chat.chatId, chat.name)}
+                          className="h-7 px-2.5 rounded-md border border-rose-500/25 bg-rose-500/[0.08] hover:bg-rose-500/20 text-[11px] font-mono text-rose-300 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          <Trash2 className="h-3 w-3" aria-hidden="true" />
+                          <span>Wipe trace</span>
                         </button>
                         <button
                           type="button"

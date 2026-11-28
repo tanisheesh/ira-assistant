@@ -1,6 +1,7 @@
 import { setAntiBanPausedLocal } from "./anti-ban";
 import { getBridgeSecret } from "./auth";
 import {
+  getLinkedChatJids,
   loadContactBook,
   resolveFormattedPhone,
   resolveSavedDisplayName,
@@ -18,6 +19,7 @@ import {
   deleteMemoryNote,
   healStoredChatsAndFeed,
   loadDashboardSnapshot,
+  purgeFullChatTrace,
   savePersonaProfile,
   setAssistantPaused,
   setFocusMode,
@@ -332,6 +334,18 @@ const ACTION_HANDLERS: Record<DashboardPatchType, ActionHandler> = {
     await setManualContactName(chatId, name);
     const meta = await upsertChatMeta(chatId, { name }, true);
     return { status: 200, body: { ok: true, meta } };
+  },
+
+  async purge_chat({ id, payload = {} }) {
+    const chatId = String(payload.chatId || id || "").trim();
+    const mode = payload.mode === "clear" ? "clear" : "delete";
+    if (!chatId) {
+      return { status: 400, body: { ok: false, error: "chatId is required" } };
+    }
+    await loadContactBook(false);
+    const aliases = getLinkedChatJids(chatId);
+    const res = await purgeFullChatTrace(aliases.length > 0 ? aliases : [chatId], mode);
+    return { status: 200, body: { ok: true, ...res } };
   },
 };
 

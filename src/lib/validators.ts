@@ -61,6 +61,7 @@ export const DASHBOARD_PATCH_TYPES = [
   "sync_contacts",
   "heal_dossiers",
   "rename_chat",
+  "purge_chat",
 ] as const;
 
 export const dashboardPatchSchema = z.object({

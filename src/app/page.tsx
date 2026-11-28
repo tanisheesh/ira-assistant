@@ -173,6 +173,21 @@ export default function IraCommandCenter() {
               onSetTone={(chatId, tone) =>
                 void d.patchDashboard("set_chat_tone", { payload: { chatId, tone } })
               }
+              onPurgeChat={(chatId, chatName) =>
+                setDialogConfig({
+                  mode: "confirm",
+                  title: `Wipe all trace for ${chatName}?`,
+                  description:
+                    "Permanently removes this chat's cached messages, live stream entries, dossier, activity logs, missed pings, and linked memories from Ira.",
+                  confirmLabel: "Wipe Trace",
+                  danger: true,
+                  onConfirm: async () => {
+                    await d.patchDashboard("purge_chat", { payload: { chatId, mode: "delete" } });
+                    d.setDrawerChatId(null);
+                    d.showToast(`Wiped all trace for ${chatName}`);
+                  },
+                })
+              }
             />
           ) : null}
 
