@@ -14,9 +14,15 @@ import {
   iraRouterSchema,
   wrapUntrustedBlock,
 } from "./brain/schemas";
+import {
+  buildOnDemandPrReviewRequest,
+  getTechTeamChatId,
+  isGitHubAllowedInChat,
+} from "./github-pr";
 import { findRelevantCrossChatDossiers } from "./history-sync";
 import { logger } from "./logger";
 import { extractMemoriesInBackground, retrieveRelevantMemories } from "./memory";
+import { dispatchWhatsAppMessage } from "./scheduler";
 import {
   appendAssistantSignature,
   detectWakeInvocation,
@@ -469,6 +475,78 @@ export async function processIncomingMessage(
       replyText: finalReply,
       mentions: [],
       actionTaken: "admin_help",
+      latencyMs: Date.now() - startTime,
+    };
+  }
+  if (/^(?:post\s+|send\s+)?(?:request\s+for\s+)?pr\s+review\b/i.test(lowerCmd)) {
+    if (!isGitHubAllowedInChat(msg.chatId, isSelfChat)) {
+      const blocked = appendAssistantSignature(
+        "Introbot PR review requests sirf *INT: Introbot Tech Team* aur tumhare Self-Chat mein enabled hain! 🔒",
+        assistantName,
+        ownerName
+      );
+      return {
+        triggered: true,
+        replyText: blocked,
+        mentions: [],
+        actionTaken: "github_prs",
+        latencyMs: Date.now() - startTime,
+      };
+    }
+
+    const wantsCrossPostToTechTeam = isSelfChat && /\bto\s+tech\s*team\b/i.test(lowerCmd);
+    const prReq = await buildOnDemandPrReviewRequest({
+      commandText: cleanHumanCommand,
+      explicitMentions: mentions,
+      mode: wantsCrossPostToTechTeam ? "whatsapp-socket" : mode,
+    });
+
+    if (prReq.ok && wantsCrossPostToTechTeam) {
+      const techChatId = getTechTeamChatId();
+      const signedTechMsg = appendAssistantSignature(prReq.text, assistantName, ownerName);
+      const sent = await dispatchWhatsAppMessage({
+        chatId: techChatId,
+        text: signedTechMsg,
+        mentions: prReq.mentionedJids,
+      });
+      const confirm = appendAssistantSignature(
+        sent
+          ? `Posted *REQUEST FOR PR REVIEW* for *${prReq.prKey}* to *INT: Introbot Tech Team*! ✅`
+          : `Couldn't send to *INT: Introbot Tech Team* right now — here's the formatted text:\n\n${prReq.displayText}`,
+        assistantName,
+        ownerName
+      );
+      await appendActivityLog({
+        type: "github",
+        chatId: techChatId,
+        chatName: "INT: Introbot Tech Team",
+        input: cleanHumanCommand,
+        output: appendAssistantSignature(prReq.displayText, assistantName, ownerName),
+        latencyMs: Date.now() - startTime,
+      });
+      return {
+        triggered: true,
+        replyText: confirm,
+        mentions: [],
+        actionTaken: "github_prs",
+        latencyMs: Date.now() - startTime,
+      };
+    }
+
+    const finalReply = appendAssistantSignature(prReq.text, assistantName, ownerName);
+    await appendActivityLog({
+      type: "github",
+      chatId: msg.chatId,
+      chatName: resolvedChatName,
+      input: cleanHumanCommand,
+      output: appendAssistantSignature(prReq.displayText, assistantName, ownerName),
+      latencyMs: Date.now() - startTime,
+    });
+    return {
+      triggered: true,
+      replyText: finalReply,
+      mentions: prReq.mentionedJids,
+      actionTaken: "github_prs",
       latencyMs: Date.now() - startTime,
     };
   }

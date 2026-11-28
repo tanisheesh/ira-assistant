@@ -1,5 +1,6 @@
 import { setAntiBanPausedLocal } from "../anti-ban";
 import { resolveSavedDisplayName } from "../contacts";
+import { isGitHubAllowedInChat } from "../github-pr";
 import { compactAndCleanMemories } from "../memory";
 import { formatOutgoingMentions } from "../mentions";
 import { analyzeAndUpdateVoiceDna } from "../persona";
@@ -75,7 +76,13 @@ const TOOL_HANDLERS: Partial<Record<IraRouterDecision["action"], ToolHandler>> =
     return { replyBody: await buildMorningBriefMessage() };
   },
 
-  async github_prs({ decision }) {
+  async github_prs({ decision, msg, isSelfChat }) {
+    if (!isGitHubAllowedInChat(msg.chatId, isSelfChat)) {
+      return {
+        replyBody:
+          "Introbot GitHub PR checks sirf *INT: Introbot Tech Team* aur tumhare Self-Chat mein enabled hain! 🔒",
+      };
+    }
     return {
       replyBody: await fetchGitHubPRStatus({
         repoQuery: decision.github?.repo,

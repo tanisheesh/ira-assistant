@@ -34,6 +34,7 @@ import {
   resolveSavedDisplayName,
 } from "../lib/contacts";
 import { validateProductionEnv } from "../lib/env";
+import { checkAndAutoPostNewIntrobotPRs } from "../lib/github-pr";
 import {
   HistoricalMessageRecord,
   ingestHistoricalBatch,
@@ -54,6 +55,7 @@ import {
 import { useHybridAuthState } from "../lib/redis-auth";
 import {
   cancelFollowUpIfReplied,
+  checkAndSendFocusExpiryDigest,
   checkAndSendMorningBrief,
   processDueReminders,
   registerLocalWhatsAppSender,
@@ -886,8 +888,11 @@ setInterval(async () => {
     if (activeSocket?.user) {
       const ownerJid = jidNormalizedUser(activeSocket.user.id);
 
-      // ☀️ Daily Morning Brief check (8:30 AM IST)
+      // ☀️ Daily Morning Brief check (configured IST time)
       void checkAndSendMorningBrief(ownerJid);
+
+      // 🔓 Focus Mode auto-expiry missed-pings digest
+      void checkAndSendFocusExpiryDigest(ownerJid);
 
       // 🧠 Weekly automatic Memory Hygiene Compactor
       if (Date.now() - lastWeeklyCompactAt > 7 * 24 * 3600_000) {
@@ -910,6 +915,22 @@ setInterval(async () => {
     // ignore
   }
 }, 60_000);
+
+// 🐙 Option C: 2-Minute Introbot PR Auto-Poster (strictly scoped to INT: Introbot Tech Team)
+setInterval(async () => {
+  if (!hasWorkerLock || isShuttingDown || !activeSocket?.user) return;
+  try {
+    await checkAndAutoPostNewIntrobotPRs();
+  } catch (err) {
+    appLogger.warn("GitHubPRWatcher", "Interval check failed", { err: String(err) });
+  }
+}, 120_000);
+
+setTimeout(() => {
+  if (hasWorkerLock && !isShuttingDown && activeSocket?.user) {
+    void checkAndAutoPostNewIntrobotPRs();
+  }
+}, 20_000);
 
 // ==========================================================
 // HTTP SERVER FOR KEEP-ALIVE (/health) & VERCEL BRIDGE

@@ -38,6 +38,16 @@ services:
         sync: false
       - key: GITHUB_TOKEN
         sync: false
+      - key: GITHUB_ORG
+        value: introbotai
+      - key: GITHUB_USERNAME
+        value: tanisheesh
+      - key: GITHUB_AUTO_PR_WATCHER
+        value: "true"
+      - key: TECH_TEAM_CHAT_ID
+        sync: false
+      - key: GITHUB_REVIEWER_MAP_JSON
+        sync: false
       - key: UPSTASH_REDIS_REST_URL
         sync: false
       - key: UPSTASH_REDIS_REST_TOKEN

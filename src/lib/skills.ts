@@ -1,6 +1,7 @@
 import { getPaidAiUsageToday, getPrimaryModelName } from "./ai-client";
 import { getAntiBanMetrics } from "./anti-ban";
 import { getContactBookStats } from "./contacts";
+import { fetchIntrobotPRStatus } from "./github-pr";
 import { getAssistantName, getOwnerName } from "./mentions";
 import {
   getAllChatMeta,
@@ -15,140 +16,17 @@ import {
 } from "./store";
 
 /**
- * 🐙 GitHub PR Live Status Skill (uses GITHUB_TOKEN):
- * Lets Tanish check open PRs or a specific PR right inside WhatsApp groups like INT: Introbot Tech Team!
+ * GitHub PR Live Status Skill (strictly scoped to Introbot org repos, with CI + review approvals).
  */
 export async function fetchGitHubPRStatus(params: {
   repoQuery?: string;
   prNumber?: number;
 }): Promise<string> {
-  const token = process.env.GITHUB_TOKEN;
-  if (!token) {
-    return "GitHub integration abhi configured nahi hai (GITHUB_TOKEN missing in env).";
-  }
-
-  const headers: Record<string, string> = {
-    Authorization: `Bearer ${token}`,
-    Accept: "application/vnd.github+json",
-    "User-Agent": "ira-whatsapp-assistant",
-  };
-
-  try {
-    let repoFull = (params.repoQuery || "").trim();
-
-    // Resolve short repo name (e.g. "cluster-admin" or "blitz") against user's accessible repos!
-    if (repoFull && !repoFull.includes("/")) {
-      const searchRes = await fetch(`https://api.github.com/user/repos?per_page=100&sort=pushed`, {
-        headers,
-        signal: AbortSignal.timeout(8000),
-      });
-      if (searchRes.ok) {
-        const repos = (await searchRes.json()) as Array<{
-          full_name: string;
-          name: string;
-        }>;
-        const qLower = repoFull.toLowerCase();
-        const match =
-          repos.find((r) => r.name.toLowerCase() === qLower) ||
-          repos.find((r) => r.name.toLowerCase().includes(qLower)) ||
-          repos.find((r) => r.full_name.toLowerCase().includes(qLower));
-        if (match) {
-          repoFull = match.full_name;
-        } else {
-          repoFull = `tanisheesh/${repoFull}`;
-        }
-      }
-    }
-
-    if (!repoFull) {
-      // Show recently active open PRs authored by or involving Tanish across GitHub
-      const qRes = await fetch(
-        `https://api.github.com/search/issues?q=is:pr+is:open+involves:tanisheesh&sort=updated&per_page=6`,
-        { headers, signal: AbortSignal.timeout(8000) }
-      );
-      if (!qRes.ok) {
-        return `GitHub API returned HTTP ${qRes.status}.`;
-      }
-      const data = (await qRes.json()) as {
-        items?: Array<{
-          number: number;
-          title: string;
-          repository_url: string;
-          user?: { login: string };
-          draft?: boolean;
-        }>;
-      };
-      const items = data.items || [];
-      if (items.length === 0) {
-        return "No open PRs involving you right now — all clear! ✅";
-      }
-      const lines = items.map((pr) => {
-        const repoName = pr.repository_url.split("/").slice(-1)[0];
-        return `• *${repoName}#${pr.number}* — ${pr.title} _(${pr.user?.login || "?"}${pr.draft ? ", draft" : ""})_`;
-      });
-      return `🐙 *Open GitHub PRs (${items.length}):*\n${lines.join("\n")}`;
-    }
-
-    // Specific PR details
-    if (params.prNumber) {
-      const prRes = await fetch(
-        `https://api.github.com/repos/${repoFull}/pulls/${params.prNumber}`,
-        { headers, signal: AbortSignal.timeout(8000) }
-      );
-      if (!prRes.ok) {
-        return `Couldn't find PR #${params.prNumber} in *${repoFull}* (HTTP ${prRes.status}).`;
-      }
-      const pr = (await prRes.json()) as {
-        number: number;
-        title: string;
-        state: string;
-        merged: boolean;
-        draft: boolean;
-        mergeable_state?: string;
-        user?: { login: string };
-        additions?: number;
-        deletions?: number;
-        changed_files?: number;
-        html_url: string;
-      };
-      const statusBadge = pr.merged
-        ? "✅ Merged"
-        : pr.state === "closed"
-          ? "❌ Closed"
-          : pr.draft
-            ? "📝 Draft"
-            : "🟢 Open";
-      return `🐙 *${repoFull}#${pr.number}* (${statusBadge})\n*${pr.title}*\nBy @${pr.user?.login || "?"} • ${pr.changed_files ?? 0} files (+${pr.additions ?? 0} / -${pr.deletions ?? 0})\n${pr.html_url}`;
-    }
-
-    // List open PRs in that repo
-    const prsRes = await fetch(
-      `https://api.github.com/repos/${repoFull}/pulls?state=open&per_page=8`,
-      { headers, signal: AbortSignal.timeout(8000) }
-    );
-    if (!prsRes.ok) {
-      return `Couldn't read PRs for *${repoFull}* (HTTP ${prsRes.status}).`;
-    }
-    const prs = (await prsRes.json()) as Array<{
-      number: number;
-      title: string;
-      draft: boolean;
-      user?: { login: string };
-    }>;
-    if (prs.length === 0) {
-      return `🐙 *${repoFull}* has zero open PRs right now! ✅`;
-    }
-    const lines = prs.map(
-      (p) => `• *#${p.number}* ${p.title} _(${p.user?.login || "?"}${p.draft ? ", draft" : ""})_`
-    );
-    return `🐙 *Open PRs in ${repoFull} (${prs.length}):*\n${lines.join("\n")}`;
-  } catch (err) {
-    return `GitHub check failed: ${err instanceof Error ? err.message : String(err)}`;
-  }
+  return fetchIntrobotPRStatus(params);
 }
 
 /**
- * ☀️ Daily Morning Brief Generator (sent at 8:30 AM IST or on "Ira morning brief")
+ * Daily Morning Brief Generator (sent at configured IST time or on "Ira morning brief")
  */
 export async function buildMorningBriefMessage(): Promise<string> {
   const ownerName = getOwnerName();
@@ -209,7 +87,6 @@ export async function buildMorningBriefMessage(): Promise<string> {
     sections.push(`🔔 *Unread Focus Pings:* ${missed.length} waiting.`);
   }
 
-  // Highlight most active groups in the last 14 hours
   const cutoff = Date.now() - 14 * 3600_000;
   const activeOvernight = Object.values(chatsMeta)
     .filter((c) => c.isGroup && c.lastMessageAt && new Date(c.lastMessageAt).getTime() >= cutoff)
@@ -230,7 +107,7 @@ export async function buildMorningBriefMessage(): Promise<string> {
 }
 
 /**
- * 📱 Quick Self-Chat Admin Status Card (`ira status`)
+ * Quick Self-Chat Admin Status Card (`ira status`)
  */
 export async function buildAdminStatusMessage(): Promise<string> {
   const [ws, settings, focus, reminders, tasks, expenses, memories, chatsMeta, paidUsage] =
@@ -264,7 +141,7 @@ export async function buildAdminStatusMessage(): Promise<string> {
 }
 
 /**
- * 📖 Crisp Command Cheat-Sheet (`ira help`)
+ * Crisp Command Cheat-Sheet (`ira help`)
  */
 export function buildHelpMessage(): string {
   const name = getAssistantName();
@@ -272,11 +149,11 @@ export function buildHelpMessage(): string {
     `✨ *${name} Quick Commands:*`,
     `• *Reminders:* \`${name} remind @Name at 2PM to ...\`, \`${name} har roz 9 baje personally remind...\`, \`${name} snooze 15m\``,
     `• *Follow-Up Radar:* \`${name} if @Name doesn't reply in 2h, ping them\``,
+    `• *Introbot PRs (Tech Team):* Auto-posts new PRs w/ reviewer tag · \`${name} pr review puchka @Sam\` · \`${name} check prs\``,
     `• *Voice & Vision:* Send/quote any Voice Note or Screenshot + \`${name}\``,
     `• *Tasks & Splits:* \`${name} add task ...\`, \`${name} note 335 split with @Name\`, \`${name} hisaab dikhao\``,
-    `• *GitHub PRs:* \`${name} check open PRs in cluster-admin\`, \`${name} status of PR #266 in blitz\``,
-    `• *Focus & Brief:* \`${name} focus 2 hours\`, \`${name} morning brief\`, \`${name} status\``,
-    `• *Memory & Search:* \`${name} yaad rakhna ...\`, \`${name} search ...\`, \`${name} compact memory\``,
-    `• *Control:* \`${name} yahan formal rehna\`, \`${name} pause\` / \`${name} resume\``,
+    `• *Focus Mode:* \`${name} focus 2 hours\` / \`${name} focus off\``,
+    `• *Memory & Brief:* \`${name} morning brief\`, \`${name} yaad rakhna ...\`, \`${name} compact memory\``,
+    `• *Controls:* \`${name} status\`, \`${name} pause\`, \`${name} resume\``,
   ].join("\n");
 }
