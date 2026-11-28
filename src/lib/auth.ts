@@ -26,12 +26,21 @@ export interface SessionPayload {
   exp: number;
 }
 
+let ephemeralFallbackAuthSecret: string | null = null;
+
 function getAuthSecret(): string {
-  return (
-    process.env.AUTH_SECRET ||
-    process.env.BRIDGE_SECRET ||
-    "ira-fallback-dev-auth-secret-change-in-prod"
-  );
+  const configured =
+    process.env.AUTH_SECRET?.trim() || process.env.BRIDGE_SECRET?.trim();
+  if (configured) return configured;
+
+  if (!ephemeralFallbackAuthSecret) {
+    ephemeralFallbackAuthSecret = crypto.randomBytes(32).toString("hex");
+  }
+  return ephemeralFallbackAuthSecret;
+}
+
+export function getBridgeSecret(): string | null {
+  return process.env.BRIDGE_SECRET?.trim() || null;
 }
 
 export function getAllowedEmails(): string[] {

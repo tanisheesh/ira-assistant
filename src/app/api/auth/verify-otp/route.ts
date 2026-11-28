@@ -1,20 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionCookieOptions, verifyEmailOtp } from "@/lib/auth";
+import { verifyOtpSchema } from "@/lib/validators";
 
 export async function POST(req: NextRequest) {
   try {
-    const body = (await req.json().catch(() => ({}))) as {
-      email?: string;
-      code?: string;
-    };
-    if (!body.email || !body.code) {
+    const rawBody: unknown = await req.json().catch(() => null);
+    const parsed = verifyOtpSchema.safeParse(rawBody);
+    if (!parsed.success) {
       return NextResponse.json(
-        { ok: false, message: "Email and 6-digit code are required." },
+        {
+          ok: false,
+          message:
+            parsed.error.issues[0]?.message ||
+            "Email and 6-digit code are required.",
+        },
         { status: 400 }
       );
     }
 
-    const result = await verifyEmailOtp(body.email, body.code);
+    const result = await verifyEmailOtp(parsed.data.email, parsed.data.code);
     if (!result.ok || !result.sessionToken) {
       return NextResponse.json(
         { ok: false, message: result.message },

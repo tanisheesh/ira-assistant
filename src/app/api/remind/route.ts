@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionFromRequest, hasValidBridgeSecret } from "@/lib/auth";
 import { fireReminderById, processDueReminders } from "@/lib/scheduler";
+import { remindRequestSchema } from "@/lib/validators";
 
 /**
  * Triggered by:
@@ -9,11 +10,19 @@ import { fireReminderById, processDueReminders } from "@/lib/scheduler";
  */
 export async function POST(req: NextRequest) {
   try {
-    const body = (await req.json().catch(() => ({}))) as {
-      reminderId?: string;
-      secret?: string;
-    };
+    const rawBody: unknown = await req.json().catch(() => ({}));
+    const parsed = remindRequestSchema.safeParse(rawBody ?? {});
+    if (!parsed.success) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: parsed.error.issues[0]?.message || "Invalid request body",
+        },
+        { status: 400 }
+      );
+    }
 
+    const body = parsed.data;
     const session = getSessionFromRequest(req);
     const bridgeOk = hasValidBridgeSecret(req, body.secret);
     if (!session && !bridgeOk) {

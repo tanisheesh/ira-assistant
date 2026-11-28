@@ -5,7 +5,7 @@ import {
   isAIConfigured,
 } from "@/lib/ai-client";
 import { getAntiBanMetrics, setAntiBanPausedLocal } from "@/lib/anti-ban";
-import { getSessionFromRequest } from "@/lib/auth";
+import { getBridgeSecret, getSessionFromRequest } from "@/lib/auth";
 import {
   loadContactBook,
   resolveFormattedPhone,
@@ -51,6 +51,7 @@ import {
   RecurrenceRule,
   ScheduledReminder,
 } from "@/lib/types";
+import { dashboardPatchSchema } from "@/lib/validators";
 
 export async function GET(req: NextRequest) {
   const session = getSessionFromRequest(req);
@@ -187,34 +188,18 @@ export async function PATCH(req: NextRequest) {
   }
 
   try {
-    const body = (await req.json()) as {
-      type:
-        | "create_reminder"
-        | "edit_reminder"
-        | "cancel_reminder"
-        | "add_task"
-        | "toggle_task"
-        | "delete_task"
-        | "settle_expense"
-        | "add_memory"
-        | "delete_memory"
-        | "compact_memories"
-        | "update_persona"
-        | "train_style_samples"
-        | "reanalyze_style"
-        | "set_chat_tone"
-        | "update_dossier"
-        | "toggle_pause"
-        | "toggle_focus"
-        | "update_morning_brief"
-        | "start_full_history_sync"
-        | "import_chat_txt"
-        | "sync_contacts"
-        | "heal_dossiers"
-        | "rename_chat";
-      id?: string;
-      payload?: Record<string, unknown>;
-    };
+    const rawBody: unknown = await req.json().catch(() => null);
+    const parsed = dashboardPatchSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: parsed.error.issues[0]?.message || "Invalid dashboard action",
+        },
+        { status: 400 }
+      );
+    }
+    const body = parsed.data;
 
     switch (body.type) {
       case "create_reminder": {
@@ -447,11 +432,10 @@ export async function PATCH(req: NextRequest) {
 
       case "start_full_history_sync": {
         const workerUrl = process.env.WA_WORKER_URL;
-        const secret =
-          process.env.BRIDGE_SECRET || "ira-super-secret-key-change-me";
-        if (!workerUrl) {
+        const secret = getBridgeSecret();
+        if (!workerUrl || !secret) {
           return NextResponse.json(
-            { ok: false, error: "WA_WORKER_URL not configured" },
+            { ok: false, error: "WA_WORKER_URL or BRIDGE_SECRET not configured" },
             { status: 500 }
           );
         }
@@ -492,11 +476,10 @@ export async function PATCH(req: NextRequest) {
 
       case "sync_contacts": {
         const workerUrl = process.env.WA_WORKER_URL;
-        const secret =
-          process.env.BRIDGE_SECRET || "ira-super-secret-key-change-me";
-        if (!workerUrl) {
+        const secret = getBridgeSecret();
+        if (!workerUrl || !secret) {
           return NextResponse.json(
-            { ok: false, error: "WA_WORKER_URL not configured" },
+            { ok: false, error: "WA_WORKER_URL or BRIDGE_SECRET not configured" },
             { status: 500 }
           );
         }

@@ -21,7 +21,7 @@ export function isGeminiConfigured(): boolean {
 
 export function isGroqConfigured(): boolean {
   const key = process.env.GROQ_API_KEY || process.env.AI_API_KEY;
-  return Boolean(key && key !== "gsk_your_groq_api_key_here");
+  return Boolean(key && !key.includes("your_groq_api_key"));
 }
 
 export function isAIConfigured(): boolean {
@@ -219,7 +219,7 @@ async function callGroqRaw(
   jsonMode: boolean
 ): Promise<{ text: string; modelUsed: string } | null> {
   const apiKey = process.env.GROQ_API_KEY || process.env.AI_API_KEY;
-  if (!apiKey || apiKey === "gsk_your_groq_api_key_here") {
+  if (!apiKey || apiKey.includes("your_groq_api_key")) {
     return null;
   }
 
@@ -350,7 +350,7 @@ export async function transcribeAudioWithGroqWhisper(
   mimeType = "audio/ogg"
 ): Promise<string | null> {
   const apiKey = process.env.GROQ_API_KEY || process.env.AI_API_KEY;
-  if (!apiKey || apiKey === "gsk_your_groq_api_key_here") return null;
+  if (!apiKey || apiKey.includes("your_groq_api_key")) return null;
 
   const baseUrl = (
     process.env.AI_BASE_URL || "https://api.groq.com/openai/v1"
@@ -457,7 +457,7 @@ export async function analyzeImageWithVision(params: {
 
   // 2. Fallback: Groq OpenAI-compatible vision models (if available)
   const groqKey = process.env.GROQ_API_KEY || process.env.AI_API_KEY;
-  if (groqKey && groqKey !== "gsk_your_groq_api_key_here") {
+  if (groqKey && !groqKey.includes("your_groq_api_key")) {
     const baseUrl = (
       process.env.AI_BASE_URL || "https://api.groq.com/openai/v1"
     ).replace(/\/$/, "");

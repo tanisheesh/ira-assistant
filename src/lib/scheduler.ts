@@ -121,10 +121,16 @@ export async function dispatchWhatsAppMessage(payload: {
   }
 
   const workerUrl = process.env.WA_WORKER_URL;
-  const secret = process.env.BRIDGE_SECRET || "ira-super-secret-key-change-me";
+  const secret = process.env.BRIDGE_SECRET?.trim();
   const hfToken = process.env.WA_WORKER_HF_TOKEN;
 
   if (workerUrl) {
+    if (!secret) {
+      console.error(
+        "[IraScheduler] BRIDGE_SECRET is not configured — refusing unsigned dispatch to WA_WORKER_URL."
+      );
+      return false;
+    }
     try {
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
@@ -151,10 +157,12 @@ export async function scheduleQStashCallback(
 ): Promise<string | null> {
   const qstashToken = process.env.QSTASH_TOKEN;
   const appUrl = process.env.NEXT_PUBLIC_APP_URL;
+  const bridgeSecret = process.env.BRIDGE_SECRET?.trim();
 
   if (
     !qstashToken ||
     !appUrl ||
+    !bridgeSecret ||
     appUrl.includes("localhost") ||
     appUrl.includes("127.0.0.1")
   ) {
@@ -180,7 +188,7 @@ export async function scheduleQStashCallback(
       },
       body: JSON.stringify({
         reminderId: reminder.id,
-        secret: process.env.BRIDGE_SECRET || "ira-super-secret-key-change-me",
+        secret: bridgeSecret,
       }),
       signal: AbortSignal.timeout(8000),
     });

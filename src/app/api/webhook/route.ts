@@ -4,16 +4,21 @@ import { processIncomingMessage } from "@/lib/ira-brain";
 import { getOwnerName } from "@/lib/mentions";
 import { dispatchWhatsAppMessage } from "@/lib/scheduler";
 import { IncomingWhatsAppMessage } from "@/lib/types";
+import { webhookMessageSchema } from "@/lib/validators";
 
 export async function POST(req: NextRequest) {
   try {
-    const body = (await req.json()) as Partial<IncomingWhatsAppMessage> & {
-      simulateOnly?: boolean;
-      secret?: string;
-    };
+    const rawBody: unknown = await req.json().catch(() => null);
+    const rawSecret =
+      typeof rawBody === "object" &&
+      rawBody !== null &&
+      "secret" in rawBody &&
+      typeof (rawBody as { secret?: unknown }).secret === "string"
+        ? (rawBody as { secret: string }).secret
+        : undefined;
 
     const session = getSessionFromRequest(req);
-    const bridgeOk = hasValidBridgeSecret(req, body.secret);
+    const bridgeOk = hasValidBridgeSecret(req, rawSecret);
     if (!session && !bridgeOk) {
       return NextResponse.json(
         { ok: false, error: "Unauthorized" },
@@ -21,13 +26,20 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (!body.text || !body.chatId) {
+    const parsed = webhookMessageSchema.safeParse(rawBody);
+    if (!parsed.success) {
       return NextResponse.json(
-        { error: "Missing required fields: text, chatId" },
+        {
+          ok: false,
+          error:
+            parsed.error.issues[0]?.message ||
+            "Missing or invalid required fields: text, chatId",
+        },
         { status: 400 }
       );
     }
 
+    const body = parsed.data;
     const incoming: IncomingWhatsAppMessage = {
       messageId: body.messageId || `msg_${Date.now()}`,
       chatId: body.chatId,

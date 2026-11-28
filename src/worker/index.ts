@@ -1,4 +1,5 @@
 import "dotenv/config";
+import crypto from "crypto";
 import http from "http";
 import os from "os";
 import makeWASocket, {
@@ -1333,15 +1334,31 @@ setInterval(async () => {
 // ==========================================================
 
 const port = Number(process.env.PORT || 4000);
-const bridgeSecret =
-  process.env.BRIDGE_SECRET || "ira-super-secret-key-change-me";
 
 function isAuthorizedBridge(req: http.IncomingMessage): boolean {
-  const authHeader = req.headers.authorization || "";
-  const bridgeHeader = req.headers["x-bridge-secret"] || "";
-  return (
-    authHeader === `Bearer ${bridgeSecret}` || bridgeHeader === bridgeSecret
-  );
+  const expected = process.env.BRIDGE_SECRET?.trim();
+  if (!expected) return false;
+
+  const safeEq = (candidate?: string): boolean => {
+    if (!candidate) return false;
+    const a = Buffer.from(candidate, "utf-8");
+    const b = Buffer.from(expected, "utf-8");
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  };
+
+  const authHeader =
+    typeof req.headers.authorization === "string"
+      ? req.headers.authorization
+      : "";
+  const bearerToken = authHeader.startsWith("Bearer ")
+    ? authHeader.slice(7).trim()
+    : "";
+  const bridgeHeader =
+    typeof req.headers["x-bridge-secret"] === "string"
+      ? req.headers["x-bridge-secret"].trim()
+      : "";
+
+  return safeEq(bearerToken) || safeEq(bridgeHeader);
 }
 
 const server = http.createServer(async (req, res) => {

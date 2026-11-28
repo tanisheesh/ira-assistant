@@ -2,9 +2,16 @@ node_modules/
 .next/
 .env
 .env.local
+.env.*.local
+*.pem
+*.key
 .data/
 auth_info_baileys/
 auth_info_ira/
 *.log
 *.tsbuildinfo
 .vercel/
+brag-output/
+playwright-report/
+test-results/
+coverage/
