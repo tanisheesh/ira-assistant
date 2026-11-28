@@ -8,9 +8,12 @@ import {
 
 describe("Ira skills formatters", () => {
   const originalToken = process.env.GITHUB_TOKEN;
+  const originalMap = process.env.GITHUB_REVIEWER_MAP_JSON;
   const originalFetch = global.fetch;
 
   afterEach(() => {
+    if (originalMap === undefined) delete process.env.GITHUB_REVIEWER_MAP_JSON;
+    else process.env.GITHUB_REVIEWER_MAP_JSON = originalMap;
     if (originalToken === undefined) delete process.env.GITHUB_TOKEN;
     else process.env.GITHUB_TOKEN = originalToken;
     global.fetch = originalFetch;
@@ -28,35 +31,33 @@ describe("Ira skills formatters", () => {
     expect(brief).toContain("Good morning");
   });
 
-  it("gracefully handles missing GITHUB_TOKEN and formats mocked PR list", async () => {
+  it("gracefully handles missing GITHUB_TOKEN and formats mocked introbotai PR list", async () => {
     delete process.env.GITHUB_TOKEN;
     const missingMsg = await fetchGitHubPRStatus({});
     expect(missingMsg).toContain("GITHUB_TOKEN");
 
     process.env.GITHUB_TOKEN = "mock-token-for-unit-test";
-    global.fetch = vi.fn().mockImplementation(async (url: string | URL) => {
-      const target = String(url);
-      if (target.includes("/user/repos")) {
-        return new Response(JSON.stringify([{ full_name: "introbot/blitz", name: "blitz" }]), {
-          status: 200,
-          headers: { "Content-Type": "application/json" },
-        });
-      }
-      return new Response(
+    process.env.GITHUB_REVIEWER_MAP_JSON = JSON.stringify({
+      reviewer1: { jid: "100000000000004@lid", displayName: "Arjun Bhaiya" },
+    });
+    global.fetch = vi.fn().mockResolvedValue(
+      new Response(
         JSON.stringify([
           {
-            number: 266,
-            title: "Batch thermal badge PDFs",
+            number: 267,
+            title: "Fixed both mode partial imports",
             user: { login: "tanisheesh" },
             draft: false,
+            requested_reviewers: [{ login: "reviewer1", type: "User" }],
           },
         ]),
         { status: 200, headers: { "Content-Type": "application/json" } }
-      );
-    });
+      )
+    );
 
     const formatted = await fetchGitHubPRStatus({ repoQuery: "blitz" });
-    expect(formatted).toContain("#266");
-    expect(formatted).toContain("Batch thermal badge PDFs");
+    expect(formatted).toContain("introbotai/blitz");
+    expect(formatted).toContain("#267");
+    expect(formatted).toContain("Arjun Bhaiya");
   });
 });
