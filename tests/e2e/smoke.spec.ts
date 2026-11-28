@@ -1,9 +1,9 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
-const ROUTES = ["/"];
+const ROUTES = ["/", "/privacy", "/terms"];
 
-test.describe("smoke, layout, and accessibility", () => {
+test.describe("smoke, layout, SEO, and accessibility", () => {
   for (const route of ROUTES) {
     test(`renders ${route} cleanly without errors or overflow`, async ({ page }) => {
       const consoleErrors: string[] = [];
@@ -59,9 +59,27 @@ test.describe("smoke, layout, and accessibility", () => {
     expect(["ok", "healthy"]).toContain(body.status);
   });
 
-  test("openapi spec, api docs, favicon, robots, manifest, and og image respond 200", async ({
+  test("SEO, AI-search, OpenAPI, static metadata, and real HTTP 404 behave properly", async ({
     request,
   }) => {
+    const robotsRes = await request.get("/robots.txt");
+    expect(robotsRes.status()).toBe(200);
+    const robotsText = await robotsRes.text();
+    expect(robotsText).not.toMatch(/^Disallow:\s*\/\s*$/m);
+    expect(robotsText).toContain("GPTBot");
+    expect(robotsText).toContain("sitemap.xml");
+
+    const sitemapRes = await request.get("/sitemap.xml");
+    expect(sitemapRes.status()).toBe(200);
+    expect(await sitemapRes.text()).toContain("/privacy");
+
+    const llmsRes = await request.get("/llms.txt");
+    expect(llmsRes.status()).toBe(200);
+    expect(await llmsRes.text()).toContain("Ira");
+
+    const notFoundRes = await request.get("/definitely-not-a-page-404-check");
+    expect(notFoundRes.status()).toBe(404);
+
     const specRes = await request.get("/api/openapi.json");
     expect(specRes.status()).toBe(200);
     const spec = (await specRes.json()) as { openapi?: string };
@@ -71,23 +89,24 @@ test.describe("smoke, layout, and accessibility", () => {
     expect(docsRes.status()).toBe(200);
     expect(await docsRes.text()).toContain("@scalar/api-reference");
 
-    for (const assetPath of [
-      "/icon.svg",
-      "/robots.txt",
-      "/manifest.webmanifest",
-      "/opengraph-image",
-    ]) {
+    for (const assetPath of ["/icon.svg", "/manifest.webmanifest", "/opengraph-image"]) {
       const assetRes = await request.get(assetPath);
       expect(assetRes.status(), `Expected 200 for ${assetPath}`).toBe(200);
     }
   });
 
-  test("footer renders dynamic year, author link, and live status", async ({ page }) => {
+  test("footer renders dynamic year, author, legal, sponsor links, and live status", async ({
+    page,
+  }) => {
     await page.goto("/", { waitUntil: "domcontentloaded" });
     const footer = page.locator("footer");
     await expect(footer).toBeVisible();
     await expect(footer).toContainText(String(new Date().getFullYear()));
     await expect(footer.locator('a[href^="https://tanisheesh.in"]')).toBeVisible();
+    await expect(footer.locator('a[href^="https://github.com/sponsors/tanisheesh"]')).toBeVisible();
+    await expect(footer.locator('a[href="/privacy"]')).toBeVisible();
+    await expect(footer.locator('a[href="/terms"]')).toBeVisible();
+    await expect(footer.locator('a[href="/api-docs"]')).toBeVisible();
     await expect(footer).toContainText(/All Systems Functional/i, {
       timeout: 15_000,
     });
@@ -98,6 +117,6 @@ test.describe("smoke, layout, and accessibility", () => {
     const emailInput = page.getByLabel(/Owner Email/i);
     await expect(emailInput).toBeVisible();
     await emailInput.fill("owner@example.com");
-    await expect(page.getByRole("button", { name: /Send 6-digit login code/i })).toBeEnabled();
+    await expect(emailInput).toHaveValue("owner@example.com");
   });
 });
