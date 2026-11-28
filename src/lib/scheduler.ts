@@ -9,15 +9,19 @@ import { buildMorningBriefMessage } from "./skills";
 import {
   acquireReminderFireLock,
   appendActivityLog,
+  clearMissedPings,
   getAssistantSettings,
   getDueReminders,
   getMorningBriefConfig,
+  listMissedPings,
   listReminders,
+  setFocusMode,
   updateMorningBriefConfig,
   updateReminder,
   updateReminderStatus,
 } from "./store";
-import { RecurrenceRule, ScheduledReminder } from "./types";
+import { DEFAULT_FOCUS_MODE, readKey, STORE_KEYS } from "./store/redis-core";
+import { FocusModeState, RecurrenceRule, ScheduledReminder } from "./types";
 
 type DirectWhatsAppSender = (payload: {
   chatId: string;
@@ -393,6 +397,51 @@ export async function checkAndSendMorningBrief(ownerJid?: string | null): Promis
       chatId: ownerJid,
       chatName: "Morning Brief",
       input: `Scheduled Daily Morning Brief (${todayStr})`,
+      output: finalMsg,
+    });
+  }
+  return ok;
+}
+
+/**
+ * Auto-Expiry Focus Mode Digest:
+ * When Focus Mode's `untilISO` timer expires, automatically turns Focus Mode off
+ * and sends a clean digest of collected missed pings straight to Tanish's Self-Chat!
+ */
+export async function checkAndSendFocusExpiryDigest(ownerJid: string): Promise<boolean> {
+  if (!ownerJid) return false;
+  const rawFocus = await readKey<FocusModeState>(STORE_KEYS.focusMode, DEFAULT_FOCUS_MODE, true, 0);
+  if (!rawFocus.active || !rawFocus.untilISO) return false;
+  if (new Date(rawFocus.untilISO).getTime() > Date.now()) return false;
+
+  const lockOk = await acquireReminderFireLock(`focus_expiry_${rawFocus.untilISO}`, 300);
+  if (!lockOk) return false;
+
+  await setFocusMode({ active: false, untilISO: null });
+  const missed = await listMissedPings();
+  await clearMissedPings();
+
+  const body =
+    missed.length === 0
+      ? "🔓 *Focus Mode ended!* Zero missed urgent pings while you were focused. ✨"
+      : `🔓 *Focus Mode ended!* Here are ${missed.length} missed ping(s):\n${missed
+          .slice(0, 12)
+          .map((p) => `• *${p.senderName}* (${p.chatName}): ${p.text.slice(0, 100)}`)
+          .join("\n")}`;
+
+  const finalMsg = appendAssistantSignature(body);
+  const ok = await dispatchWhatsAppMessage({
+    chatId: ownerJid,
+    text: finalMsg,
+    isScheduled: true,
+  });
+
+  if (ok) {
+    await appendActivityLog({
+      type: "focus",
+      chatId: ownerJid,
+      chatName: "Focus Mode Digest",
+      input: `Focus timer expired (${missed.length} missed pings)`,
       output: finalMsg,
     });
   }
