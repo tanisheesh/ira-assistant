@@ -32,7 +32,7 @@ export function getPrimaryModelName(): string {
   if (isGeminiConfigured() && Date.now() >= geminiCooldownUntil) {
     return process.env.GEMINI_MODEL || "gemini-3.8-flash";
   }
-  return process.env.GROQ_CHAT_MODEL || "qwen/qwen3.8-27b";
+  return process.env.GROQ_CHAT_MODEL || "openai/gpt-oss-120b";
 }
 
 export function getFastModelName(): string {
@@ -54,24 +54,22 @@ function getGeminiModelChain(): string[] {
 function getGroqModelChain(mode: "primary" | "fast" | "chat"): string[] {
   const primary = process.env.GROQ_MODEL || "openai/gpt-oss-120b";
   const fast = getFastModelName();
-  const chat = process.env.GROQ_CHAT_MODEL || "qwen/qwen3.8-27b";
+  const chat = process.env.GROQ_CHAT_MODEL || "openai/gpt-oss-120b";
 
   if (mode === "fast") {
     return Array.from(
-      new Set([fast, "openai/gpt-oss-20b", "llama-3.1-8b-instant", primary])
+      new Set([fast, "openai/gpt-oss-20b", primary])
     );
   }
 
   if (mode === "chat") {
-    // Qwen 3.8 27B & Llama 3.3 70B excel at natural witty Hinglish/English banter without robotic stiffness
+    // openai/gpt-oss-120b with reasoning_effort="medium" produces vastly cleaner Hinglish & logic than qwen3.8-27b
     return Array.from(
       new Set([
         chat,
-        "qwen/qwen3.8-27b",
-        "llama-3.3-70b-versatile",
-        primary,
         "openai/gpt-oss-120b",
         "openai/gpt-oss-20b",
+        "qwen/qwen3.8-27b",
       ])
     );
   }
@@ -80,10 +78,8 @@ function getGroqModelChain(mode: "primary" | "fast" | "chat"): string[] {
     new Set([
       primary,
       "openai/gpt-oss-120b",
-      "qwen/qwen3.8-27b",
       "openai/gpt-oss-20b",
-      "llama-3.3-70b-versatile",
-      "llama-3.1-8b-instant",
+      "qwen/qwen3.8-27b",
     ])
   );
 }
@@ -246,7 +242,9 @@ async function callGroqRaw(
       }
 
       if (isReasoningGptOss) {
-        bodyPayload.reasoning_effort = "low";
+        // Use "medium" reasoning for conversational chat so wit, logic & Hinglish flow stay razor-sharp (~450ms)
+        bodyPayload.reasoning_effort =
+          options.mode === "chat" && !jsonMode ? "medium" : "low";
         bodyPayload.max_completion_tokens = Math.max(
           options.maxTokens ?? 1400,
           1400

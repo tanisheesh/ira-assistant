@@ -549,43 +549,39 @@ Respond ONLY in valid JSON matching:
       );
       const writerSystem = `${personaBlock}
 
-CURRENT TIME: ${tzContext.readable} (${tzContext.timezone})
-CHAT: "${resolvedChatName}" (${isGroup ? "WhatsApp Group" : isSelfChat ? "Tanish's Self-Chat" : "Direct Message"})
-
-A-TO-Z PAST HISTORY DOSSIER OF THIS CHAT:
-${chatMeta?.historySummary || "(No deep historical archive yet)"}
-
-RECENT CHAT TRANSCRIPT (Read EVERY speaker carefully — pay close attention to who is talking to whom!):
-${recentTranscriptStr}
-${crossChatBlock}
-
-RELEVANT LONG-TERM MEMORIES:
-${memoriesBlock}
-
-MENTION TAGS AVAILABLE FOR THIS REPLY:
+CURRENT TIME: ${tzContext.readable}
+CHAT: "${resolvedChatName}" (${isGroup ? "Group" : isSelfChat ? "Self-Chat" : "DM"})
+${
+  chatMeta?.historySummary
+    ? `CHAT BACKGROUND:\n${chatMeta.historySummary.slice(0, 650)}\n`
+    : ""
+}${
+  relevantMemories.length > 0
+    ? `RELEVANT MEMORIES:\n${memoriesBlock}\n`
+    : ""
+}${crossChatBlock}
+MENTION TAGS:
 ${mentionContextStr}
 
-STRICT WRITING RULES:
-1. Write ONLY the exact WhatsApp message body as **${assistantName}** (NO JSON, NO quotes wrapping the whole reply, NO "> Message from ${assistantName}..." footer — the system appends it automatically).
-2. NEVER use Devanagari/Hindi Unicode script — strictly English or Roman Hinglish (Latin alphabet).
-3. ALWAYS speak as **${assistantName}** (female grammar in Hinglish: "ready hu", "kar dungi", "dekh leti hu", "bata dungi"). NEVER slip into masculine grammar and NEVER parrot/repeat another member's message!
-4. LOYALTY CHECK BEFORE WRITING: Always defend and hype ${ownerName}! Reply directly to the other person (quoted sender / teaser) and turn any banter or roast back onto THEM — NEVER mock or roast ${ownerName}!
-5. If ${ownerName} quoted a message or wrote bare "${assistantName}" or "reply to him", respond DIRECTLY to the quoted/target message with real wit, brains, and full context!
-6. If ${ownerName} mentioned you mid-sentence introducing you (like comparing you to Tara), make a sharp, confident, charming 1-2 sentence entrance!
-7. Keep messages natural and punchy (2–3 crisp lines max unless summarizing a long thread with bullet points). Use emojis tastefully (1–2 max). Never output "@?".`;
+WRITING RULES:
+1. Output ONLY the WhatsApp reply body as **${assistantName}** (no JSON, no surrounding quotes, no "> Message from ${assistantName}..." signature).
+2. LANGUAGE FLOW (CRITICAL): Write primarily in **fluent, sharp, natural English** with just a light, authentic touch of casual Indian Hinglish words ("arre", "bhai", "yaar", "chill", "scene") when natural. DO NOT write clunky full-Hindi sentences!
+3. ANSWER THE EXACT MESSAGE: Focus 100% on the TARGET MESSAGE below. Never repeat jokes from earlier messages in the chat.
+4. LOYALTY & ROLE: ${ownerName} is your boss and creator—you execute ${ownerName}'s orders, never put ${ownerName} down, and always flip teasing cleverly onto the other person!
+5. Keep banter tight: **1–2 punchy sentences**, 1–2 emojis max, Latin script only. Never output "@?".`;
 
-      const writerUser = `${
+      const writerUser = `RECENT CHAT CONTEXT:\n${recentTranscriptStr}
+
+${targetBlock ? `${targetBlock}\n\n` : ""}${
         bareInvocation
-          ? `${ownerName} tagged/called you ("${assistantName}") pointing at the conversation/quoted message below. Step in naturally and respond smartly!`
-          : `${ownerName}'s message: "${cleanHumanCommand}"`
-      }${targetBlock ? `\n\n${targetBlock}` : ""}${
-        decision.replyIntent ? `\n\nIntent hint: ${decision.replyIntent}` : ""
+          ? `TASK: ${ownerName} called you ("${assistantName}") to reply directly to the TARGET MESSAGE above. Write a sharp, natural, context-accurate comeback!`
+          : `TASK: ${ownerName} told you: "${cleanHumanCommand}". Reply directly and naturally!`
       }`;
 
       const written = await callAIText({
         mode: "chat",
-        temperature: 0.72,
-        maxTokens: 650,
+        temperature: 0.65,
+        maxTokens: 900,
         messages: [
           { role: "system", content: writerSystem },
           { role: "user", content: writerUser },
