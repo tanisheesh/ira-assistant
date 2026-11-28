@@ -221,7 +221,11 @@ function buildFallbackDecision(
       instantReply: "Back online! ⚡ Batao kya scene hai?",
     };
   }
-  if (lower.includes("remind") || lower.includes("yaad dila")) {
+  const hasFutureTimeHint =
+    /\b(\d{1,2}(?::\d{2})?\s*(?:am|pm)|in\s+\d+\s*(?:s|sec|m|min|h|hr|hour|day)|at\s+\d|baje|kal|tomorrow|tonight|subah|shaam|daily|every\s+\w+|weekday|weekly|monthly|after\s+\d|doesn'?t\s+reply)\b/i.test(
+      lower
+    );
+  if ((lower.includes("remind") || lower.includes("yaad dila")) && hasFutureTimeHint) {
     const mentionTag =
       mentions.length > 0 ? `@${mentions[0].displayName || mentions[0].bareId}` : "you";
     const triggerDate = new Date(tzContext.now.getTime() + 60_000);
@@ -688,7 +692,7 @@ OPEN EXPENSES: ${JSON.stringify(openExpenses.slice(0, 6).map((e) => ({ id: e.id,
 
 Choose "conversational_reply" for ALL banter, introductions, roasts, replying to quoted messages, voice-note TL;DRs, cross-chat searches, answering questions, summaries, or bare "${assistantName}".
 Choose a tool action ONLY when ${ownerName} explicitly requests:
-- schedule_reminder: one-time, recurring, OR wait-for-reply follow-up (set reminder.watchForReply=true when user says "if X doesn't reply in 2h, ping them"!).
+- schedule_reminder: ONLY when a FUTURE time, delay, recurrence, or wait-for-reply deadline is specified (e.g. "at 2PM", "in 20 mins", "kal subah", "har roz", "if X doesn't reply in 2h"). If ${ownerName} says "remind him he said something" / "yaad dila isko" with NO future time/timer, choose "conversational_reply" to remind them RIGHT NOW in chat!
 - snooze_reminder / list_reminders (set scope:"all_chats" if asking across all chats or in Self-Chat) / cancel_reminder
 - add_task / list_tasks / complete_task / delete_task
 - add_expense ("note 335 printing bill split with Karan", "Aryan owes me 500") / list_expenses ("hisaab dikhao", "who owes what") / settle_expense ("settle Karan")
