@@ -17,7 +17,8 @@ const CHAT_COOLDOWN_MS = Number(process.env.ANTIBAN_CHAT_COOLDOWN_MS || 3000);
 
 const sentTimestamps: number[] = [];
 const lastChatSendAt = new Map<string, number>();
-const perChatQueues = new Map<string, Promise<void>>();
+let lockSequence = 0;
+const perChatQueues = new Map<string, { id: number; done: Promise<void> }>();
 const sentMessageIds = new Set<string>();
 const processedMessageIds = new Set<string>();
 
@@ -26,23 +27,24 @@ const processedMessageIds = new Set<string>();
  * in the same group NEVER collide or bypass the 3s per-chat cooldown!
  */
 export async function runWithChatSendLock<T>(chatId: string, fn: () => Promise<T>): Promise<T> {
-  const prev = perChatQueues.get(chatId) || Promise.resolve();
+  const prev = perChatQueues.get(chatId)?.done || Promise.resolve();
   let release!: () => void;
   const next = new Promise<void>((res) => {
     release = res;
   });
-  const chained = (async () => {
+  const tokenId = ++lockSequence;
+  const done = (async () => {
     await prev;
     await next;
   })();
-  perChatQueues.set(chatId, chained);
+  perChatQueues.set(chatId, { id: tokenId, done });
 
   await prev;
   try {
     return await fn();
   } finally {
     release();
-    if (perChatQueues.get(chatId) === chained) {
+    if (perChatQueues.get(chatId)?.id === tokenId) {
       perChatQueues.delete(chatId);
     }
   }
