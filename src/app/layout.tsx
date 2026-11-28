@@ -1,37 +1,25 @@
 import type { Metadata } from "next";
-import {
-  Instrument_Serif,
-  JetBrains_Mono,
-  Plus_Jakarta_Sans,
-} from "next/font/google";
+import { DM_Mono, Wix_Madefor_Display } from "next/font/google";
 import "./globals.css";
 
-const instrumentSerif = Instrument_Serif({
+const wixMadefor = Wix_Madefor_Display({
   subsets: ["latin"],
-  weight: ["400"],
-  style: ["normal", "italic"],
-  variable: "--font-instrument",
+  weight: ["400", "500", "600", "700", "800"],
+  variable: "--font-wix",
   display: "swap",
 });
 
-const plusJakarta = Plus_Jakarta_Sans({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-jakarta",
-  display: "swap",
-});
-
-const jetbrainsMono = JetBrains_Mono({
+const dmMono = DM_Mono({
   subsets: ["latin"],
   weight: ["400", "500"],
-  variable: "--font-jetbrains",
+  variable: "--font-dm-mono",
   display: "swap",
 });
 
 export const metadata: Metadata = {
   title: "Ira — Tanish's Personal Assistant",
   description:
-    "Owner-only 24/7 personal WhatsApp AI companion with interactive 3D avatar, full chat history memory, voice DNA, and anti-ban shield.",
+    "Owner-only 24/7 personal WhatsApp AI companion with interactive 3D avatar, full chat history memory, voice DNA, and anti-ban protection.",
 };
 
 export default function RootLayout({
@@ -42,9 +30,9 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`dark ${instrumentSerif.variable} ${plusJakarta.variable} ${jetbrainsMono.variable}`}
+      className={`dark ${wixMadefor.variable} ${dmMono.variable}`}
     >
-      <body className="min-h-screen bg-[#0D0C0B] text-[#F5F2EC] font-sans antialiased selection:bg-[#E8925A]/30 selection:text-[#F5F2EC]">
+      <body className="min-h-screen bg-[#0B0B0D] text-[#F4F4F5] font-sans antialiased selection:bg-[#E8925A]/30 selection:text-white">
         {children}
       </body>
     </html>

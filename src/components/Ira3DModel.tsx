@@ -1,892 +1,507 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 
 export interface Ira3DModelProps {
-  variant?: "hero" | "companion" | "compact";
+  variant?: "hero" | "sidebar" | "compact";
   status?: "online" | "paused" | "thinking" | "qr_ready" | "offline";
   statusLabel?: string;
+  imageSrc?: string;
   hideCaption?: boolean;
   className?: string;
 }
 
 /**
- * Generates a warm stylized skin texture with subtle rosy cheek blush & soft nose warmth
+ * Generates a smooth, sculpted 3D depth map directly from the generated Ira character image.
+ * Foreground subject (face, hair, shoulders, knit sweater) extrudes outward in true 3D Z-space,
+ * while the dark studio background stays cleanly recessed.
  */
-function createSkinTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement("canvas");
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext("2d")!;
+function buildSculptedDepthTexture(img: HTMLImageElement): THREE.CanvasTexture {
+  const size = 256;
+  const srcCanvas = document.createElement("canvas");
+  srcCanvas.width = size;
+  srcCanvas.height = size;
+  const sctx = srcCanvas.getContext("2d")!;
+  sctx.drawImage(img, 0, 0, size, size);
+  const srcData = sctx.getImageData(0, 0, size, size).data;
 
-  // Base warm Indian porcelain-caramel skin tone
-  ctx.fillStyle = "#d99d7c";
-  ctx.fillRect(0, 0, 512, 512);
+  // Compute raw foreground mask + radial facial prominence map
+  const rawCanvas = document.createElement("canvas");
+  rawCanvas.width = size;
+  rawCanvas.height = size;
+  const rctx = rawCanvas.getContext("2d")!;
+  const out = rctx.createImageData(size, size);
 
-  // Subtle forehead highlight
-  const forehead = ctx.createRadialGradient(256, 175, 10, 256, 175, 110);
-  forehead.addColorStop(0, "rgba(255, 224, 198, 0.28)");
-  forehead.addColorStop(1, "rgba(255, 224, 198, 0)");
-  ctx.fillStyle = forehead;
-  ctx.fillRect(0, 0, 512, 512);
+  // Sample background studio color from top-left corner
+  const bgR = srcData[0];
+  const bgG = srcData[1];
+  const bgB = srcData[2];
 
-  // Soft warm rosy cheek blushes (left & right around front UV center x=256)
-  for (const cx of [198, 314]) {
-    const blush = ctx.createRadialGradient(cx, 286, 4, cx, 286, 42);
-    blush.addColorStop(0, "rgba(222, 108, 92, 0.36)");
-    blush.addColorStop(1, "rgba(222, 108, 92, 0)");
-    ctx.fillStyle = blush;
-    ctx.fillRect(0, 0, 512, 512);
+  for (let y = 0; y < size; y++) {
+    const ny = y / size; // 0 top .. 1 bottom
+    for (let x = 0; x < size; x++) {
+      const nx = x / size;
+      const idx = (y * size + x) * 4;
+      const r = srcData[idx];
+      const g = srcData[idx + 1];
+      const b = srcData[idx + 2];
+
+      // Distance from dark studio background
+      const dr = r - bgR;
+      const dg = g - bgG;
+      const db = b - bgB;
+      const bgDist = Math.sqrt(dr * dr + dg * dg + db * db) / 255;
+      const fgMask = THREE.MathUtils.smoothstep(bgDist, 0.045, 0.22);
+
+      // Luminance contribution (brighter skin/sweater highlights protrude slightly more)
+      const luma = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+
+      // Facial center spherical dome (face around x=0.49, y=0.33)
+      const fdx = (nx - 0.49) / 0.26;
+      const fdy = (ny - 0.34) / 0.28;
+      const faceDome = Math.max(0, 1 - (fdx * fdx + fdy * fdy));
+
+      // Torso/shoulders gentle cylindrical relief (y > 0.55)
+      const tdx = (nx - 0.5) / 0.42;
+      const tdy = (ny - 0.82) / 0.36;
+      const torsoDome = Math.max(0, 1 - (tdx * tdx + tdy * tdy));
+
+      const depthVal =
+        fgMask * (0.28 + 0.28 * luma + 0.34 * faceDome + 0.18 * torsoDome);
+      const byte = Math.min(255, Math.max(0, Math.round(depthVal * 255)));
+
+      out.data[idx] = byte;
+      out.data[idx + 1] = byte;
+      out.data[idx + 2] = byte;
+      out.data[idx + 3] = 255;
+    }
   }
+  rctx.putImageData(out, 0, 0);
 
-  // Subtle nose bridge warmth
-  const nose = ctx.createRadialGradient(256, 270, 2, 256, 270, 24);
-  nose.addColorStop(0, "rgba(226, 125, 102, 0.25)");
-  nose.addColorStop(1, "rgba(226, 125, 102, 0)");
-  ctx.fillStyle = nose;
-  ctx.fillRect(0, 0, 512, 512);
+  // Smooth multi-pass blur so 3D geometry displacement is silky organic with zero jagged edges
+  const blurCanvas = document.createElement("canvas");
+  blurCanvas.width = size;
+  blurCanvas.height = size;
+  const bctx = blurCanvas.getContext("2d")!;
+  bctx.filter = "blur(6px)";
+  bctx.drawImage(rawCanvas, 0, 0);
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
+  const tex = new THREE.CanvasTexture(blurCanvas);
+  tex.minFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
   return tex;
 }
 
-/**
- * Generates a warm radial dark-brown iris texture with subtle amber ring
- */
-function createIrisTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement("canvas");
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext("2d")!;
+const VERTEX_SHADER = `
+  uniform sampler2D uDepthMap;
+  uniform float uDepthScale;
+  uniform float uBreath;
+  varying vec2 vUv;
+  varying float vDepth;
 
-  const g = ctx.createRadialGradient(128, 128, 18, 128, 128, 120);
-  g.addColorStop(0, "#120a07");
-  g.addColorStop(0.36, "#1b0e09");
-  g.addColorStop(0.55, "#5c331c");
-  g.addColorStop(0.82, "#3a1e11");
-  g.addColorStop(1, "#160a06");
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 256, 256);
-
-  // Delicate warm amber iris flecks
-  ctx.strokeStyle = "rgba(224, 145, 86, 0.22)";
-  ctx.lineWidth = 2;
-  for (let i = 0; i < 36; i++) {
-    const a = (i / 36) * Math.PI * 2;
-    ctx.beginPath();
-    ctx.moveTo(128 + Math.cos(a) * 44, 128 + Math.sin(a) * 44);
-    ctx.lineTo(128 + Math.cos(a) * 96, 128 + Math.sin(a) * 96);
-    ctx.stroke();
+  void main() {
+    vUv = uv;
+    float d = texture2D(uDepthMap, uv).r;
+    vDepth = d;
+    vec3 displaced = position;
+    displaced.z += d * uDepthScale + d * uBreath * 0.035;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(displaced, 1.0);
   }
+`;
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
+const FRAGMENT_SHADER = `
+  uniform sampler2D uColorMap;
+  uniform sampler2D uDepthMap;
+  uniform vec2 uLightPos;
+  uniform vec3 uRimColor;
+  uniform float uRimStrength;
+  uniform float uPaused;
+  varying vec2 vUv;
+  varying float vDepth;
 
-/**
- * Generates a subtle ribbed oatmeal knit bump texture for Ira's turtleneck sweater
- */
-function createKnitBumpTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement("canvas");
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext("2d")!;
-  ctx.fillStyle = "#808080";
-  ctx.fillRect(0, 0, 256, 256);
+  void main() {
+    vec4 texel = texture2D(uColorMap, vUv);
+    vec3 col = texel.rgb;
 
-  for (let x = 0; x < 256; x += 8) {
-    ctx.fillStyle = "#b5b5b5";
-    ctx.fillRect(x, 0, 4, 256);
-    ctx.fillStyle = "#525252";
-    ctx.fillRect(x + 4, 0, 4, 256);
-  }
-  for (let y = 0; y < 256; y += 6) {
-    ctx.fillStyle = "rgba(255,255,255,0.08)";
-    ctx.fillRect(0, y, 256, 2);
-  }
+    // Compute real-time 3D surface normal from depth map gradients
+    float eps = 0.006;
+    float dL = texture2D(uDepthMap, vUv - vec2(eps, 0.0)).r;
+    float dR = texture2D(uDepthMap, vUv + vec2(eps, 0.0)).r;
+    float dD = texture2D(uDepthMap, vUv - vec2(0.0, eps)).r;
+    float dU = texture2D(uDepthMap, vUv + vec2(0.0, eps)).r;
+    vec3 normal = normalize(vec3((dL - dR) * 3.8, (dD - dU) * 3.8, 1.0));
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(6, 4);
-  return tex;
-}
+    // Interactive studio key/rim specular light following cursor
+    vec3 lightDir = normalize(vec3(uLightPos.x * 1.4, uLightPos.y * 1.2, 0.85));
+    float diff = max(dot(normal, lightDir), 0.0);
+    vec3 viewDir = vec3(0.0, 0.0, 1.0);
+    vec3 halfDir = normalize(lightDir + viewDir);
+    float spec = pow(max(dot(normal, halfDir), 0.0), 28.0);
 
-/**
- * Sculpted stylized female head geometry (organic jawline, softer chin, subtle brow contour)
- */
-function createSculptedHeadGeometry(): THREE.SphereGeometry {
-  const geo = new THREE.SphereGeometry(0.68, 64, 48);
-  const pos = geo.attributes.position;
-  const v = new THREE.Vector3();
+    // Edge rim light along sculpted character silhouette
+    float rim = pow(1.0 - max(normal.z, 0.0), 2.2) * smoothstep(0.08, 0.35, vDepth);
 
-  for (let i = 0; i < pos.count; i++) {
-    v.fromBufferAttribute(pos, i);
+    col *= (0.93 + 0.14 * diff);
+    col += uRimColor * (rim * uRimStrength + spec * 0.09 * smoothstep(0.15, 0.5, vDepth));
 
-    // Elongate vertically slightly for natural proportions
-    v.y *= 1.07;
-    v.z *= 0.96;
-
-    // Taper lower jawline smoothly into a delicate feminine chin
-    if (v.y < 0) {
-      const t = Math.min(1, Math.abs(v.y) / 0.72);
-      const jawNarrow = 1 - 0.24 * Math.pow(t, 1.35);
-      v.x *= jawNarrow;
-      if (v.z > 0) {
-        // Gentle chin forward contour
-        v.z *= 1 - 0.08 * t;
-      } else {
-        // Taper back of skull/nape smoothly
-        v.z *= 1 - 0.14 * t;
-      }
+    // Calm desaturated tone when paused
+    if (uPaused > 0.01) {
+      float gray = dot(col, vec3(0.299, 0.587, 0.114));
+      col = mix(col, vec3(gray) * 0.72, uPaused * 0.65);
     }
 
-    // Subtle soft cheek fullness around mid-lower front
-    if (v.z > 0.15 && v.y < 0.02 && v.y > -0.35) {
-      const cheekDist = Math.abs(Math.abs(v.x) - 0.34);
-      if (cheekDist < 0.24) {
-        const lift = (1 - cheekDist / 0.24) * 0.032;
-        v.z += lift;
-        v.x += Math.sign(v.x) * lift * 0.4;
-      }
-    }
+    // Subtle dark edge vignette so studio backdrop melts into UI
+    vec2 centered = vUv - 0.5;
+    float vig = smoothstep(0.76, 0.32, length(centered));
+    col *= mix(0.84, 1.0, vig);
 
-    pos.setXYZ(i, v.x, v.y, v.z);
+    gl_FragColor = vec4(col, 1.0);
   }
-
-  geo.computeVertexNormals();
-  return geo;
-}
+`;
 
 /**
- * Real-Time Interactive Three.js WebGL 3D Character Model of Ira.
- * Features:
- * - Sculpted 3D stylized female bust with wavy multi-strand hair, animated blinking eyes,
- *   metallic gold hoop earrings, ribbed oatmeal turtleneck, and ambient studio halo ring.
- * - Live 3D eye + head tracking toward pointer & drag-to-orbit 360° rotation!
- * - Mood-reactive lighting & animations (Online, Thinking, Paused, QR Ready).
+ * Interactive Three.js WebGL 3D Sculpted Model of the Generated Ira Character.
+ * Converts `/ira-hero.png` and `/ira-companion.png` into a real 128x144 vertex 3D depth-displaced
+ * WebGL mesh with dynamic GLSL rim lighting, floating ambient particles, mouse tracking & drag orbit.
  */
 export function Ira3DModel({
   variant = "hero",
   status = "online",
   statusLabel,
+  imageSrc,
   hideCaption = false,
   className = "",
 }: Ira3DModelProps) {
+  const resolvedImg =
+    imageSrc || (variant === "hero" ? "/ira-hero.png" : "/ira-companion.png");
   const mountRef = useRef<HTMLDivElement | null>(null);
   const statusRef = useRef(status);
   statusRef.current = status;
+  const [webglReady, setWebglReady] = useState(false);
 
   useEffect(() => {
     const container = mountRef.current;
     if (!container) return;
 
-    let renderer: THREE.WebGLRenderer;
-    try {
-      renderer = new THREE.WebGLRenderer({
-        antialias: true,
-        alpha: true,
-        powerPreference: "high-performance",
-      });
-    } catch {
-      return;
-    }
-
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-
-    const width = container.clientWidth || 320;
-    const height = container.clientHeight || 360;
-    renderer.setSize(width, height);
-    renderer.domElement.style.display = "block";
-    renderer.domElement.style.width = "100%";
-    renderer.domElement.style.height = "100%";
-    container.innerHTML = "";
-    container.appendChild(renderer.domElement);
-
-    const scene = new THREE.Scene();
-
-    const camera = new THREE.PerspectiveCamera(
-      variant === "hero" ? 30 : 32,
-      width / height,
-      0.1,
-      50
-    );
-    camera.position.set(0, 0.16, variant === "hero" ? 4.15 : 3.85);
-    camera.lookAt(0, 0.08, 0);
-
-    // ============================================================
-    // 3-POINT EDITORIAL STUDIO LIGHTING (Warm Ivory Key + Terracotta Rim)
-    // ============================================================
-    const hemiLight = new THREE.HemisphereLight(0xfff1e4, 0x1c1714, 0.95);
-    scene.add(hemiLight);
-
-    const keyLight = new THREE.DirectionalLight(0xfff4ea, 1.9);
-    keyLight.position.set(2.4, 3.2, 3.6);
-    scene.add(keyLight);
-
-    const fillLight = new THREE.DirectionalLight(0xc8d4eb, 0.55);
-    fillLight.position.set(-3.2, 1.2, 2.2);
-    scene.add(fillLight);
-
-    const rimLight = new THREE.PointLight(0xe8925a, 4.8, 12, 1.6);
-    rimLight.position.set(-1.9, 1.4, -1.7);
-    scene.add(rimLight);
-
-    const warmBounce = new THREE.PointLight(0xe8925a, 1.6, 8, 2);
-    warmBounce.position.set(1.6, -1.2, 1.5);
-    scene.add(warmBounce);
-
-    // ============================================================
-    // MATERIALS & PROCEDURAL TEXTURES
-    // ============================================================
-    const skinTex = createSkinTexture();
-    const irisTex = createIrisTexture();
-    const knitBump = createKnitBumpTexture();
-
-    const skinMat = new THREE.MeshPhysicalMaterial({
-      map: skinTex,
-      roughness: 0.54,
-      metalness: 0.0,
-      sheen: 0.35,
-      sheenRoughness: 0.7,
-      sheenColor: new THREE.Color(0xffc7a6),
-      clearcoat: 0.04,
-    });
-
-    const hairMainMat = new THREE.MeshPhysicalMaterial({
-      color: 0x241712,
-      roughness: 0.38,
-      metalness: 0.04,
-      sheen: 0.65,
-      sheenRoughness: 0.4,
-      sheenColor: new THREE.Color(0x9a5b36),
-      clearcoat: 0.22,
-      clearcoatRoughness: 0.45,
-    });
-
-    const hairHighlightMat = new THREE.MeshPhysicalMaterial({
-      color: 0x3b2318,
-      roughness: 0.34,
-      metalness: 0.05,
-      sheen: 0.75,
-      sheenColor: new THREE.Color(0xd98952),
-      clearcoat: 0.25,
-    });
-
-    const sweaterMat = new THREE.MeshPhysicalMaterial({
-      color: 0xcabaa5,
-      roughness: 0.88,
-      metalness: 0.0,
-      bumpMap: knitBump,
-      bumpScale: 0.018,
-      sheen: 0.45,
-      sheenRoughness: 0.85,
-      sheenColor: new THREE.Color(0xefe4d5),
-    });
-
-    const goldMat = new THREE.MeshStandardMaterial({
-      color: 0xf0be72,
-      metalness: 0.92,
-      roughness: 0.2,
-    });
-
-    const lipMat = new THREE.MeshPhysicalMaterial({
-      color: 0xb9685d,
-      roughness: 0.32,
-      clearcoat: 0.35,
-      clearcoatRoughness: 0.3,
-    });
-
-    const lashMat = new THREE.MeshStandardMaterial({
-      color: 0x160f0c,
-      roughness: 0.5,
-    });
-
-    const scleraMat = new THREE.MeshPhysicalMaterial({
-      color: 0xfcfaf6,
-      roughness: 0.14,
-      clearcoat: 0.7,
-    });
-
-    const irisMat = new THREE.MeshPhysicalMaterial({
-      map: irisTex,
-      roughness: 0.12,
-      clearcoat: 0.85,
-      clearcoatRoughness: 0.08,
-    });
-
-    const catchlightMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-
-    // ============================================================
-    // CHARACTER RIG HIERARCHY
-    // ============================================================
-    const rootGroup = new THREE.Group();
-    rootGroup.position.set(0, -0.18, 0);
-    scene.add(rootGroup);
-
-    // Subtle floating ambient base halo ring
-    const haloMat = new THREE.MeshBasicMaterial({
-      color: 0xe8925a,
-      transparent: true,
-      opacity: 0.32,
-    });
-    const haloRing = new THREE.Mesh(
-      new THREE.TorusGeometry(0.92, 0.012, 16, 80),
-      haloMat
-    );
-    haloRing.rotation.x = Math.PI / 2 - 0.12;
-    haloRing.position.y = -0.96;
-    rootGroup.add(haloRing);
-
-    // ============================================================
-    // 1. TURTLENECK SWEATER BUST & SHOULDERS
-    // ============================================================
-    const torsoGroup = new THREE.Group();
-    rootGroup.add(torsoGroup);
-
-    // Sculpted torso/shoulders via LatheGeometry + subtle chest depth
-    const torsoPoints = [
-      new THREE.Vector2(0.01, -1.02),
-      new THREE.Vector2(0.68, -1.02),
-      new THREE.Vector2(0.76, -0.78),
-      new THREE.Vector2(0.72, -0.45),
-      new THREE.Vector2(0.42, -0.26),
-      new THREE.Vector2(0.24, -0.18),
-    ];
-    const torsoGeo = new THREE.LatheGeometry(torsoPoints, 48);
-    torsoGeo.scale(1.12, 1.0, 0.68);
-    const torsoMesh = new THREE.Mesh(torsoGeo, sweaterMat);
-    torsoGroup.add(torsoMesh);
-
-    // Smooth shoulder sleeves cap
-    for (const side of [-1, 1]) {
-      const shoulder = new THREE.Mesh(
-        new THREE.SphereGeometry(0.32, 32, 24),
-        sweaterMat
-      );
-      shoulder.scale.set(0.95, 1.28, 0.82);
-      shoulder.position.set(side * 0.66, -0.58, -0.02);
-      shoulder.rotation.z = side * 0.22;
-      torsoGroup.add(shoulder);
-    }
-
-    // Folded Ribbed Turtleneck Collar
-    const collarPoints = [
-      new THREE.Vector2(0.26, -0.24),
-      new THREE.Vector2(0.3, -0.14),
-      new THREE.Vector2(0.28, 0.04),
-      new THREE.Vector2(0.23, 0.07),
-      new THREE.Vector2(0.2, -0.02),
-    ];
-    const collarGeo = new THREE.LatheGeometry(collarPoints, 40);
-    const collarMesh = new THREE.Mesh(collarGeo, sweaterMat);
-    torsoGroup.add(collarMesh);
-
-    // Neck cylinder
-    const neckMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.165, 0.19, 0.34, 32),
-      skinMat
-    );
-    neckMesh.position.set(0, 0.14, 0.01);
-    torsoGroup.add(neckMesh);
-
-    // ============================================================
-    // 2. HEAD GROUP (Tracks Pointer in 3D!)
-    // ============================================================
-    const headGroup = new THREE.Group();
-    headGroup.position.set(0, 0.68, 0.04);
-    torsoGroup.add(headGroup);
-
-    const headMesh = new THREE.Mesh(createSculptedHeadGeometry(), skinMat);
-    headGroup.add(headMesh);
-
-    // Soft sculpted nose
-    const noseGroup = new THREE.Group();
-    noseGroup.position.set(0, -0.05, 0.64);
-    const noseTip = new THREE.Mesh(
-      new THREE.SphereGeometry(0.058, 24, 18),
-      skinMat
-    );
-    noseTip.scale.set(0.92, 0.78, 0.95);
-    noseGroup.add(noseTip);
-
-    const noseBridge = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.032, 0.11, 8, 16),
-      skinMat
-    );
-    noseBridge.position.set(0, 0.075, -0.025);
-    noseBridge.rotation.x = -0.24;
-    noseGroup.add(noseBridge);
-    headGroup.add(noseGroup);
-
-    // Ears + Gold Hoop Earrings
-    for (const side of [-1, 1]) {
-      const ear = new THREE.Mesh(
-        new THREE.SphereGeometry(0.115, 24, 18),
-        skinMat
-      );
-      ear.scale.set(0.45, 1.08, 0.75);
-      ear.position.set(side * 0.635, -0.04, -0.02);
-      ear.rotation.y = side * 0.25;
-      headGroup.add(ear);
-
-      const hoop = new THREE.Mesh(
-        new THREE.TorusGeometry(0.072, 0.011, 14, 32),
-        goldMat
-      );
-      hoop.position.set(side * 0.655, -0.17, 0.01);
-      hoop.rotation.y = Math.PI / 2 - side * 0.18;
-      headGroup.add(hoop);
-    }
-
-    // ============================================================
-    // 3. EXPRESSIVE ANIMATED 3D EYES + EYELIDS + BROWS
-    // ============================================================
-    const eyePivots: THREE.Group[] = [];
-    const upperEyelids: THREE.Mesh[] = [];
-
-    for (const side of [-1, 1]) {
-      const socket = new THREE.Group();
-      socket.position.set(side * 0.225, 0.075, 0.545);
-      headGroup.add(socket);
-
-      const eyePivot = new THREE.Group();
-      socket.add(eyePivot);
-      eyePivots.push(eyePivot);
-
-      // Sclera sphere
-      const sclera = new THREE.Mesh(
-        new THREE.SphereGeometry(0.132, 32, 24),
-        scleraMat
-      );
-      sclera.scale.set(1.04, 0.96, 0.84);
-      eyePivot.add(sclera);
-
-      // Iris disc on front of eye
-      const iris = new THREE.Mesh(
-        new THREE.SphereGeometry(0.088, 28, 20),
-        irisMat
-      );
-      iris.scale.set(1.0, 1.0, 0.36);
-      iris.position.set(0, 0, 0.095);
-      eyePivot.add(iris);
-
-      // Primary + secondary glossy catchlights (brings character to life!)
-      const catch1 = new THREE.Mesh(
-        new THREE.SphereGeometry(0.023, 14, 12),
-        catchlightMat
-      );
-      catch1.position.set(0.032, 0.036, 0.123);
-      eyePivot.add(catch1);
-
-      const catch2 = new THREE.Mesh(
-        new THREE.SphereGeometry(0.011, 12, 10),
-        catchlightMat
-      );
-      catch2.position.set(-0.024, -0.024, 0.123);
-      eyePivot.add(catch2);
-
-      // Animated Upper Eyelid (rotates closed for natural blinking & paused sleep!)
-      const lidGeo = new THREE.SphereGeometry(
-        0.139,
-        28,
-        18,
-        0,
-        Math.PI * 2,
-        0,
-        Math.PI * 0.52
-      );
-      const eyelid = new THREE.Mesh(lidGeo, skinMat);
-      eyelid.scale.set(1.06, 0.98, 0.88);
-      eyelid.rotation.x = -0.78; // open resting position
-      socket.add(eyelid);
-      upperEyelids.push(eyelid);
-
-      // Curved Eyelash Arc
-      const lashCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-side * 0.12, 0.03, 0.08),
-        new THREE.Vector3(0, 0.105, 0.115),
-        new THREE.Vector3(side * 0.135, 0.045, 0.07),
-        new THREE.Vector3(side * 0.165, 0.068, 0.045),
-      ]);
-      const lashMesh = new THREE.Mesh(
-        new THREE.TubeGeometry(lashCurve, 20, 0.013, 8, false),
-        lashMat
-      );
-      socket.add(lashMesh);
-
-      // Soft Arched Eyebrow
-      const browCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-side * 0.12, 0.19, 0.075),
-        new THREE.Vector3(side * 0.02, 0.232, 0.095),
-        new THREE.Vector3(side * 0.145, 0.188, 0.055),
-      ]);
-      const browMesh = new THREE.Mesh(
-        new THREE.TubeGeometry(browCurve, 18, 0.017, 8, false),
-        lashMat
-      );
-      socket.add(browMesh);
-    }
-
-    // ============================================================
-    // 4. SOFT SMILING LIPS
-    // ============================================================
-    const upperLipCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-0.155, -0.24, 0.54),
-      new THREE.Vector3(-0.05, -0.242, 0.605),
-      new THREE.Vector3(0, -0.252, 0.612),
-      new THREE.Vector3(0.05, -0.242, 0.605),
-      new THREE.Vector3(0.155, -0.24, 0.54),
-    ]);
-    const upperLip = new THREE.Mesh(
-      new THREE.TubeGeometry(upperLipCurve, 24, 0.022, 10, false),
-      lipMat
-    );
-    headGroup.add(upperLip);
-
-    const lowerLipCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-0.135, -0.248, 0.548),
-      new THREE.Vector3(0, -0.295, 0.608),
-      new THREE.Vector3(0.135, -0.248, 0.548),
-    ]);
-    const lowerLip = new THREE.Mesh(
-      new THREE.TubeGeometry(lowerLipCurve, 20, 0.025, 10, false),
-      lipMat
-    );
-    headGroup.add(lowerLip);
-
-    // ============================================================
-    // 5. LAYERED SCULPTED 3D WAVY HAIR (CROWN + BANGS + 16 FLOWING LOCKS)
-    // ============================================================
-    const hairGroup = new THREE.Group();
-    headGroup.add(hairGroup);
-
-    // Sculpted hair dome covering top & back of skull
-    const hairCrownGeo = new THREE.SphereGeometry(
-      0.735,
-      48,
-      36,
-      0,
-      Math.PI * 2,
-      0,
-      Math.PI * 0.64
-    );
-    const hairCrown = new THREE.Mesh(hairCrownGeo, hairMainMat);
-    hairCrown.position.set(0, 0.08, -0.055);
-    hairCrown.rotation.x = -0.34;
-    hairGroup.add(hairCrown);
-
-    // Back hair volume flowing down to shoulders
-    const backHair = new THREE.Mesh(
-      new THREE.SphereGeometry(0.75, 40, 32),
-      hairMainMat
-    );
-    backHair.scale.set(1.02, 1.38, 0.72);
-    backHair.position.set(0, -0.34, -0.36);
-    hairGroup.add(backHair);
-
-    // Side-parted sweeping bangs (left & right framing forehead gracefully)
-    const leftBangCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0.16, 0.72, 0.24),
-      new THREE.Vector3(-0.18, 0.64, 0.54),
-      new THREE.Vector3(-0.56, 0.34, 0.44),
-      new THREE.Vector3(-0.72, -0.18, 0.25),
-      new THREE.Vector3(-0.62, -0.68, 0.14),
-    ]);
-    const leftBang = new THREE.Mesh(
-      new THREE.TubeGeometry(leftBangCurve, 32, 0.135, 14, false),
-      hairMainMat
-    );
-    hairGroup.add(leftBang);
-
-    const rightBangCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0.14, 0.72, 0.26),
-      new THREE.Vector3(0.46, 0.56, 0.48),
-      new THREE.Vector3(0.67, 0.18, 0.36),
-      new THREE.Vector3(0.73, -0.28, 0.22),
-      new THREE.Vector3(0.64, -0.72, 0.1),
-    ]);
-    const rightBang = new THREE.Mesh(
-      new THREE.TubeGeometry(rightBangCurve, 32, 0.13, 14, false),
-      hairHighlightMat
-    );
-    hairGroup.add(rightBang);
-
-    // 14 sculpted wavy shoulder-length locks around left, right & back
-    const lockAngles = [
-      -1.22, -1.0, -0.78, -0.55, -0.3, 0, 0.3, 0.55, 0.78, 1.0, 1.22, -1.42,
-      1.42,
-    ];
-    lockAngles.forEach((ang, idx) => {
-      const sinA = Math.sin(ang);
-      const cosA = Math.cos(ang);
-      const waveDir = idx % 2 === 0 ? 1 : -1;
-      const startR = 0.66;
-      const curve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(sinA * 0.42, 0.66, -cosA * 0.34),
-        new THREE.Vector3(sinA * startR, 0.22, -cosA * 0.62),
-        new THREE.Vector3(
-          sinA * (startR + 0.11) + waveDir * 0.05,
-          -0.25,
-          -cosA * 0.64
-        ),
-        new THREE.Vector3(
-          sinA * (startR + 0.04) - waveDir * 0.06,
-          -0.66,
-          -cosA * 0.52
-        ),
-        new THREE.Vector3(sinA * (startR + 0.1), -0.96, -cosA * 0.38),
-      ]);
-      const radius = idx % 3 === 0 ? 0.105 : 0.12;
-      const mat = idx % 3 === 0 ? hairHighlightMat : hairMainMat;
-      const lockMesh = new THREE.Mesh(
-        new THREE.TubeGeometry(curve, 26, radius, 10, false),
-        mat
-      );
-      hairGroup.add(lockMesh);
-    });
-
-    // ============================================================
-    // INTERACTION: POINTER LOOK-AT + DRAG-TO-ORBIT 3D!
-    // ============================================================
-    const pointer = { x: 0, y: 0 };
-    const drag = { active: false, startX: 0, targetSpin: 0, currentSpin: 0 };
-
-    const onWindowPointerMove = (e: PointerEvent) => {
-      const rect = container.getBoundingClientRect();
-      const nx = ((e.clientX - (rect.left + rect.width / 2)) / (window.innerWidth * 0.5));
-      const ny = ((e.clientY - (rect.top + rect.height / 2)) / (window.innerHeight * 0.5));
-      pointer.x = THREE.MathUtils.clamp(nx, -1, 1);
-      pointer.y = THREE.MathUtils.clamp(ny, -1, 1);
-
-      if (drag.active) {
-        drag.targetSpin = THREE.MathUtils.clamp(
-          (e.clientX - drag.startX) * 0.011,
-          -Math.PI * 0.85,
-          Math.PI * 0.85
-        );
-      }
-    };
-
-    const onPointerDown = (e: PointerEvent) => {
-      drag.active = true;
-      drag.startX = e.clientX;
-      container.style.cursor = "grabbing";
-    };
-
-    const onPointerUp = () => {
-      if (drag.active) {
-        drag.active = false;
-        drag.targetSpin = 0; // Gently springs back to face you!
-        container.style.cursor = "grab";
-      }
-    };
-
-    container.style.cursor = "grab";
-    window.addEventListener("pointermove", onWindowPointerMove, { passive: true });
-    container.addEventListener("pointerdown", onPointerDown);
-    window.addEventListener("pointerup", onPointerUp);
-
-    // Responsive ResizeObserver
-    const resizeObserver = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        const w = Math.max(100, entry.contentRect.width);
-        const h = Math.max(100, entry.contentRect.height);
-        camera.aspect = w / h;
-        camera.updateProjectionMatrix();
-        renderer.setSize(w, h);
-      }
-    });
-    resizeObserver.observe(container);
-
-    // ============================================================
-    // 60FPS ANIMATION LOOP (Breathing, Blinking, Eye Track, Mood)
-    // ============================================================
+    let disposed = false;
     let rafId = 0;
-    const clock = new THREE.Clock();
-    let nextBlinkAt = 2.4;
-    let blinkProgress = 0;
-    let isBlinking = false;
+    let renderer: THREE.WebGLRenderer | null = null;
+    let colorTex: THREE.Texture | null = null;
+    let depthTex: THREE.CanvasTexture | null = null;
+    let meshGeo: THREE.PlaneGeometry | null = null;
+    let shaderMat: THREE.ShaderMaterial | null = null;
+    let particleGeo: THREE.BufferGeometry | null = null;
+    let particleMat: THREE.PointsMaterial | null = null;
 
-    const animate = () => {
-      rafId = requestAnimationFrame(animate);
-      const t = clock.getElapsedTime();
-      const mood = statusRef.current;
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.src = resolvedImg;
 
-      // 1. Subtle natural breathing & hover
-      const breathSpeed = mood === "paused" ? 1.1 : mood === "thinking" ? 2.4 : 1.7;
-      torsoGroup.position.y = Math.sin(t * breathSpeed) * 0.022;
-      haloRing.rotation.z = t * (mood === "thinking" ? 0.9 : 0.25);
+    const cleanupListeners: Array<() => void> = [];
 
-      // 2. Drag orbit spring interpolation
-      drag.currentSpin += (drag.targetSpin - drag.currentSpin) * 0.09;
-      rootGroup.rotation.y = drag.currentSpin;
+    img.onload = () => {
+      if (disposed || !container) return;
 
-      // 3. Smooth 3D Head & Eye Tracking toward cursor
-      const targetHeadY =
-        mood === "paused" ? 0 : pointer.x * 0.34 + Math.sin(t * 0.6) * 0.04;
-      const targetHeadX =
-        mood === "paused" ? 0.14 : pointer.y * 0.18 + Math.cos(t * 0.5) * 0.025;
-      const targetHeadZ =
-        mood === "thinking"
-          ? 0.08 + Math.sin(t * 1.4) * 0.03
-          : -pointer.x * 0.05;
-
-      headGroup.rotation.y += (targetHeadY - headGroup.rotation.y) * 0.07;
-      headGroup.rotation.x += (targetHeadX - headGroup.rotation.x) * 0.07;
-      headGroup.rotation.z += (targetHeadZ - headGroup.rotation.z) * 0.06;
-
-      for (const ep of eyePivots) {
-        const ex = mood === "paused" ? 0.15 : pointer.y * 0.22;
-        const ey = mood === "paused" ? 0 : pointer.x * 0.3;
-        ep.rotation.x += (ex - ep.rotation.x) * 0.14;
-        ep.rotation.y += (ey - ep.rotation.y) * 0.14;
+      try {
+        renderer = new THREE.WebGLRenderer({
+          antialias: true,
+          alpha: true,
+          powerPreference: "high-performance",
+        });
+      } catch {
+        return;
       }
 
-      // 4. Natural eyelid blinking (or peacefully closed when Paused!)
-      let lidTarget = -0.78; // open
-      if (mood === "paused") {
-        lidTarget = 0.04; // closed sleeping
-      } else {
-        if (!isBlinking && t >= nextBlinkAt) {
-          isBlinking = true;
-          blinkProgress = 0;
-          nextBlinkAt = t + 3.2 + Math.random() * 2.8;
+      const w = container.clientWidth || 320;
+      const h = container.clientHeight || 360;
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(w, h);
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.domElement.style.display = "block";
+      renderer.domElement.style.width = "100%";
+      renderer.domElement.style.height = "100%";
+
+      container.innerHTML = "";
+      container.appendChild(renderer.domElement);
+
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(28, w / h, 0.1, 20);
+      camera.position.set(0, 0, 3.6);
+
+      colorTex = new THREE.Texture(img);
+      colorTex.colorSpace = THREE.SRGBColorSpace;
+      colorTex.minFilter = THREE.LinearFilter;
+      colorTex.magFilter = THREE.LinearFilter;
+      colorTex.needsUpdate = true;
+
+      depthTex = buildSculptedDepthTexture(img);
+
+      // Compute cover-fit plane geometry preserving exact image aspect ratio
+      const imgAspect = img.naturalWidth / Math.max(1, img.naturalHeight);
+      const planeHeight = 2.02;
+      const planeWidth = planeHeight * imgAspect;
+
+      meshGeo = new THREE.PlaneGeometry(planeWidth, planeHeight, 128, 144);
+      shaderMat = new THREE.ShaderMaterial({
+        vertexShader: VERTEX_SHADER,
+        fragmentShader: FRAGMENT_SHADER,
+        uniforms: {
+          uColorMap: { value: colorTex },
+          uDepthMap: { value: depthTex },
+          uDepthScale: { value: variant === "hero" ? 0.44 : 0.36 },
+          uBreath: { value: 0 },
+          uLightPos: { value: new THREE.Vector2(0.3, 0.35) },
+          uRimColor: { value: new THREE.Color(0xe8925a) },
+          uRimStrength: { value: 0.42 },
+          uPaused: { value: 0 },
+        },
+      });
+
+      const root = new THREE.Group();
+      scene.add(root);
+
+      const mesh = new THREE.Mesh(meshGeo, shaderMat);
+      mesh.position.z = -0.14;
+      root.add(mesh);
+
+      // Subtle floating 3D warm studio dust motes around the 3D bust
+      const pCount = variant === "hero" ? 32 : 16;
+      const pPositions = new Float32Array(pCount * 3);
+      for (let i = 0; i < pCount; i++) {
+        pPositions[i * 3] = (Math.random() - 0.5) * 2.4;
+        pPositions[i * 3 + 1] = (Math.random() - 0.5) * 2.4;
+        pPositions[i * 3 + 2] = 0.15 + Math.random() * 0.7;
+      }
+      particleGeo = new THREE.BufferGeometry();
+      particleGeo.setAttribute(
+        "position",
+        new THREE.BufferAttribute(pPositions, 3)
+      );
+      particleMat = new THREE.PointsMaterial({
+        color: 0xe8925a,
+        size: variant === "hero" ? 0.022 : 0.028,
+        transparent: true,
+        opacity: 0.35,
+      });
+      const particles = new THREE.Points(particleGeo, particleMat);
+      scene.add(particles);
+
+      const fitCameraToContainer = (cw: number, ch: number) => {
+        if (!renderer) return;
+        const containerAspect = cw / Math.max(1, ch);
+        camera.aspect = containerAspect;
+        // Scale plane cleanly to cover container without letterboxing
+        const scale =
+          containerAspect > imgAspect
+            ? (containerAspect / imgAspect) * 1.04
+            : 1.04;
+        root.scale.set(scale, scale, 1);
+        camera.updateProjectionMatrix();
+        renderer.setSize(cw, ch);
+      };
+
+      fitCameraToContainer(w, h);
+
+      // Interactive pointer look + drag 3D orbit
+      const pointer = { x: 0, y: 0 };
+      const drag = { active: false, startX: 0, startY: 0, rx: 0, ry: 0 };
+
+      const onPointerMove = (e: PointerEvent) => {
+        const rect = container.getBoundingClientRect();
+        const nx =
+          (e.clientX - (rect.left + rect.width / 2)) /
+          Math.max(180, window.innerWidth * 0.45);
+        const ny =
+          (e.clientY - (rect.top + rect.height / 2)) /
+          Math.max(180, window.innerHeight * 0.45);
+        pointer.x = THREE.MathUtils.clamp(nx, -1, 1);
+        pointer.y = THREE.MathUtils.clamp(ny, -1, 1);
+
+        if (drag.active) {
+          drag.ry = THREE.MathUtils.clamp(
+            (e.clientX - drag.startX) * 0.0045,
+            -0.46,
+            0.46
+          );
+          drag.rx = THREE.MathUtils.clamp(
+            (e.clientY - drag.startY) * 0.0032,
+            -0.28,
+            0.28
+          );
         }
-        if (isBlinking) {
-          blinkProgress += 0.16;
-          const wave = Math.sin(Math.min(blinkProgress, Math.PI));
-          lidTarget = -0.78 + wave * 0.82;
-          if (blinkProgress >= Math.PI) {
-            isBlinking = false;
-          }
+      };
+
+      const onPointerDown = (e: PointerEvent) => {
+        drag.active = true;
+        drag.startX = e.clientX;
+        drag.startY = e.clientY;
+        container.style.cursor = "grabbing";
+      };
+
+      const onPointerUp = () => {
+        if (drag.active) {
+          drag.active = false;
+          drag.rx = 0;
+          drag.ry = 0;
+          container.style.cursor = "grab";
         }
-      }
-      for (const lid of upperEyelids) {
-        lid.rotation.x += (lidTarget - lid.rotation.x) * 0.38;
-      }
+      };
 
-      // 5. Mood-driven rim lighting & halo aura
-      if (mood === "paused") {
-        rimLight.color.setHex(0x6c7a89);
-        rimLight.intensity = 2.0;
-        haloMat.color.setHex(0x6c7a89);
-        haloMat.opacity = 0.16;
-      } else if (mood === "thinking") {
-        rimLight.color.setHex(0xffa768);
-        rimLight.intensity = 5.4 + Math.sin(t * 5) * 1.4;
-        haloMat.color.setHex(0xffa768);
-        haloMat.opacity = 0.42 + Math.sin(t * 5) * 0.2;
-      } else if (mood === "qr_ready") {
-        rimLight.color.setHex(0xfbbf24);
-        rimLight.intensity = 4.6;
-        haloMat.color.setHex(0xfbbf24);
-        haloMat.opacity = 0.38;
-      } else {
-        rimLight.color.setHex(0xe8925a);
-        rimLight.intensity = 4.8 + Math.sin(t * 1.6) * 0.45;
-        haloMat.color.setHex(0xe8925a);
-        haloMat.opacity = 0.3;
-      }
+      container.style.cursor = "grab";
+      window.addEventListener("pointermove", onPointerMove, { passive: true });
+      container.addEventListener("pointerdown", onPointerDown);
+      window.addEventListener("pointerup", onPointerUp);
 
-      renderer.render(scene, camera);
+      const resizeObs = new ResizeObserver((entries) => {
+        for (const entry of entries) {
+          const cw = Math.max(80, entry.contentRect.width);
+          const ch = Math.max(80, entry.contentRect.height);
+          fitCameraToContainer(cw, ch);
+        }
+      });
+      resizeObs.observe(container);
+
+      cleanupListeners.push(() => {
+        resizeObs.disconnect();
+        window.removeEventListener("pointermove", onPointerMove);
+        container.removeEventListener("pointerdown", onPointerDown);
+        window.removeEventListener("pointerup", onPointerUp);
+      });
+
+      setWebglReady(true);
+
+      const clock = new THREE.Clock();
+      const animate = () => {
+        if (disposed || !renderer || !shaderMat) return;
+        rafId = requestAnimationFrame(animate);
+        const t = clock.getElapsedTime();
+        const mood = statusRef.current;
+
+        // Smooth 3D rotation driven by drag + cursor + gentle idle motion
+        const maxRotY = variant === "hero" ? 0.22 : 0.16;
+        const maxRotX = variant === "hero" ? 0.12 : 0.09;
+        const targetY =
+          (drag.active ? drag.ry : pointer.x * maxRotY) +
+          Math.sin(t * 0.75) * 0.032;
+        const targetX =
+          (drag.active ? drag.rx : pointer.y * maxRotX) +
+          Math.cos(t * 0.6) * 0.018;
+
+        root.rotation.y += (targetY - root.rotation.y) * 0.08;
+        root.rotation.x += (targetX - root.rotation.x) * 0.08;
+
+        // Subtle organic 3D breathing & floating particles
+        shaderMat.uniforms.uBreath.value = Math.sin(t * 1.65);
+        shaderMat.uniforms.uLightPos.value.lerp(
+          new THREE.Vector2(pointer.x * 0.8 + 0.25, -pointer.y * 0.6 + 0.35),
+          0.08
+        );
+
+        const targetPaused = mood === "paused" ? 1.0 : 0.0;
+        shaderMat.uniforms.uPaused.value +=
+          (targetPaused - shaderMat.uniforms.uPaused.value) * 0.08;
+
+        if (mood === "thinking") {
+          shaderMat.uniforms.uRimColor.value.setHex(0xffa96b);
+          shaderMat.uniforms.uRimStrength.value = 0.58 + Math.sin(t * 5) * 0.22;
+        } else if (mood === "qr_ready") {
+          shaderMat.uniforms.uRimColor.value.setHex(0xfbbf24);
+          shaderMat.uniforms.uRimStrength.value = 0.5;
+        } else if (mood === "paused") {
+          shaderMat.uniforms.uRimColor.value.setHex(0x71717a);
+          shaderMat.uniforms.uRimStrength.value = 0.22;
+        } else {
+          shaderMat.uniforms.uRimColor.value.setHex(0xe8925a);
+          shaderMat.uniforms.uRimStrength.value = 0.42 + Math.sin(t * 1.5) * 0.06;
+        }
+
+        particles.rotation.y = t * 0.06;
+        particles.position.y = Math.sin(t * 0.9) * 0.04;
+
+        renderer.render(scene, camera);
+      };
+
+      animate();
     };
-
-    animate();
 
     return () => {
+      disposed = true;
       cancelAnimationFrame(rafId);
-      resizeObserver.disconnect();
-      window.removeEventListener("pointermove", onWindowPointerMove);
-      container.removeEventListener("pointerdown", onPointerDown);
-      window.removeEventListener("pointerup", onPointerUp);
-      skinTex.dispose();
-      irisTex.dispose();
-      knitBump.dispose();
-      scene.traverse((obj) => {
-        if ((obj as THREE.Mesh).isMesh) {
-          const m = obj as THREE.Mesh;
-          m.geometry.dispose();
-          if (Array.isArray(m.material)) {
-            m.material.forEach((mt) => mt.dispose());
-          } else {
-            m.material.dispose();
-          }
-        }
-      });
-      renderer.dispose();
+      cleanupListeners.forEach((fn) => fn());
+      meshGeo?.dispose();
+      shaderMat?.dispose();
+      particleGeo?.dispose();
+      particleMat?.dispose();
+      colorTex?.dispose();
+      depthTex?.dispose();
+      renderer?.dispose();
     };
-  }, [variant]);
+  }, [resolvedImg, variant]);
 
   const dotColor =
     status === "online"
-      ? "bg-[#4ADE80]"
+      ? "bg-emerald-400"
       : status === "thinking"
         ? "bg-[#E8925A] animate-ping"
         : status === "paused"
-          ? "bg-[#F87171]"
+          ? "bg-rose-400"
           : status === "qr_ready"
-            ? "bg-[#FBBF24]"
-            : "bg-[#9B948A]";
+            ? "bg-amber-400"
+            : "bg-zinc-500";
 
   const defaultLabel =
     status === "online"
-      ? "Active on WhatsApp"
+      ? "Online 24/7"
       : status === "thinking"
         ? "Thinking..."
         : status === "paused"
           ? "Paused"
           : status === "qr_ready"
-            ? "Scan QR to Link"
-            : "Standing By";
+            ? "Scan QR"
+            : "Connecting";
 
   const sizeClass =
     variant === "hero"
-      ? "aspect-[4/4.6] w-full max-w-[400px] rounded-[28px]"
+      ? "aspect-[3/3.9] w-full max-w-[380px] rounded-3xl"
       : variant === "compact"
-        ? "h-28 w-28 rounded-2xl"
-        : "aspect-square w-full rounded-2xl";
+        ? "h-24 w-24 rounded-2xl"
+        : "h-[176px] w-full rounded-2xl";
 
   return (
     <div
-      className={`relative overflow-hidden border border-[#F5F2EC]/10 bg-[radial-gradient(circle_at_50%_35%,#221c18_0%,#110f0d_62%,#0D0C0B_100%)] select-none ${sizeClass} ${className}`}
+      className={`relative overflow-hidden border border-white/[0.08] bg-[#131517] select-none ${sizeClass} ${className}`}
     >
-      {/* Real-Time Three.js WebGL 3D Canvas */}
-      <div ref={mountRef} className="h-full w-full" />
+      {/* Instant high-res image beneath so there is zero blank flash before WebGL mounts */}
+      {!webglReady && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={resolvedImg}
+          alt="Ira 3D"
+          className="absolute inset-0 h-full w-full object-cover object-top"
+        />
+      )}
 
-      {/* Subtle interactive hint on hero */}
+      {/* Real Three.js WebGL 3D Depth-Sculpted Canvas */}
+      <div ref={mountRef} className="relative z-10 h-full w-full" />
+
       {variant === "hero" && !hideCaption && (
-        <div className="pointer-events-none absolute top-4 right-4 font-mono text-[10px] tracking-wider uppercase text-[#9B948A]/70 bg-[#0D0C0B]/60 backdrop-blur-md px-2.5 py-1 rounded-full border border-[#F5F2EC]/10">
-          Interactive 3D · Drag
+        <div className="pointer-events-none absolute top-3.5 right-3.5 z-20 font-mono text-[10px] tracking-wider uppercase text-zinc-300/80 bg-black/50 backdrop-blur-md px-2.5 py-1 rounded-full border border-white/10">
+          3D · Drag
         </div>
       )}
 
-      {/* Clean bottom status bar */}
       {!hideCaption && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#0D0C0B] via-[#0D0C0B]/70 to-transparent px-4 pt-8 pb-3.5 flex items-end justify-between gap-2">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className={`h-2 w-2 rounded-full ${dotColor}`} />
-              <span className="font-mono text-[10px] uppercase tracking-wider text-[#F5F2EC]/85">
-                {statusLabel || defaultLabel}
-              </span>
-            </div>
-            {variant === "hero" && (
-              <p className="font-serif text-2xl text-[#F5F2EC] leading-none mt-1">
-                Ira
-              </p>
-            )}
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-[#0B0B0D] via-[#0B0B0D]/65 to-transparent px-3.5 pt-8 pb-3 flex items-end justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className={`h-2 w-2 rounded-full shrink-0 ${dotColor}`} />
+            <span className="font-mono text-[10px] uppercase tracking-wider text-zinc-200">
+              {statusLabel || defaultLabel}
+            </span>
           </div>
           {variant === "hero" && (
-            <span className="font-mono text-[10px] text-[#9B948A]">
-              WebGL 3D
-            </span>
+            <span className="font-mono text-[10px] text-zinc-400">Ira v2</span>
           )}
         </div>
       )}
