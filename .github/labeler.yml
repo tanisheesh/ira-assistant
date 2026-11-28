@@ -9,29 +9,22 @@ changed-files-labels-limit: 6
 frontend:
   - changed-files:
       - any-glob-to-any-file:
-          - "**/components/**"
-          - "**/app/**/*.tsx"
-          - "**/src/**/*.tsx"
+          - "src/components/**"
+          - "src/hooks/**"
+          - "src/app/**/*.tsx"
           - "**/*.css"
 
 backend:
   - changed-files:
       - any-glob-to-any-file:
-          - "**/app/api/**"
-          - "**/src/worker/**"
-          - "**/src/lib/**"
-          - "**/server/**"
-          - "**/routes/**"
-          - "**/prisma/**"
-          - "**/*.py"
+          - "src/app/api/**"
+          - "src/worker/**"
+          - "src/lib/**"
 
 tests:
   - changed-files:
       - any-glob-to-any-file:
-          - "**/tests/**"
-          - "**/test/**"
-          - "**/e2e/**"
-          - "**/__tests__/**"
+          - "tests/**"
           - "**/*.spec.*"
           - "**/*.test.*"
 
@@ -52,7 +45,7 @@ security:
           - "SECURITY.md"
           - "**/*auth*"
           - "**/*webhook*"
-          - "**/*crypto*"
+          - "**/*rate-limit*"
           - ".github/workflows/codeql.yml"
           - ".github/workflows/secret-scan.yml"
           - ".github/workflows/dependency-review.yml"

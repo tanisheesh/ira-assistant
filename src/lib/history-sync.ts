@@ -441,7 +441,7 @@ export async function maybeConnectNewMessagesToDossier(params: {
       messages: recent,
     });
   } catch (err) {
-    console.warn("[History Connect] Rolling dossier update failed:", err);
+    logger.warn("HistoryConnect", "Rolling dossier update failed", { err: String(err) });
   }
 }
 

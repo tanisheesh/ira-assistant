@@ -1,3 +1,4 @@
+import { logger } from "./logger";
 import { getBareIdFromJid, normalizeJid } from "./mentions";
 import { isRedisConfigured, redisCommand } from "./store";
 
@@ -63,7 +64,7 @@ export async function loadContactBook(force = false): Promise<void> {
       };
     }
   } catch (err) {
-    console.warn("[IraContacts] Failed to load contact book:", err);
+    logger.warn("IraContacts", "Failed to load contact book", { err: String(err) });
   }
 }
 
@@ -75,7 +76,7 @@ export async function flushContactBook(): Promise<boolean> {
     await redisCommand(["SET", CONTACTS_REDIS_KEY, JSON.stringify(book)]);
     return true;
   } catch (err) {
-    console.warn("[IraContacts] Failed to flush contact book:", err);
+    logger.warn("IraContacts", "Failed to flush contact book", { err: String(err) });
     dirty = true;
     return false;
   }

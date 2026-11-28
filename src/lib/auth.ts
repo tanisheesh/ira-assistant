@@ -241,7 +241,7 @@ async function sendOtpEmail(
 
     return { sentViaEmail: true };
   } catch (err) {
-    console.error("[IraAuth] Failed to send OTP email:", err);
+    logger.error("IraAuth", "Failed to send OTP email", err);
     return {
       sentViaEmail: false,
       error: err instanceof Error ? err.message : String(err),

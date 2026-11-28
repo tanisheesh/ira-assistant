@@ -1,4 +1,5 @@
 import { calculateReminderStaggerMs, sleep } from "./anti-ban";
+import { logger } from "./logger";
 import {
   appendAssistantSignature,
   getBareIdFromJid,
@@ -128,8 +129,9 @@ export async function dispatchWhatsAppMessage(payload: {
 
   if (workerUrl) {
     if (!secret) {
-      console.error(
-        "[IraScheduler] BRIDGE_SECRET is not configured — refusing unsigned dispatch to WA_WORKER_URL."
+      logger.error(
+        "IraScheduler",
+        "BRIDGE_SECRET is not configured — refusing unsigned dispatch to WA_WORKER_URL"
       );
       return false;
     }
@@ -147,7 +149,7 @@ export async function dispatchWhatsAppMessage(payload: {
       });
       if (res.ok) return true;
     } catch (err) {
-      console.error("[IraScheduler] Failed to reach WA_WORKER_URL:", err);
+      logger.error("IraScheduler", "Failed to reach WA_WORKER_URL", err);
     }
   }
 
@@ -194,7 +196,7 @@ export async function scheduleQStashCallback(reminder: ScheduledReminder): Promi
       return data.messageId || null;
     }
   } catch (err) {
-    console.error("[IraScheduler] QStash schedule error:", err);
+    logger.error("IraScheduler", "QStash schedule error", err);
   }
 
   return null;
@@ -233,8 +235,10 @@ export async function fireReminderById(
   });
 
   if (!delivered && destinationChatId !== "web_console@local") {
-    console.warn(
-      `[IraScheduler] Reminder ${reminder.id} delivery failed/refused — preserving pending occurrence for retry.`
+    logger.warn(
+      "IraScheduler",
+      "Reminder delivery failed/refused — preserving pending occurrence for retry",
+      { reminderId: reminder.id }
     );
     return { fired: false, reminder };
   }
