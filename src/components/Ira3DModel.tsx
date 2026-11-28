@@ -2,184 +2,36 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
 export interface Ira3DModelProps {
   variant?: "hero" | "sidebar" | "compact";
   status?: "online" | "paused" | "thinking" | "qr_ready" | "offline";
   statusLabel?: string;
-  imageSrc?: string;
+  modelUrl?: string;
   hideCaption?: boolean;
   className?: string;
 }
 
 /**
- * Generates a smooth, sculpted 3D depth map directly from the generated Ira character image.
- * Foreground subject (face, hair, shoulders, knit sweater) extrudes outward in true 3D Z-space,
- * while the dark studio background stays cleanly recessed.
- */
-function buildSculptedDepthTexture(img: HTMLImageElement): THREE.CanvasTexture {
-  const size = 256;
-  const srcCanvas = document.createElement("canvas");
-  srcCanvas.width = size;
-  srcCanvas.height = size;
-  const sctx = srcCanvas.getContext("2d")!;
-  sctx.drawImage(img, 0, 0, size, size);
-  const srcData = sctx.getImageData(0, 0, size, size).data;
-
-  // Compute raw foreground mask + radial facial prominence map
-  const rawCanvas = document.createElement("canvas");
-  rawCanvas.width = size;
-  rawCanvas.height = size;
-  const rctx = rawCanvas.getContext("2d")!;
-  const out = rctx.createImageData(size, size);
-
-  // Sample background studio color from top-left corner
-  const bgR = srcData[0];
-  const bgG = srcData[1];
-  const bgB = srcData[2];
-
-  for (let y = 0; y < size; y++) {
-    const ny = y / size; // 0 top .. 1 bottom
-    for (let x = 0; x < size; x++) {
-      const nx = x / size;
-      const idx = (y * size + x) * 4;
-      const r = srcData[idx];
-      const g = srcData[idx + 1];
-      const b = srcData[idx + 2];
-
-      // Distance from dark studio background
-      const dr = r - bgR;
-      const dg = g - bgG;
-      const db = b - bgB;
-      const bgDist = Math.sqrt(dr * dr + dg * dg + db * db) / 255;
-      const fgMask = THREE.MathUtils.smoothstep(bgDist, 0.045, 0.22);
-
-      // Luminance contribution (brighter skin/sweater highlights protrude slightly more)
-      const luma = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-
-      // Facial center spherical dome (face around x=0.49, y=0.33)
-      const fdx = (nx - 0.49) / 0.26;
-      const fdy = (ny - 0.34) / 0.28;
-      const faceDome = Math.max(0, 1 - (fdx * fdx + fdy * fdy));
-
-      // Torso/shoulders gentle cylindrical relief (y > 0.55)
-      const tdx = (nx - 0.5) / 0.42;
-      const tdy = (ny - 0.82) / 0.36;
-      const torsoDome = Math.max(0, 1 - (tdx * tdx + tdy * tdy));
-
-      const depthVal =
-        fgMask * (0.28 + 0.28 * luma + 0.34 * faceDome + 0.18 * torsoDome);
-      const byte = Math.min(255, Math.max(0, Math.round(depthVal * 255)));
-
-      out.data[idx] = byte;
-      out.data[idx + 1] = byte;
-      out.data[idx + 2] = byte;
-      out.data[idx + 3] = 255;
-    }
-  }
-  rctx.putImageData(out, 0, 0);
-
-  // Smooth multi-pass blur so 3D geometry displacement is silky organic with zero jagged edges
-  const blurCanvas = document.createElement("canvas");
-  blurCanvas.width = size;
-  blurCanvas.height = size;
-  const bctx = blurCanvas.getContext("2d")!;
-  bctx.filter = "blur(6px)";
-  bctx.drawImage(rawCanvas, 0, 0);
-
-  const tex = new THREE.CanvasTexture(blurCanvas);
-  tex.minFilter = THREE.LinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.needsUpdate = true;
-  return tex;
-}
-
-const VERTEX_SHADER = `
-  uniform sampler2D uDepthMap;
-  uniform float uDepthScale;
-  uniform float uBreath;
-  varying vec2 vUv;
-  varying float vDepth;
-
-  void main() {
-    vUv = uv;
-    float d = texture2D(uDepthMap, uv).r;
-    vDepth = d;
-    vec3 displaced = position;
-    displaced.z += d * uDepthScale + d * uBreath * 0.035;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(displaced, 1.0);
-  }
-`;
-
-const FRAGMENT_SHADER = `
-  uniform sampler2D uColorMap;
-  uniform sampler2D uDepthMap;
-  uniform vec2 uLightPos;
-  uniform vec3 uRimColor;
-  uniform float uRimStrength;
-  uniform float uPaused;
-  varying vec2 vUv;
-  varying float vDepth;
-
-  void main() {
-    vec4 texel = texture2D(uColorMap, vUv);
-    vec3 col = texel.rgb;
-
-    // Compute real-time 3D surface normal from depth map gradients
-    float eps = 0.006;
-    float dL = texture2D(uDepthMap, vUv - vec2(eps, 0.0)).r;
-    float dR = texture2D(uDepthMap, vUv + vec2(eps, 0.0)).r;
-    float dD = texture2D(uDepthMap, vUv - vec2(0.0, eps)).r;
-    float dU = texture2D(uDepthMap, vUv + vec2(0.0, eps)).r;
-    vec3 normal = normalize(vec3((dL - dR) * 3.8, (dD - dU) * 3.8, 1.0));
-
-    // Interactive studio key/rim specular light following cursor
-    vec3 lightDir = normalize(vec3(uLightPos.x * 1.4, uLightPos.y * 1.2, 0.85));
-    float diff = max(dot(normal, lightDir), 0.0);
-    vec3 viewDir = vec3(0.0, 0.0, 1.0);
-    vec3 halfDir = normalize(lightDir + viewDir);
-    float spec = pow(max(dot(normal, halfDir), 0.0), 28.0);
-
-    // Edge rim light along sculpted character silhouette
-    float rim = pow(1.0 - max(normal.z, 0.0), 2.2) * smoothstep(0.08, 0.35, vDepth);
-
-    col *= (0.93 + 0.14 * diff);
-    col += uRimColor * (rim * uRimStrength + spec * 0.09 * smoothstep(0.15, 0.5, vDepth));
-
-    // Calm desaturated tone when paused
-    if (uPaused > 0.01) {
-      float gray = dot(col, vec3(0.299, 0.587, 0.114));
-      col = mix(col, vec3(gray) * 0.72, uPaused * 0.65);
-    }
-
-    // Subtle dark edge vignette so studio backdrop melts into UI
-    vec2 centered = vUv - 0.5;
-    float vig = smoothstep(0.76, 0.32, length(centered));
-    col *= mix(0.84, 1.0, vig);
-
-    gl_FragColor = vec4(col, 1.0);
-  }
-`;
-
-/**
- * Interactive Three.js WebGL 3D Sculpted Model of the Generated Ira Character.
- * Converts `/ira-hero.png` and `/ira-companion.png` into a real 128x144 vertex 3D depth-displaced
- * WebGL mesh with dynamic GLSL rim lighting, floating ambient particles, mouse tracking & drag orbit.
+ * Real-Time 360° Three.js WebGL 3D Character Model of Ira (`/models/ira.glb`).
+ * Loaded via GLTFLoader with RoomEnvironment studio PBR reflections, full 360° OrbitControls,
+ * smooth pointer-tracking rotation, subtle breathing idle animation, and mood-reactive rim light.
  */
 export function Ira3DModel({
   variant = "hero",
   status = "online",
   statusLabel,
-  imageSrc,
+  modelUrl = "/models/ira.glb",
   hideCaption = false,
   className = "",
 }: Ira3DModelProps) {
-  const resolvedImg =
-    imageSrc || (variant === "hero" ? "/ira-hero.png" : "/ira-companion.png");
   const mountRef = useRef<HTMLDivElement | null>(null);
   const statusRef = useRef(status);
   statusRef.current = status;
-  const [webglReady, setWebglReady] = useState(false);
+  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -187,258 +39,272 @@ export function Ira3DModel({
 
     let disposed = false;
     let rafId = 0;
-    let renderer: THREE.WebGLRenderer | null = null;
-    let colorTex: THREE.Texture | null = null;
-    let depthTex: THREE.CanvasTexture | null = null;
-    let meshGeo: THREE.PlaneGeometry | null = null;
-    let shaderMat: THREE.ShaderMaterial | null = null;
-    let particleGeo: THREE.BufferGeometry | null = null;
-    let particleMat: THREE.PointsMaterial | null = null;
 
-    const img = new Image();
-    img.crossOrigin = "anonymous";
-    img.src = resolvedImg;
-
-    const cleanupListeners: Array<() => void> = [];
-
-    img.onload = () => {
-      if (disposed || !container) return;
-
-      try {
-        renderer = new THREE.WebGLRenderer({
-          antialias: true,
-          alpha: true,
-          powerPreference: "high-performance",
-        });
-      } catch {
-        return;
-      }
-
-      const w = container.clientWidth || 320;
-      const h = container.clientHeight || 360;
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-      renderer.setSize(w, h);
-      renderer.outputColorSpace = THREE.SRGBColorSpace;
-      renderer.domElement.style.display = "block";
-      renderer.domElement.style.width = "100%";
-      renderer.domElement.style.height = "100%";
-
-      container.innerHTML = "";
-      container.appendChild(renderer.domElement);
-
-      const scene = new THREE.Scene();
-      const camera = new THREE.PerspectiveCamera(28, w / h, 0.1, 20);
-      camera.position.set(0, 0, 3.6);
-
-      colorTex = new THREE.Texture(img);
-      colorTex.colorSpace = THREE.SRGBColorSpace;
-      colorTex.minFilter = THREE.LinearFilter;
-      colorTex.magFilter = THREE.LinearFilter;
-      colorTex.needsUpdate = true;
-
-      depthTex = buildSculptedDepthTexture(img);
-
-      // Compute cover-fit plane geometry preserving exact image aspect ratio
-      const imgAspect = img.naturalWidth / Math.max(1, img.naturalHeight);
-      const planeHeight = 2.02;
-      const planeWidth = planeHeight * imgAspect;
-
-      meshGeo = new THREE.PlaneGeometry(planeWidth, planeHeight, 128, 144);
-      shaderMat = new THREE.ShaderMaterial({
-        vertexShader: VERTEX_SHADER,
-        fragmentShader: FRAGMENT_SHADER,
-        uniforms: {
-          uColorMap: { value: colorTex },
-          uDepthMap: { value: depthTex },
-          uDepthScale: { value: variant === "hero" ? 0.44 : 0.36 },
-          uBreath: { value: 0 },
-          uLightPos: { value: new THREE.Vector2(0.3, 0.35) },
-          uRimColor: { value: new THREE.Color(0xe8925a) },
-          uRimStrength: { value: 0.42 },
-          uPaused: { value: 0 },
-        },
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: true,
+        powerPreference: "high-performance",
       });
+    } catch {
+      return;
+    }
 
-      const root = new THREE.Group();
-      scene.add(root);
+    const w = container.clientWidth || 320;
+    const h = container.clientHeight || 360;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(w, h);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    renderer.domElement.style.display = "block";
+    renderer.domElement.style.width = "100%";
+    renderer.domElement.style.height = "100%";
 
-      const mesh = new THREE.Mesh(meshGeo, shaderMat);
-      mesh.position.z = -0.14;
-      root.add(mesh);
+    container.innerHTML = "";
+    container.appendChild(renderer.domElement);
 
-      // Subtle floating 3D warm studio dust motes around the 3D bust
-      const pCount = variant === "hero" ? 32 : 16;
-      const pPositions = new Float32Array(pCount * 3);
-      for (let i = 0; i < pCount; i++) {
-        pPositions[i * 3] = (Math.random() - 0.5) * 2.4;
-        pPositions[i * 3 + 1] = (Math.random() - 0.5) * 2.4;
-        pPositions[i * 3 + 2] = 0.15 + Math.random() * 0.7;
-      }
-      particleGeo = new THREE.BufferGeometry();
-      particleGeo.setAttribute(
-        "position",
-        new THREE.BufferAttribute(pPositions, 3)
-      );
-      particleMat = new THREE.PointsMaterial({
-        color: 0xe8925a,
-        size: variant === "hero" ? 0.022 : 0.028,
-        transparent: true,
-        opacity: 0.35,
-      });
-      const particles = new THREE.Points(particleGeo, particleMat);
-      scene.add(particles);
+    const scene = new THREE.Scene();
 
-      const fitCameraToContainer = (cw: number, ch: number) => {
-        if (!renderer) return;
-        const containerAspect = cw / Math.max(1, ch);
-        camera.aspect = containerAspect;
-        // Scale plane cleanly to cover container without letterboxing
-        const scale =
-          containerAspect > imgAspect
-            ? (containerAspect / imgAspect) * 1.04
-            : 1.04;
-        root.scale.set(scale, scale, 1);
-        camera.updateProjectionMatrix();
-        renderer.setSize(cw, ch);
-      };
+    // Soft cinema studio PBR reflections via RoomEnvironment
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
+    scene.environment = envRT.texture;
+    scene.environmentIntensity = 0.65;
 
-      fitCameraToContainer(w, h);
+    const camera = new THREE.PerspectiveCamera(
+      variant === "hero" ? 28 : 30,
+      w / h,
+      0.05,
+      30
+    );
+    // Hero shows full bust; sidebar/compact zooms gently closer to her head & shoulders
+    if (variant === "hero") {
+      camera.position.set(0, 0.08, 2.25);
+    } else if (variant === "sidebar") {
+      camera.position.set(0, 0.22, 1.55);
+    } else {
+      camera.position.set(0, 0.24, 1.45);
+    }
 
-      // Interactive pointer look + drag 3D orbit
-      const pointer = { x: 0, y: 0 };
-      const drag = { active: false, startX: 0, startY: 0, rx: 0, ry: 0 };
+    // 3-Point Studio Lighting (Ivory Key + Cool Fill + Warm Terracotta Rim)
+    const ambient = new THREE.AmbientLight(0xfff5eb, 0.45);
+    scene.add(ambient);
 
-      const onPointerMove = (e: PointerEvent) => {
-        const rect = container.getBoundingClientRect();
-        const nx =
-          (e.clientX - (rect.left + rect.width / 2)) /
-          Math.max(180, window.innerWidth * 0.45);
-        const ny =
-          (e.clientY - (rect.top + rect.height / 2)) /
-          Math.max(180, window.innerHeight * 0.45);
-        pointer.x = THREE.MathUtils.clamp(nx, -1, 1);
-        pointer.y = THREE.MathUtils.clamp(ny, -1, 1);
+    const keyLight = new THREE.DirectionalLight(0xfff6ee, 1.45);
+    keyLight.position.set(1.8, 2.4, 2.8);
+    scene.add(keyLight);
 
-        if (drag.active) {
-          drag.ry = THREE.MathUtils.clamp(
-            (e.clientX - drag.startX) * 0.0045,
-            -0.46,
-            0.46
-          );
-          drag.rx = THREE.MathUtils.clamp(
-            (e.clientY - drag.startY) * 0.0032,
-            -0.28,
-            0.28
-          );
-        }
-      };
+    const fillLight = new THREE.DirectionalLight(0xdbe6ff, 0.45);
+    fillLight.position.set(-2.4, 1.0, 1.8);
+    scene.add(fillLight);
 
-      const onPointerDown = (e: PointerEvent) => {
-        drag.active = true;
-        drag.startX = e.clientX;
-        drag.startY = e.clientY;
-        container.style.cursor = "grabbing";
-      };
+    const rimLight = new THREE.PointLight(0xe8925a, 3.8, 10, 1.6);
+    rimLight.position.set(-1.3, 0.9, -1.4);
+    scene.add(rimLight);
 
-      const onPointerUp = () => {
-        if (drag.active) {
-          drag.active = false;
-          drag.rx = 0;
-          drag.ry = 0;
-          container.style.cursor = "grab";
-        }
-      };
+    // Subtle floating pedestal aura ring beneath Ira
+    const haloMat = new THREE.MeshBasicMaterial({
+      color: 0xe8925a,
+      transparent: true,
+      opacity: 0.28,
+    });
+    const haloRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.42, 0.005, 16, 80),
+      haloMat
+    );
+    haloRing.rotation.x = Math.PI / 2;
+    haloRing.position.y = -0.52;
+    scene.add(haloRing);
 
-      container.style.cursor = "grab";
-      window.addEventListener("pointermove", onPointerMove, { passive: true });
-      container.addEventListener("pointerdown", onPointerDown);
-      window.addEventListener("pointerup", onPointerUp);
+    // Full 360° Interactive OrbitControls (drag horizontally to spin Ira 360°!)
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.07;
+    controls.enablePan = false;
+    controls.enableZoom = variant === "hero";
+    controls.minDistance = 1.25;
+    controls.maxDistance = 3.4;
+    controls.minPolarAngle = Math.PI * 0.34;
+    controls.maxPolarAngle = Math.PI * 0.62;
+    controls.target.set(0, variant === "hero" ? 0.04 : 0.16, 0);
+    controls.update();
 
-      const resizeObs = new ResizeObserver((entries) => {
-        for (const entry of entries) {
-          const cw = Math.max(80, entry.contentRect.width);
-          const ch = Math.max(80, entry.contentRect.height);
-          fitCameraToContainer(cw, ch);
-        }
-      });
-      resizeObs.observe(container);
+    let isUserDragging = false;
+    controls.addEventListener("start", () => {
+      isUserDragging = true;
+    });
+    controls.addEventListener("end", () => {
+      isUserDragging = false;
+    });
 
-      cleanupListeners.push(() => {
-        resizeObs.disconnect();
-        window.removeEventListener("pointermove", onPointerMove);
-        container.removeEventListener("pointerdown", onPointerDown);
-        window.removeEventListener("pointerup", onPointerUp);
-      });
+    // Root pivot for breathing + subtle mouse follow
+    const modelPivot = new THREE.Group();
+    scene.add(modelPivot);
 
-      setWebglReady(true);
+    // Load REAL 360° textured GLB model (`/models/ira.glb`)
+    const loader = new GLTFLoader();
+    loader.load(
+      modelUrl,
+      (gltf) => {
+        if (disposed) return;
+        const root = gltf.scene;
 
-      const clock = new THREE.Clock();
-      const animate = () => {
-        if (disposed || !renderer || !shaderMat) return;
-        rafId = requestAnimationFrame(animate);
-        const t = clock.getElapsedTime();
-        const mood = statusRef.current;
+        // Normalize bounding box cleanly to height = 1.05 centered at origin
+        const box = new THREE.Box3().setFromObject(root);
+        const size = new THREE.Vector3();
+        const center = new THREE.Vector3();
+        box.getSize(size);
+        box.getCenter(center);
 
-        // Smooth 3D rotation driven by drag + cursor + gentle idle motion
-        const maxRotY = variant === "hero" ? 0.22 : 0.16;
-        const maxRotX = variant === "hero" ? 0.12 : 0.09;
-        const targetY =
-          (drag.active ? drag.ry : pointer.x * maxRotY) +
-          Math.sin(t * 0.75) * 0.032;
-        const targetX =
-          (drag.active ? drag.rx : pointer.y * maxRotX) +
-          Math.cos(t * 0.6) * 0.018;
-
-        root.rotation.y += (targetY - root.rotation.y) * 0.08;
-        root.rotation.x += (targetX - root.rotation.x) * 0.08;
-
-        // Subtle organic 3D breathing & floating particles
-        shaderMat.uniforms.uBreath.value = Math.sin(t * 1.65);
-        shaderMat.uniforms.uLightPos.value.lerp(
-          new THREE.Vector2(pointer.x * 0.8 + 0.25, -pointer.y * 0.6 + 0.35),
-          0.08
+        const maxDim = Math.max(size.x, size.y, size.z) || 1;
+        const scale = 1.05 / maxDim;
+        root.scale.setScalar(scale);
+        root.position.set(
+          -center.x * scale,
+          -center.y * scale,
+          -center.z * scale
         );
 
-        const targetPaused = mood === "paused" ? 1.0 : 0.0;
-        shaderMat.uniforms.uPaused.value +=
-          (targetPaused - shaderMat.uniforms.uPaused.value) * 0.08;
+        // Enhance PBR material finish so texture colors pop cleanly under studio lights
+        root.traverse((obj) => {
+          if ((obj as THREE.Mesh).isMesh) {
+            const mesh = obj as THREE.Mesh;
+            const mats = Array.isArray(mesh.material)
+              ? mesh.material
+              : [mesh.material];
+            for (const m of mats) {
+              if (m instanceof THREE.MeshStandardMaterial) {
+                m.roughness = Math.min(m.roughness, 0.72);
+                m.metalness = Math.min(m.metalness, 0.08);
+                m.envMapIntensity = 0.75;
+                if (m.map) {
+                  m.map.colorSpace = THREE.SRGBColorSpace;
+                  m.map.anisotropy = renderer.capabilities.getMaxAnisotropy();
+                }
+                m.needsUpdate = true;
+              }
+            }
+          }
+        });
 
-        if (mood === "thinking") {
-          shaderMat.uniforms.uRimColor.value.setHex(0xffa96b);
-          shaderMat.uniforms.uRimStrength.value = 0.58 + Math.sin(t * 5) * 0.22;
-        } else if (mood === "qr_ready") {
-          shaderMat.uniforms.uRimColor.value.setHex(0xfbbf24);
-          shaderMat.uniforms.uRimStrength.value = 0.5;
-        } else if (mood === "paused") {
-          shaderMat.uniforms.uRimColor.value.setHex(0x71717a);
-          shaderMat.uniforms.uRimStrength.value = 0.22;
-        } else {
-          shaderMat.uniforms.uRimColor.value.setHex(0xe8925a);
-          shaderMat.uniforms.uRimStrength.value = 0.42 + Math.sin(t * 1.5) * 0.06;
-        }
+        modelPivot.add(root);
+        setLoaded(true);
+      },
+      undefined,
+      (err) => {
+        console.error("[Ira3DModel] Failed to load GLB:", err);
+      }
+    );
 
-        particles.rotation.y = t * 0.06;
-        particles.position.y = Math.sin(t * 0.9) * 0.04;
-
-        renderer.render(scene, camera);
-      };
-
-      animate();
+    // Subtle pointer look when not actively dragging OrbitControls
+    const pointer = { x: 0, y: 0 };
+    const onPointerMove = (e: PointerEvent) => {
+      const rect = container.getBoundingClientRect();
+      const nx =
+        (e.clientX - (rect.left + rect.width / 2)) /
+        Math.max(200, window.innerWidth * 0.45);
+      const ny =
+        (e.clientY - (rect.top + rect.height / 2)) /
+        Math.max(200, window.innerHeight * 0.45);
+      pointer.x = THREE.MathUtils.clamp(nx, -1, 1);
+      pointer.y = THREE.MathUtils.clamp(ny, -1, 1);
     };
+    window.addEventListener("pointermove", onPointerMove, { passive: true });
+
+    const resizeObs = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const cw = Math.max(80, entry.contentRect.width);
+        const ch = Math.max(80, entry.contentRect.height);
+        camera.aspect = cw / ch;
+        camera.updateProjectionMatrix();
+        renderer.setSize(cw, ch);
+      }
+    });
+    resizeObs.observe(container);
+
+    const clock = new THREE.Clock();
+    const animate = () => {
+      if (disposed) return;
+      rafId = requestAnimationFrame(animate);
+      const t = clock.getElapsedTime();
+      const mood = statusRef.current;
+
+      // Gentle alive breathing + subtle mouse follow when idle
+      const breathSpeed = mood === "paused" ? 1.0 : mood === "thinking" ? 2.4 : 1.6;
+      modelPivot.position.y = Math.sin(t * breathSpeed) * 0.015;
+
+      if (!isUserDragging) {
+        const targetRotY =
+          mood === "paused"
+            ? 0
+            : pointer.x * 0.22 + Math.sin(t * 0.65) * 0.05;
+        const targetRotX =
+          mood === "paused"
+            ? 0.08
+            : pointer.y * 0.08 + Math.cos(t * 0.5) * 0.015;
+        modelPivot.rotation.y += (targetRotY - modelPivot.rotation.y) * 0.06;
+        modelPivot.rotation.x += (targetRotX - modelPivot.rotation.x) * 0.06;
+      }
+
+      haloRing.rotation.z = t * (mood === "thinking" ? 1.1 : 0.28);
+
+      // Mood-reactive rim lighting
+      if (mood === "paused") {
+        rimLight.color.setHex(0x71717a);
+        rimLight.intensity = 1.6;
+        keyLight.intensity = 0.85;
+        haloMat.color.setHex(0x71717a);
+        haloMat.opacity = 0.14;
+      } else if (mood === "thinking") {
+        rimLight.color.setHex(0xffa96b);
+        rimLight.intensity = 4.6 + Math.sin(t * 5) * 1.4;
+        keyLight.intensity = 1.5;
+        haloMat.color.setHex(0xffa96b);
+        haloMat.opacity = 0.45 + Math.sin(t * 5) * 0.15;
+      } else if (mood === "qr_ready") {
+        rimLight.color.setHex(0xfbbf24);
+        rimLight.intensity = 4.0;
+        keyLight.intensity = 1.45;
+        haloMat.color.setHex(0xfbbf24);
+        haloMat.opacity = 0.35;
+      } else {
+        rimLight.color.setHex(0xe8925a);
+        rimLight.intensity = 3.8 + Math.sin(t * 1.5) * 0.35;
+        keyLight.intensity = 1.45;
+        haloMat.color.setHex(0xe8925a);
+        haloMat.opacity = 0.28;
+      }
+
+      controls.update();
+      renderer.render(scene, camera);
+    };
+
+    animate();
 
     return () => {
       disposed = true;
       cancelAnimationFrame(rafId);
-      cleanupListeners.forEach((fn) => fn());
-      meshGeo?.dispose();
-      shaderMat?.dispose();
-      particleGeo?.dispose();
-      particleMat?.dispose();
-      colorTex?.dispose();
-      depthTex?.dispose();
-      renderer?.dispose();
+      resizeObs.disconnect();
+      window.removeEventListener("pointermove", onPointerMove);
+      controls.dispose();
+      envRT.dispose();
+      pmrem.dispose();
+      scene.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+          const m = obj as THREE.Mesh;
+          m.geometry.dispose();
+          if (Array.isArray(m.material)) {
+            m.material.forEach((mt) => mt.dispose());
+          } else {
+            m.material.dispose();
+          }
+        }
+      });
+      renderer.dispose();
     };
-  }, [resolvedImg, variant]);
+  }, [modelUrl, variant]);
 
   const dotColor =
     status === "online"
@@ -464,36 +330,38 @@ export function Ira3DModel({
 
   const sizeClass =
     variant === "hero"
-      ? "aspect-[3/3.9] w-full max-w-[380px] rounded-3xl"
+      ? "aspect-[3/3.9] w-full max-w-[385px] rounded-3xl"
       : variant === "compact"
         ? "h-24 w-24 rounded-2xl"
-        : "h-[176px] w-full rounded-2xl";
+        : "h-[184px] w-full rounded-2xl";
 
   return (
     <div
-      className={`relative overflow-hidden border border-white/[0.08] bg-[#131517] select-none ${sizeClass} ${className}`}
+      className={`relative overflow-hidden border border-white/[0.08] bg-[radial-gradient(circle_at_50%_38%,#201b18_0%,#121215_62%,#0B0B0D_100%)] select-none ${sizeClass} ${className}`}
     >
-      {/* Instant high-res image beneath so there is zero blank flash before WebGL mounts */}
-      {!webglReady && (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={resolvedImg}
-          alt="Ira 3D"
-          className="absolute inset-0 h-full w-full object-cover object-top"
-        />
+      {/* Loading indicator while 1.7MB GLB streams in */}
+      {!loaded && (
+        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
+          <span className="font-mono text-[10px] uppercase tracking-widest text-zinc-500 animate-pulse">
+            Loading 3D...
+          </span>
+        </div>
       )}
 
-      {/* Real Three.js WebGL 3D Depth-Sculpted Canvas */}
-      <div ref={mountRef} className="relative z-10 h-full w-full" />
+      {/* Real Three.js GLTFLoader 360° Canvas */}
+      <div
+        ref={mountRef}
+        className="relative z-10 h-full w-full cursor-grab active:cursor-grabbing"
+      />
 
       {variant === "hero" && !hideCaption && (
         <div className="pointer-events-none absolute top-3.5 right-3.5 z-20 font-mono text-[10px] tracking-wider uppercase text-zinc-300/80 bg-black/50 backdrop-blur-md px-2.5 py-1 rounded-full border border-white/10">
-          3D · Drag
+          360° 3D · Drag
         </div>
       )}
 
       {!hideCaption && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-[#0B0B0D] via-[#0B0B0D]/65 to-transparent px-3.5 pt-8 pb-3 flex items-end justify-between gap-2">
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-[#0B0B0D] via-[#0B0B0D]/60 to-transparent px-3.5 pt-7 pb-3 flex items-end justify-between gap-2">
           <div className="flex items-center gap-2">
             <span className={`h-2 w-2 rounded-full shrink-0 ${dotColor}`} />
             <span className="font-mono text-[10px] uppercase tracking-wider text-zinc-200">
@@ -501,7 +369,9 @@ export function Ira3DModel({
             </span>
           </div>
           {variant === "hero" && (
-            <span className="font-mono text-[10px] text-zinc-400">Ira v2</span>
+            <span className="font-mono text-[10px] text-zinc-400">
+              Ira · GLB
+            </span>
           )}
         </div>
       )}

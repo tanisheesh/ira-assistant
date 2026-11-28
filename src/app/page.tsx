@@ -451,10 +451,9 @@ export default function IraAppPage() {
          ============================================================ */}
       <aside className="hidden lg:flex lg:flex-col lg:w-[260px] lg:h-screen lg:shrink-0 border-r border-white/[0.07] bg-[#0E0E11] p-4 justify-between overflow-hidden">
         <div className="space-y-4">
-          {/* Compact 3D Depth-Sculpted WebGL Model of Generated Ira */}
+          {/* Real 360° Three.js GLB Model of Ira */}
           <Ira3DModel
             variant="sidebar"
-            imageSrc="/ira-companion.png"
             status={iraMood}
             statusLabel={
               thinking
@@ -665,7 +664,6 @@ export default function IraAppPage() {
                 <div className="lg:hidden rounded-2xl border border-white/[0.08] bg-[#141416] p-4 flex items-center gap-4">
                   <Ira3DModel
                     variant="compact"
-                    imageSrc="/ira-companion.png"
                     status={iraMood}
                     hideCaption
                     className="shrink-0"

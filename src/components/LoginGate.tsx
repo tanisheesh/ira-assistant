@@ -85,7 +85,6 @@ export function LoginGate({ onAuthenticated }: LoginGateProps) {
         <div className="lg:col-span-6 flex justify-center lg:justify-start">
           <Ira3DModel
             variant="hero"
-            imageSrc="/ira-hero.png"
             status={loading ? "thinking" : "online"}
             statusLabel={loading ? "Verifying..." : "Online · 24/7"}
             className="w-full max-w-[290px] sm:max-w-[340px] lg:max-w-[385px]"
