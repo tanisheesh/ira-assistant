@@ -285,9 +285,53 @@ export function findContactJidByName(
   return null;
 }
 
-export function getContactBookStats(): { totalNames: number; totalLidLinks: number } {
+/**
+ * Resolves a human-formatted phone number (e.g. "+91 98652 08017") for an unsaved contact's LID or JID.
+ */
+export function resolveFormattedPhone(jidOrId?: string | null): string | undefined {
+  if (!jidOrId) return undefined;
+  const norm = jidOrId.includes("@") ? normalizeJid(jidOrId) : jidOrId.trim();
+  const bare = getBareIdFromJid(norm);
+
+  let pnJid: string | undefined;
+  if (norm.endsWith("@s.whatsapp.net")) {
+    pnJid = norm;
+  } else {
+    pnJid = book.lidToJid[norm] || book.lidToJid[bare];
+  }
+
+  if (!pnJid) return undefined;
+  const digits = getBareIdFromJid(pnJid).replace(/\D/g, "");
+  if (digits.length === 12 && digits.startsWith("91")) {
+    return `+91 ${digits.slice(2, 7)} ${digits.slice(7)}`;
+  }
+  if (digits.length >= 10 && digits.length <= 15) {
+    return `+${digits}`;
+  }
+  return undefined;
+}
+
+/**
+ * Manually sets a saved display name (from Dashboard Rename) with top priority (3).
+ */
+export async function setManualContactName(
+  jidOrId: string,
+  displayName: string
+): Promise<void> {
+  await loadContactBook(true);
+  registerContactRecord({ id: jidOrId, name: displayName });
+  await flushContactBook();
+}
+
+export function getContactBookStats(): {
+  totalNames: number;
+  savedPhonebookNames: number;
+  totalLidLinks: number;
+} {
+  const entries = Object.values(book.names);
   return {
-    totalNames: Object.keys(book.names).length,
+    totalNames: entries.length,
+    savedPhonebookNames: entries.filter((e) => e.priority >= 3).length,
     totalLidLinks: Object.keys(book.lidToJid).length,
   };
 }

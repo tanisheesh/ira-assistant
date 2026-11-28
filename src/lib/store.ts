@@ -670,6 +670,55 @@ export async function listLiveFeed(): Promise<LiveFeedItem[]> {
   return readKey<LiveFeedItem[]>(KEYS.liveFeed, [], true);
 }
 
+/**
+ * Heals all numeric/placeholder DM names in stored `chatsMeta` and `liveFeed`
+ * using newly synced saved phonebook contact names.
+ */
+export async function healStoredChatsAndFeed(
+  resolveName: (chatId: string, isGroup: boolean) => string | undefined
+): Promise<{ chatsHealed: number; feedHealed: number }> {
+  const isNumericOrPlaceholder = (s?: string) =>
+    !s ||
+    s === "Direct Chat" ||
+    s.startsWith("Group (") ||
+    /^\+?\d{7,}$/.test(s.replace(/[\s\-()]/g, ""));
+
+  const allMeta = await getAllChatMeta(true);
+  let chatsHealed = 0;
+  for (const [cid, meta] of Object.entries(allMeta)) {
+    if (meta.isGroup) continue;
+    const better = resolveName(cid, false);
+    if (better && better !== meta.name && isNumericOrPlaceholder(meta.name)) {
+      allMeta[cid] = { ...meta, name: better, updatedAt: new Date().toISOString() };
+      chatsHealed++;
+    }
+  }
+  if (chatsHealed > 0) {
+    chatsMetaRam = allMeta;
+    chatsMetaDirty = false;
+    await writeKey(KEYS.chatsMeta, allMeta);
+  }
+
+  const feed = await listLiveFeed();
+  let feedHealed = 0;
+  for (const item of feed) {
+    if (!item.isGroup && isNumericOrPlaceholder(item.chatName)) {
+      const better = resolveName(item.chatId, false);
+      if (better && better !== item.chatName) {
+        item.chatName = better;
+        feedHealed++;
+      }
+    }
+  }
+  if (feedHealed > 0) {
+    liveFeedRam = feed;
+    liveFeedDirty = false;
+    await writeKey(KEYS.liveFeed, feed);
+  }
+
+  return { chatsHealed, feedHealed };
+}
+
 export async function appendChatHistory(
   chatId: string,
   entry: ChatHistoryEntry,

@@ -6,7 +6,12 @@ import {
 } from "@/lib/ai-client";
 import { getAntiBanMetrics, setAntiBanPausedLocal } from "@/lib/anti-ban";
 import { getSessionFromRequest } from "@/lib/auth";
-import { loadContactBook, resolveSavedDisplayName } from "@/lib/contacts";
+import {
+  loadContactBook,
+  resolveFormattedPhone,
+  resolveSavedDisplayName,
+  setManualContactName,
+} from "@/lib/contacts";
 import { importWhatsAppTxtExport } from "@/lib/history-sync";
 import {
   getAssistantName,
@@ -51,13 +56,26 @@ export async function GET(req: NextRequest) {
 
     const healedChatsMeta: typeof snapshot.chatsMeta = {};
     for (const [cid, meta] of Object.entries(snapshot.chatsMeta)) {
-      const resolved = !meta.isGroup ? resolveSavedDisplayName(cid) : undefined;
+      const resolved = !meta.isGroup
+        ? resolveSavedDisplayName(cid) || resolveFormattedPhone(cid)
+        : undefined;
+      const finalName =
+        resolved && (isNumeric(meta.name) || meta.name === "Direct Chat")
+          ? resolved
+          : meta.name;
+
+      // Hide empty ghost @lid stubs (0 messages, no dossier, no preview, no saved name)
+      const isEmptyGhostLid =
+        !meta.isGroup &&
+        isNumeric(finalName) &&
+        !meta.historySummary &&
+        !meta.lastMessagePreview &&
+        (!meta.messageCount || meta.messageCount === 0);
+      if (isEmptyGhostLid) continue;
+
       healedChatsMeta[cid] = {
         ...meta,
-        name:
-          resolved && (isNumeric(meta.name) || meta.name === "Direct Chat")
-            ? resolved
-            : meta.name,
+        name: finalName,
         lastMessagePreview: meta.lastMessagePreview
           ? humanizeTextMentions(meta.lastMessagePreview, meta.participantNames)
           : undefined,
@@ -67,12 +85,16 @@ export async function GET(req: NextRequest) {
     const healedLiveFeed = snapshot.liveFeed.map((item) => {
       const meta = healedChatsMeta[item.chatId];
       const resolvedChat =
-        (!item.isGroup && resolveSavedDisplayName(item.chatId)) ||
+        (!item.isGroup &&
+          (resolveSavedDisplayName(item.chatId) ||
+            resolveFormattedPhone(item.chatId))) ||
         (meta?.name && !isNumeric(meta.name) ? meta.name : undefined) ||
         item.chatName;
       const resolvedSender =
         !item.fromMe && isNumeric(item.senderName)
-          ? resolveSavedDisplayName(item.senderName) || item.senderName
+          ? resolveSavedDisplayName(item.senderName) ||
+            resolveFormattedPhone(item.senderName) ||
+            item.senderName
           : item.senderName;
       return {
         ...item,
@@ -138,7 +160,9 @@ export async function PATCH(req: NextRequest) {
         | "set_chat_tone"
         | "toggle_pause"
         | "start_full_history_sync"
-        | "import_chat_txt";
+        | "import_chat_txt"
+        | "sync_contacts"
+        | "rename_chat";
       id?: string;
       payload?: Record<string, unknown>;
     };
@@ -285,6 +309,45 @@ export async function PATCH(req: NextRequest) {
           isGroup,
         });
         return NextResponse.json({ ok: true, ...result });
+      }
+
+      case "sync_contacts": {
+        const workerUrl = process.env.WA_WORKER_URL;
+        const secret =
+          process.env.BRIDGE_SECRET || "ira-super-secret-key-change-me";
+        if (!workerUrl) {
+          return NextResponse.json(
+            { ok: false, error: "WA_WORKER_URL not configured" },
+            { status: 500 }
+          );
+        }
+        const res = await fetch(
+          `${workerUrl.replace(/\/$/, "")}/sync-contacts`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "x-bridge-secret": secret,
+              Authorization: `Bearer ${secret}`,
+            },
+          }
+        );
+        const json = await res.json().catch(() => ({ ok: res.ok }));
+        return NextResponse.json(json, { status: res.status });
+      }
+
+      case "rename_chat": {
+        const chatId = String(body.payload?.chatId || "").trim();
+        const name = String(body.payload?.name || "").trim();
+        if (!chatId || !name) {
+          return NextResponse.json(
+            { ok: false, error: "chatId and name are required" },
+            { status: 400 }
+          );
+        }
+        await setManualContactName(chatId, name);
+        const meta = await upsertChatMeta(chatId, { name }, true);
+        return NextResponse.json({ ok: true, meta });
       }
 
       default:

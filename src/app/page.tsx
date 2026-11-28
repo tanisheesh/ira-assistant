@@ -10,6 +10,7 @@ import {
   LogOut,
   MessageSquare,
   Pause,
+  Pencil,
   Play,
   Plus,
   RefreshCw,
@@ -83,12 +84,14 @@ export default function IraAppPage() {
   const [thinking, setThinking] = useState(false);
   const [webReplies, setWebReplies] = useState<WebReply[]>([]);
 
-  // Chats search + pagination
+  // Chats search + pagination + contact sync
   const [chatQuery, setChatQuery] = useState("");
   const [chatTypeFilter, setChatTypeFilter] = useState<"all" | "groups" | "dms">(
     "all"
   );
   const [chatLimit, setChatLimit] = useState(25);
+  const [contactsSyncing, setContactsSyncing] = useState(false);
+  const [contactsNotice, setContactsNotice] = useState<string | null>(null);
 
   // Memory search + pagination + sync
   const [memFilter, setMemFilter] = useState<string>("all");
@@ -318,6 +321,38 @@ export default function IraAppPage() {
     } finally {
       setVoiceBusy(false);
     }
+  };
+
+  const handleSyncContacts = async () => {
+    if (contactsSyncing) return;
+    setContactsSyncing(true);
+    setContactsNotice(null);
+    try {
+      const res = await fetch("/api/dashboard", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "sync_contacts" }),
+      });
+      const json = await res.json();
+      if (json.ok) {
+        setContactsNotice(
+          `Synced ${json.savedPhonebookNames || 0} phonebook contacts (${json.chatsHealed || 0} chats updated)!`
+        );
+      } else {
+        setContactsNotice(json.error || "Sync failed");
+      }
+      await fetchDashboard();
+    } finally {
+      setContactsSyncing(false);
+    }
+  };
+
+  const handleRenameChat = async (chatId: string, currentName: string) => {
+    const next = window.prompt("Save contact name for this chat:", currentName);
+    if (!next || !next.trim() || next.trim() === currentName) return;
+    await patchDashboard("rename_chat", {
+      payload: { chatId, name: next.trim() },
+    });
   };
 
   const handleTrainSamples = async () => {
@@ -910,7 +945,7 @@ export default function IraAppPage() {
                       className="flex-1 bg-transparent text-sm text-white placeholder-zinc-500 focus:outline-none"
                     />
                   </div>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 flex-wrap">
                     {(["all", "groups", "dms"] as const).map((f) => (
                       <button
                         key={f}
@@ -927,8 +962,24 @@ export default function IraAppPage() {
                         {f}
                       </button>
                     ))}
+                    <button
+                      disabled={contactsSyncing}
+                      onClick={handleSyncContacts}
+                      className="px-3 py-2 rounded-xl text-xs font-mono border border-[#E8925A]/40 bg-[#E8925A]/10 text-[#E8925A] hover:bg-[#E8925A]/20 flex items-center gap-1.5 cursor-pointer transition disabled:opacity-40"
+                    >
+                      <RefreshCw
+                        className={`h-3 w-3 ${contactsSyncing ? "animate-spin" : ""}`}
+                      />
+                      <span>{contactsSyncing ? "Syncing..." : "Sync Contacts"}</span>
+                    </button>
                   </div>
                 </div>
+
+                {contactsNotice && (
+                  <p className="text-xs text-emerald-300 font-mono">
+                    {contactsNotice}
+                  </p>
+                )}
 
                 <div className="rounded-xl border border-white/[0.07] bg-[#141416] divide-y divide-white/[0.06]">
                   {filteredChats.slice(0, chatLimit).map((chat) => (
@@ -941,6 +992,18 @@ export default function IraAppPage() {
                           <span className="text-sm font-semibold text-white truncate">
                             {chat.name}
                           </span>
+                          {!chat.isGroup && (
+                            <button
+                              type="button"
+                              title="Rename contact"
+                              onClick={() =>
+                                handleRenameChat(chat.chatId, chat.name)
+                              }
+                              className="p-1 rounded text-zinc-500 hover:text-[#E8925A] transition cursor-pointer"
+                            >
+                              <Pencil className="h-3 w-3" />
+                            </button>
+                          )}
                           <span className="font-mono text-[10px] text-zinc-500">
                             {chat.isGroup ? "Group" : "DM"}
                           </span>

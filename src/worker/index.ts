@@ -26,9 +26,11 @@ import {
 } from "../lib/anti-ban";
 import {
   flushContactBook,
+  getContactBookStats,
   linkLidAndPhone,
   loadContactBook,
   registerContactRecord,
+  resolveFormattedPhone,
   resolveSavedDisplayName,
 } from "../lib/contacts";
 import {
@@ -59,6 +61,7 @@ import {
   getAssistantSettings,
   getChatMeta,
   getWorkerStatus,
+  healStoredChatsAndFeed,
   recordContinuousChatRead,
   releaseWorkerLock,
   renewWorkerLock,
@@ -170,6 +173,50 @@ function resolveContactName(
     if (saved) return saved;
   }
   return pushName?.trim() || undefined;
+}
+
+/**
+ * Pulls a fresh snapshot of Tanish's ENTIRE WhatsApp phonebook (`critical_unblock_low`)
+ * with ZERO QR rescan! Emits `contacts.upsert` with `fullName + lidJid + jid`, saves to Redis,
+ * and heals every numeric LID DM name across `chatsMeta` and `liveFeed`.
+ */
+async function syncPhonebookFromWhatsApp(
+  sock: ReturnType<typeof makeWASocket>
+): Promise<{
+  savedPhonebookNames: number;
+  chatsHealed: number;
+  feedHealed: number;
+}> {
+  try {
+    console.log("📒 [Phonebook Sync] Resyncing WhatsApp saved contacts snapshot (critical_unblock_low)...");
+    await sock.authState.keys.set({
+      "app-state-sync-version": { critical_unblock_low: null },
+    });
+    await sock.resyncAppState(["critical_unblock_low"], true);
+    // Give buffered contacts.upsert events a moment to settle
+    await sleep(1500);
+    await flushContactBook();
+
+    const healed = await healStoredChatsAndFeed(
+      (cid) => resolveSavedDisplayName(cid) || resolveFormattedPhone(cid)
+    );
+    const stats = getContactBookStats();
+    console.log(
+      `📒 [Phonebook Sync] Complete! savedPhonebookNames=${stats.savedPhonebookNames}, totalNames=${stats.totalNames}, lidLinks=${stats.totalLidLinks}, chatsHealed=${healed.chatsHealed}, feedHealed=${healed.feedHealed}`
+    );
+    return {
+      savedPhonebookNames: stats.savedPhonebookNames,
+      chatsHealed: healed.chatsHealed,
+      feedHealed: healed.feedHealed,
+    };
+  } catch (err) {
+    console.warn("[Phonebook Sync] Error:", err);
+    return {
+      savedPhonebookNames: getContactBookStats().savedPhonebookNames,
+      chatsHealed: 0,
+      feedHealed: 0,
+    };
+  }
 }
 
 /**
@@ -643,7 +690,13 @@ async function startWhatsAppWorker() {
         `\n✅ ${assistantName} connected to WhatsApp as: ${ownerName} (${ownerJid})`
       );
 
-      // Hydrate all participating groups immediately (1 lightweight request)
+      // 1. Auto-pull full WhatsApp saved phonebook snapshot once if Contact Book hasn't synced saved names yet!
+      const cbStats = getContactBookStats();
+      if (cbStats.savedPhonebookNames < 50) {
+        await syncPhonebookFromWhatsApp(sock);
+      }
+
+      // 2. Hydrate all participating groups immediately (1 lightweight request)
       await hydrateAllParticipatingGroups(sock);
       const allMeta = await getAllChatMeta();
 
@@ -1067,6 +1120,28 @@ const server = http.createServer(async (req, res) => {
         timestamp: new Date().toISOString(),
       })
     );
+    return;
+  }
+
+  if (req.url === "/sync-contacts" && req.method === "POST") {
+    const authHeader = req.headers.authorization || "";
+    const bridgeHeader = req.headers["x-bridge-secret"] || "";
+    if (
+      authHeader !== `Bearer ${bridgeSecret}` &&
+      bridgeHeader !== bridgeSecret
+    ) {
+      res.writeHead(401, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "Unauthorized" }));
+      return;
+    }
+    if (!activeSocket?.user) {
+      res.writeHead(503, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: false, error: "WhatsApp not connected" }));
+      return;
+    }
+    const result = await syncPhonebookFromWhatsApp(activeSocket);
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ ok: true, ...result }));
     return;
   }
 
