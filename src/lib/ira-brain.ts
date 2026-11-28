@@ -551,7 +551,7 @@ export async function processIncomingMessage(
   // =========================================================================
   // FAST PATH B: QUICK ADMIN COMMANDS (`ira status` / `ira help`)
   // =========================================================================
-  const lowerCmd = cleanHumanCommand.toLowerCase().trim();
+  const lowerCmd = cleanHumanCommand.toLowerCase().trim().replace(/^\//, "");
   if (lowerCmd === "status" || lowerCmd === "health" || lowerCmd === "system status") {
     const statusText = await buildAdminStatusMessage();
     const finalReply = appendAssistantSignature(statusText, assistantName, ownerName);
@@ -571,6 +571,69 @@ export async function processIncomingMessage(
       replyText: finalReply,
       mentions: [],
       actionTaken: "admin_help",
+      latencyMs: Date.now() - startTime,
+    };
+  }
+  if (lowerCmd === "morning brief" || lowerCmd === "daily brief" || lowerCmd === "brief") {
+    const briefText = await buildMorningBriefMessage();
+    const finalReply = appendAssistantSignature(briefText, assistantName, ownerName);
+    return {
+      triggered: true,
+      replyText: finalReply,
+      mentions: [],
+      actionTaken: "morning_brief",
+      latencyMs: Date.now() - startTime,
+    };
+  }
+  if (
+    lowerCmd === "hisaab" ||
+    lowerCmd === "hisaab dikhao" ||
+    lowerCmd === "splits" ||
+    lowerCmd === "expenses" ||
+    lowerCmd === "list expenses"
+  ) {
+    const open = await listExpenses(isSelfChat ? "all" : msg.chatId, "open");
+    const expText =
+      open.length === 0
+        ? "Hisaab ekdum clear hai — zero pending splits!"
+        : `💸 *Open Splits (${open.length}):*\n${open
+            .map((e, i) => {
+              const dir =
+                e.direction === "they_owe_me"
+                  ? `*${e.personName}* owes you`
+                  : e.direction === "i_owe_them"
+                    ? `You owe *${e.personName}*`
+                    : `Split w/ *${e.personName}*`;
+              return `${i + 1}. ₹${e.amount} — ${dir} _(${e.description})_`;
+            })
+            .join("\n")}`;
+    return {
+      triggered: true,
+      replyText: appendAssistantSignature(expText, assistantName, ownerName),
+      mentions: [],
+      actionTaken: "list_expenses",
+      latencyMs: Date.now() - startTime,
+    };
+  }
+  if (lowerCmd === "list tasks" || lowerCmd === "tasks" || lowerCmd === "master task list") {
+    const tasks = await listTasks(isSelfChat ? "all" : msg.chatId);
+    const taskText =
+      tasks.length === 0
+        ? "📋 *Master Task List khali hai!* `Ira add task <title>` likh kar add kar sakte ho."
+        : `📋 *Master Task List (${tasks.filter((t) => t.status === "pending").length} pending):*\n${tasks
+            .slice(0, 15)
+            .map((t, idx) => {
+              const icon = t.status === "done" ? "✅" : "⬜";
+              const assignee = t.assigneeName ? ` _(@${t.assigneeName})_` : "";
+              const chatTag = isSelfChat && t.chatName ? ` · ${t.chatName}` : "";
+              return `${idx + 1}. ${icon} ${t.title}${assignee}${chatTag}`;
+            })
+            .join("\n")}`;
+    return {
+      triggered: true,
+      replyText: appendAssistantSignature(taskText, assistantName, ownerName),
+      mentions: [],
+      actionTaken: "list_tasks",
       latencyMs: Date.now() - startTime,
     };
   }

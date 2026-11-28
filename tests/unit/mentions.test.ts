@@ -6,6 +6,7 @@ import {
   humanizeTextMentions,
   isAssistantOwnOutput,
   normalizeJid,
+  normalizeToWhatsAppMarkdown,
 } from "@/lib/mentions";
 
 describe("mentions and wake-word parsing", () => {
@@ -56,5 +57,18 @@ describe("mentions and wake-word parsing", () => {
       "100000000000012": "Dev",
     });
     expect(humanized).toBe("Ping @Dev asap");
+  });
+
+  it("normalizes standard Markdown into WhatsApp formatting and enforces female verbs", () => {
+    const raw =
+      "Haan Tanish, breakdown de raha hoon:\n\n### Introbot Placement\n**Monthly stipend:** active\n- Check [PR #266](https://github.com/introbot/blitz/pull/266)\n- Abhi bhej dunga ~~old~~";
+    const formatted = normalizeToWhatsAppMarkdown(raw);
+    expect(formatted).toContain("de rahi hu");
+    expect(formatted).toContain("*Introbot Placement*");
+    expect(formatted).toContain("*Monthly stipend:* active");
+    expect(formatted).toContain("• Check PR #266 (https://github.com/introbot/blitz/pull/266)");
+    expect(formatted).toContain("• Abhi bhej dungi ~old~");
+    expect(formatted).not.toContain("**");
+    expect(formatted).not.toContain("###");
   });
 });
