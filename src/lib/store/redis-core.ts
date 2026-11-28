@@ -14,6 +14,7 @@ export const STORE_KEYS = {
   reminderLockPrefix: "ira:rem:lock:v2:",
   tasks: "ira:tasks:v2",
   memories: "ira:memories:v2",
+  lastMemoryCompactAt: "ira:memories:last_compact_at:v2",
   expenses: "ira:expenses:v2",
   focusMode: "ira:focus:v2",
   missedPings: "ira:missed:pings:v2",
@@ -317,4 +318,18 @@ export async function updateMorningBriefConfig(
   const next: MorningBriefConfig = { ...cur, ...patch };
   await writeKey(STORE_KEYS.morningBrief, next);
   return next;
+}
+
+export async function getLastMemoryCompactAt(forceRefresh = false): Promise<number> {
+  const raw = await readKey<{ timestamp: number }>(
+    STORE_KEYS.lastMemoryCompactAt,
+    { timestamp: 0 },
+    forceRefresh,
+    60_000
+  );
+  return typeof raw.timestamp === "number" ? raw.timestamp : 0;
+}
+
+export async function setLastMemoryCompactAt(timestamp = Date.now()): Promise<void> {
+  await writeKey(STORE_KEYS.lastMemoryCompactAt, { timestamp });
 }

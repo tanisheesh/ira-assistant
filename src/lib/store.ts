@@ -29,6 +29,7 @@ export {
   clearMissedPings,
   getAssistantSettings,
   getFocusMode,
+  getLastMemoryCompactAt,
   getMorningBriefConfig,
   isRedisConfigured,
   isSafeRecordKey,
@@ -38,6 +39,7 @@ export {
   renewWorkerLock,
   setAssistantPaused,
   setFocusMode,
+  setLastMemoryCompactAt,
   updateMorningBriefConfig,
 } from "./store/redis-core";
 
