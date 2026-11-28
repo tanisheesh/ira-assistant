@@ -74,10 +74,10 @@ describe("Ira brain time-context & anti-hallucination grounding", () => {
     expect(turns[2].content).toContain("4h 44m ago");
   });
 
-  it("includes strict factual grounding & speaker clarity rules in banter persona", () => {
+  it("includes strict factual grounding & hard loyalty rules in banter persona", () => {
     const prompt = buildPersonaPromptSection(BASE_PERSONA, null, "personal_dm", "banter");
     expect(prompt).toContain("STRICT FACTUAL GROUNDING");
-    expect(prompt).toContain("SPEAKER CLARITY & LOYALTY");
+    expect(prompt).toContain("HARD LOYALTY & SPEAKER CLARITY");
   });
 
   it("does not mislabel female friends as male junior on a single casual word", async () => {

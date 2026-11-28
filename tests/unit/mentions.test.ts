@@ -71,4 +71,12 @@ describe("mentions and wake-word parsing", () => {
     expect(formatted).not.toContain("**");
     expect(formatted).not.toContain("###");
   });
+
+  it("fixes 1st-person masculine Hindi past verbs without misgendering 2nd/3rd-person male verbs", () => {
+    expect(normalizeToWhatsAppMarkdown("Main abhi bol raha tha")).toBe("Main abhi bol rahi thi");
+    expect(normalizeToWhatsAppMarkdown("Tu khud hi complain kar raha tha")).toBe(
+      "Tu khud hi complain kar raha tha"
+    );
+    expect(normalizeToWhatsAppMarkdown("Wo kal bol raha tha")).toBe("Wo kal bol raha tha");
+  });
 });
