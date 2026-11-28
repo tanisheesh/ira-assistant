@@ -106,7 +106,28 @@ export interface ChatMeta {
   lastMessagePreview?: string;
   lastSenderName?: string;
   lastMessageAt?: string;
+  /** Distilled A-to-Z historical dossier of this chat (auto-updated as new messages arrive!) */
+  historySummary?: string;
+  historyDigestedAt?: string;
+  historyMessagesIndexed?: number;
+  /** Tracks whether on-demand older history backfill was requested for this chat */
+  backfillRequested?: boolean;
   updatedAt: string;
+}
+
+export interface HistorySyncState {
+  phase: "idle" | "awaiting_qr" | "receiving" | "digesting" | "completed";
+  waSyncProgress: number;
+  totalMessagesReceived: number;
+  totalChatsDiscovered: number;
+  chatsQueuedForDigest: number;
+  chatsDigested: number;
+  memoriesExtracted: number;
+  styleSamplesLearned: number;
+  currentChatBeingRead?: string | null;
+  startedAt?: string | null;
+  completedAt?: string | null;
+  lastUpdatedAt: string;
 }
 
 export interface LiveFeedItem {

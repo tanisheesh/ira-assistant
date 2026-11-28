@@ -6,6 +6,7 @@ import {
 } from "@/lib/ai-client";
 import { getAntiBanMetrics, setAntiBanPausedLocal } from "@/lib/anti-ban";
 import { getSessionFromRequest } from "@/lib/auth";
+import { importWhatsAppTxtExport } from "@/lib/history-sync";
 import { getAssistantName, getOwnerName } from "@/lib/mentions";
 import {
   analyzeAndUpdateVoiceDna,
@@ -84,7 +85,9 @@ export async function PATCH(req: NextRequest) {
         | "train_style_samples"
         | "reanalyze_style"
         | "set_chat_tone"
-        | "toggle_pause";
+        | "toggle_pause"
+        | "start_full_history_sync"
+        | "import_chat_txt";
       id?: string;
       payload?: Record<string, unknown>;
     };
@@ -187,6 +190,50 @@ export async function PATCH(req: NextRequest) {
         const settings = await setAssistantPaused(paused);
         setAntiBanPausedLocal(paused);
         return NextResponse.json({ ok: true, settings });
+      }
+
+      case "start_full_history_sync": {
+        const workerUrl = process.env.WA_WORKER_URL;
+        const secret =
+          process.env.BRIDGE_SECRET || "ira-super-secret-key-change-me";
+        if (!workerUrl) {
+          return NextResponse.json(
+            { ok: false, error: "WA_WORKER_URL not configured" },
+            { status: 500 }
+          );
+        }
+        const res = await fetch(
+          `${workerUrl.replace(/\/$/, "")}/relink-full-sync`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "x-bridge-secret": secret,
+              Authorization: `Bearer ${secret}`,
+            },
+          }
+        );
+        const json = await res.json().catch(() => ({ ok: res.ok }));
+        return NextResponse.json(json, { status: res.status });
+      }
+
+      case "import_chat_txt": {
+        const p = body.payload || {};
+        const chatName = String(p.chatName || "Imported Chat");
+        const rawText = String(p.rawText || "");
+        const isGroup = p.isGroup !== false;
+        if (!rawText.trim()) {
+          return NextResponse.json(
+            { ok: false, error: "Uploaded file is empty" },
+            { status: 400 }
+          );
+        }
+        const result = await importWhatsAppTxtExport({
+          chatName,
+          rawText,
+          isGroup,
+        });
+        return NextResponse.json({ ok: true, ...result });
       }
 
       default:

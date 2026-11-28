@@ -24,6 +24,11 @@ import {
   sleep,
   wasMessageSentByIra,
 } from "../lib/anti-ban";
+import {
+  HistoricalMessageRecord,
+  ingestHistoricalBatch,
+  maybeConnectNewMessagesToDossier,
+} from "../lib/history-sync";
 import { processIncomingMessage } from "../lib/ira-brain";
 import { maybeLearnFromPassiveChat } from "../lib/memory";
 import {
@@ -41,14 +46,15 @@ import {
 import {
   acquireWorkerLock,
   appendActivityLog,
-  appendChatHistory,
   flushDirtyChatHistories,
   getAllChatMeta,
   getAssistantSettings,
+  getChatMeta,
   getWorkerStatus,
   recordContinuousChatRead,
   releaseWorkerLock,
   renewWorkerLock,
+  updateHistorySyncState,
   updateWorkerStatus,
   upsertChatMeta,
 } from "../lib/store";
@@ -58,6 +64,8 @@ const workerStartTime = Date.now();
 const instanceId = `${os.hostname()}-${process.pid}-${Math.random().toString(36).slice(2, 6)}`;
 
 let activeSocket: ReturnType<typeof makeWASocket> | null = null;
+let activeClearSession: (() => Promise<void>) | null = null;
+let isRelinkingFullSync = false;
 let reconnectAttempts = 0;
 let totalReconnects = 0;
 let hasWorkerLock = false;
@@ -66,6 +74,8 @@ let lastSocketEventAt = Date.now();
 let totalMessagesRead = 0;
 let lastMessageReadAt: string | null = null;
 let statusMetricsDirty = false;
+let lastOnDemandBackfillAt = 0;
+const backfilledThisSession = new Set<string>();
 
 // 6-hour in-memory caches so we NEVER spam WhatsApp metadata APIs (Anti-Ban Layer 5)
 const contactNameCache = new Map<string, string>();
@@ -356,6 +366,7 @@ async function startWhatsAppWorker() {
   });
 
   const { state, saveCreds, clearSession } = await useHybridAuthState();
+  activeClearSession = clearSession;
   const { version } = await fetchLatestBaileysVersion();
 
   const sock = makeWASocket({
@@ -364,7 +375,9 @@ async function startWhatsAppWorker() {
     auth: state,
     printQRInTerminal: false,
     browser: getAuthenticBrowserTuple(),
-    syncFullHistory: false,
+    // FULL A-TO-Z HISTORY SYNC ENABLED: streams past chats & messages cleanly in chunks
+    syncFullHistory: true,
+    shouldSyncHistoryMessage: () => true,
     markOnlineOnConnect: false,
     generateHighQualityLinkPreview: false,
   });
@@ -413,78 +426,106 @@ async function startWhatsAppWorker() {
     }
   });
 
-  sock.ev.on("messaging-history.set", async ({ messages: histMessages, contacts }) => {
-    if (contacts) {
-      for (const c of contacts) {
-        const name = c.name || c.notify;
-        if (c.id && name) {
-          const norm = normalizeJid(c.id);
-          contactNameCache.set(norm, name);
-          contactNameCache.set(getBareIdFromJid(norm), name);
+  // FULL A-TO-Z HISTORICAL SYNC HANDLER (Multi-chunk streaming: INITIAL, RECENT, FULL, ON_DEMAND)
+  sock.ev.on(
+    "messaging-history.set",
+    async ({ chats, contacts, messages: histMessages, isLatest, progress, syncType }) => {
+      lastSocketEventAt = Date.now();
+      const ownerName = getOwnerName();
+      const ownerJid = sock.user?.id ? jidNormalizedUser(sock.user.id) : undefined;
+
+      // 1. Index ALL synced contacts (real display names!)
+      if (contacts && contacts.length > 0) {
+        for (const c of contacts) {
+          const name = c.name || c.notify || c.verifiedName;
+          if (c.id && name) {
+            const norm = normalizeJid(c.id);
+            contactNameCache.set(norm, name);
+            contactNameCache.set(getBareIdFromJid(norm), name);
+          }
         }
       }
-    }
-    if (!histMessages || histMessages.length === 0) return;
 
-    const ownerName = getOwnerName();
-    const sorted = [...histMessages]
-      .sort(
-        (a, b) =>
-          Number(a.messageTimestamp || 0) - Number(b.messageTimestamp || 0)
-      )
-      .slice(-250);
+      // 2. Register ALL synced chats (groups + DMs!)
+      if (chats && chats.length > 0) {
+        for (const ch of chats) {
+          const cid = ch.id;
+          if (!cid || isIgnoredChatJid(cid)) continue;
+          const isGroup = cid.endsWith("@g.us");
+          const resolvedName =
+            ch.name ||
+            (isGroup
+              ? groupMetaCache.get(cid)?.name || `Group (${cid.slice(0, 8)})`
+              : resolveContactName(cid) || getBareIdFromJid(cid));
+          await upsertChatMeta(cid, { name: resolvedName, isGroup }, false);
+        }
+      }
 
-    for (const hm of sorted) {
-      const chatId = hm.key?.remoteJid;
-      if (isIgnoredChatJid(chatId) || !chatId) continue;
-      const { text } = extractMessageDetails(hm.message);
-      if (!text || !text.trim() || isAssistantOwnOutput(text)) continue;
+      if (!histMessages || histMessages.length === 0) {
+        await flushDirtyChatHistories();
+        return;
+      }
 
-      const fromMe = Boolean(hm.key?.fromMe);
-      const isGroup = chatId.endsWith("@g.us");
-      const senderJid = fromMe
-        ? sock.user?.id
-          ? jidNormalizedUser(sock.user.id)
-          : "me"
-        : hm.key?.participant || chatId;
-      const senderName = fromMe
-        ? ownerName
-        : resolveContactName(senderJid, hm.pushName) ||
-          getBareIdFromJid(senderJid);
-      const tsIso =
-        typeof hm.messageTimestamp === "number"
-          ? new Date(hm.messageTimestamp * 1000).toISOString()
-          : new Date().toISOString();
+      // 3. Process EVERY historical message in this chunk (NO artificial 250 cap!)
+      const batch: HistoricalMessageRecord[] = [];
+      for (const hm of histMessages) {
+        const chatId = hm.key?.remoteJid;
+        if (!chatId || isIgnoredChatJid(chatId)) continue;
+        const { text } = extractMessageDetails(hm.message);
+        if (!text || !text.trim() || isAssistantOwnOutput(text)) continue;
 
-      await appendChatHistory(
-        chatId,
-        {
+        const fromMe = Boolean(hm.key?.fromMe);
+        const isGroup = chatId.endsWith("@g.us");
+        const senderJid = fromMe
+          ? ownerJid || "me"
+          : hm.key?.participant || chatId;
+        const senderName = fromMe
+          ? ownerName
+          : resolveContactName(senderJid, hm.pushName) ||
+            getBareIdFromJid(senderJid);
+
+        const rawTs = Number(hm.messageTimestamp || 0);
+        const tsIso =
+          rawTs > 0
+            ? new Date(rawTs * 1000).toISOString()
+            : new Date().toISOString();
+
+        const chatName = isGroup
+          ? groupMetaCache.get(chatId)?.name || `Group (${chatId.slice(0, 8)})`
+          : resolveContactName(chatId, fromMe ? undefined : hm.pushName) ||
+            (ownerJid && normalizeJid(chatId) === ownerJid
+              ? `${ownerName} (Self-Chat)`
+              : getBareIdFromJid(chatId));
+
+        batch.push({
+          messageId:
+            hm.key?.id || `hist_${rawTs}_${Math.random().toString(36).slice(2, 6)}`,
+          chatId,
+          chatName,
+          isGroup,
           senderName,
           senderJid,
-          text,
-          timestamp: tsIso,
           fromMe,
-        },
-        false
-      );
+          text,
+          timestampISO: tsIso,
+        });
+      }
 
-      const chatName = isGroup
-        ? groupMetaCache.get(chatId)?.name || `Group (${chatId.slice(0, 8)})`
-        : resolveContactName(chatId, fromMe ? undefined : hm.pushName) ||
-          getBareIdFromJid(chatId);
-
-      await recordContinuousChatRead({
-        messageId: hm.key?.id || `hist_${Date.now()}_${Math.random()}`,
-        chatId,
-        chatName,
-        isGroup,
-        senderName,
-        fromMe,
-        text,
-        timestampISO: tsIso,
-      });
+      if (batch.length > 0) {
+        totalMessagesRead += batch.length;
+        statusMetricsDirty = true;
+        const stats = await ingestHistoricalBatch({
+          messages: batch,
+          waSyncProgress: typeof progress === "number" ? progress : undefined,
+          isLatest,
+          source: "whatsapp_sync",
+        });
+        console.log(
+          `📚 [A-to-Z History Chunk] type=${syncType ?? "?"} progress=${progress ?? "?"}% -> ingested ${stats.messagesIngested} msgs across ${stats.chatsTouched} chats (${stats.styleSamplesAdded} style samples)`
+        );
+      }
     }
-  });
+  );
 
   sock.ev.on("connection.update", async (update) => {
     lastSocketEventAt = Date.now();
@@ -555,7 +596,7 @@ async function startWhatsAppWorker() {
         antiBan: getAntiBanMetrics(),
       });
 
-      if (isShuttingDown) return;
+      if (isShuttingDown || isRelinkingFullSync) return;
 
       if (statusCode === DisconnectReason.connectionReplaced) {
         console.warn(
@@ -703,7 +744,7 @@ async function startWhatsAppWorker() {
           { mode: "whatsapp-socket" }
         );
 
-        // 3. CONTINUOUS PASSIVE MEMORY LEARNER (extracts durable facts from ongoing chats!)
+        // 3. CONTINUOUS PASSIVE MEMORY LEARNER + ROLLING OLD-TO-NEW DOSSIER CONNECTOR!
         if (!result.triggered) {
           void maybeLearnFromPassiveChat({
             chatId,
@@ -711,6 +752,37 @@ async function startWhatsAppWorker() {
             latestText: text,
             fromMe,
           });
+        }
+        void maybeConnectNewMessagesToDossier({
+          chatId,
+          chatName,
+          isGroup,
+        });
+
+        // 4. AUTOMATIC GENTLE ON-DEMAND HISTORY BACKFILL (pulls older 50 msgs from phone once per chat, max 1 req/12s)
+        if (
+          !backfilledThisSession.has(chatId) &&
+          Date.now() - lastOnDemandBackfillAt > 12_000 &&
+          typeof msg.messageTimestamp === "number"
+        ) {
+          const existingMeta = await getChatMeta(chatId);
+          if (!existingMeta?.backfillRequested && !existingMeta?.historyDigestedAt) {
+            backfilledThisSession.add(chatId);
+            lastOnDemandBackfillAt = Date.now();
+            void upsertChatMeta(chatId, { backfillRequested: true }, false);
+            sock
+              .fetchMessageHistory(50, msg.key, msg.messageTimestamp)
+              .then(() => {
+                console.log(
+                  `📥 [On-Demand Backfill] Requested older 50 messages for "${chatName}"`
+                );
+              })
+              .catch(() => {
+                // Phone may be offline or chat has no older history — ignore cleanly
+              });
+          } else {
+            backfilledThisSession.add(chatId);
+          }
         }
 
         if (result.triggered && result.replyText) {
@@ -874,6 +946,70 @@ const server = http.createServer(async (req, res) => {
         timestamp: new Date().toISOString(),
       })
     );
+    return;
+  }
+
+  if (req.url === "/relink-full-sync" && req.method === "POST") {
+    const authHeader = req.headers.authorization || "";
+    const bridgeHeader = req.headers["x-bridge-secret"] || "";
+    if (
+      authHeader !== `Bearer ${bridgeSecret}` &&
+      bridgeHeader !== bridgeSecret
+    ) {
+      res.writeHead(401, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "Unauthorized" }));
+      return;
+    }
+
+    try {
+      isRelinkingFullSync = true;
+      await updateHistorySyncState({
+        phase: "awaiting_qr",
+        waSyncProgress: 0,
+        totalMessagesReceived: 0,
+        chatsQueuedForDigest: 0,
+        chatsDigested: 0,
+        memoriesExtracted: 0,
+        styleSamplesLearned: 0,
+        currentChatBeingRead: "Scan the fresh QR code to stream A-to-Z history from your phone",
+        startedAt: new Date().toISOString(),
+        completedAt: null,
+      });
+
+      if (activeSocket) {
+        try {
+          await activeSocket.logout();
+        } catch {
+          activeSocket.end(new Error("Relinking for full history sync"));
+        }
+        activeSocket = null;
+      }
+
+      if (activeClearSession) {
+        await activeClearSession();
+      }
+
+      reconnectAttempts = 0;
+      backfilledThisSession.clear();
+
+      setTimeout(() => {
+        isRelinkingFullSync = false;
+        startWhatsAppWorker().catch(console.error);
+      }, 2000);
+
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(
+        JSON.stringify({
+          ok: true,
+          message:
+            "Session reset for Full A-to-Z History Sync! Fresh QR will appear in ~3 seconds.",
+        })
+      );
+    } catch (err) {
+      isRelinkingFullSync = false;
+      res.writeHead(500, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: false, error: String(err) }));
+    }
     return;
   }
 

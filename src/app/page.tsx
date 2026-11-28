@@ -19,6 +19,7 @@ import {
   Shield,
   Sliders,
   Trash2,
+  Upload,
 } from "lucide-react";
 import { DashboardState, NavSection } from "@/components/DashboardTypes";
 import { IraCharacter3D } from "@/components/IraCharacter3D";
@@ -93,13 +94,16 @@ export default function IraAppPage() {
   const [sampleBatch, setSampleBatch] = useState("");
   const [voiceBusy, setVoiceBusy] = useState(false);
 
-  // Memory Vault state
+  // Memory Vault & A-to-Z History Sync state
   const [memFilter, setMemFilter] = useState<string>("all");
   const [memKey, setMemKey] = useState("");
   const [memContent, setMemContent] = useState("");
   const [memCategory, setMemCategory] = useState<
     "owner_profile" | "people" | "chat_specific" | "general_notes"
   >("owner_profile");
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [txtUploading, setTxtUploading] = useState(false);
 
   const streamEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -244,6 +248,69 @@ export default function IraAppPage() {
     });
     setMemKey("");
     setMemContent("");
+  };
+
+  const handleStartFullHistorySync = async () => {
+    if (syncBusy) return;
+    const confirmed = window.confirm(
+      "This will generate a fresh WhatsApp QR code so your phone streams your FULL A-to-Z past chat history into Ira. Scan it once and Ira will read everything automatically. Continue?"
+    );
+    if (!confirmed) return;
+    setSyncBusy(true);
+    setSyncNotice(null);
+    try {
+      const res = await fetch("/api/dashboard", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "start_full_history_sync" }),
+      });
+      const json = await res.json();
+      setSyncNotice(
+        json.message ||
+          "Fresh QR requested! Scan the QR code appearing at the top in ~5 seconds."
+      );
+      await fetchDashboard();
+    } catch {
+      setSyncNotice("Could not reach worker. Try again in a moment.");
+    } finally {
+      setSyncBusy(false);
+    }
+  };
+
+  const handleUploadTxtExport = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setTxtUploading(true);
+    setSyncNotice(null);
+    try {
+      const rawText = await file.text();
+      const res = await fetch("/api/dashboard", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "import_chat_txt",
+          payload: {
+            chatName: file.name,
+            rawText,
+            isGroup: true,
+          },
+        }),
+      });
+      const json = await res.json();
+      if (json.ok) {
+        setSyncNotice(
+          `Imported "${file.name}": ${json.messagesParsed} msgs parsed -> ${json.memoriesSaved} memories & ${json.styleSamplesAdded} style samples learned!`
+        );
+      } else {
+        setSyncNotice(json.error || "Import failed.");
+      }
+      await fetchDashboard();
+    } finally {
+      setTxtUploading(false);
+      e.target.value = "";
+    }
   };
 
   const handleSaveVoice = async () => {
@@ -1041,17 +1108,121 @@ export default function IraAppPage() {
           )}
 
           {/* ========================================================
-              SECTION 4: 3-LAYER MEMORY VAULT
+              SECTION 4: 3-LAYER MEMORY VAULT + A-TO-Z HISTORY SYNC
              ======================================================== */}
           {section === "memory" && (
             <div className="space-y-8">
-              <div className="border-b border-[#F5F2EC]/8 pb-6">
-                <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#E8925A]">
-                  Second Brain
-                </p>
-                <h1 className="font-serif text-4xl text-[#F5F2EC] mt-1">
-                  Long-Term Memory
-                </h1>
+              <div className="border-b border-[#F5F2EC]/8 pb-6 flex flex-wrap items-end justify-between gap-4">
+                <div>
+                  <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#E8925A]">
+                    Second Brain & A-to-Z Archive
+                  </p>
+                  <h1 className="font-serif text-4xl text-[#F5F2EC] mt-1">
+                    Long-Term Memory
+                  </h1>
+                </div>
+                <span className="font-mono text-xs text-[#9B948A]">
+                  {data?.memories?.length || 0} facts ·{" "}
+                  {chatsList.filter((c) => c.historySummary).length} chats
+                  digested
+                </span>
+              </div>
+
+              {/* A-to-Z Full WhatsApp History Sync Engine Panel */}
+              <div className="rounded-2xl border border-[#F5F2EC]/10 bg-[#151311] p-5 space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div className="space-y-1 max-w-xl">
+                    <div className="flex items-center gap-2 font-mono text-[11px] uppercase tracking-wider text-[#E8925A]">
+                      <span>Full A-to-Z WhatsApp History Sync</span>
+                      {data?.historySync && data.historySync.phase !== "idle" && (
+                        <span className="px-2 py-0.5 rounded-full bg-[#E8925A]/15 text-[#E8925A]">
+                          {data.historySync.phase.replace("_", " ")}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-[#9B948A] leading-relaxed">
+                      Stream all past WhatsApp groups &amp; DMs from your phone so Ira builds a deep dossier for every chat, learns your exact Voice DNA from months of real texts, and automatically connects new messages to old history.
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      disabled={syncBusy}
+                      onClick={handleStartFullHistorySync}
+                      className="rounded-xl bg-[#F5F2EC] hover:bg-[#E8925A] disabled:opacity-40 text-[#0D0C0B] font-semibold text-xs px-4 py-2.5 flex items-center gap-1.5 transition cursor-pointer"
+                    >
+                      <RefreshCw
+                        className={`h-3.5 w-3.5 ${syncBusy ? "animate-spin" : ""}`}
+                      />
+                      <span>
+                        {syncBusy
+                          ? "Resetting for QR..."
+                          : "Sync All Past Chats (Re-link QR Once)"}
+                      </span>
+                    </button>
+
+                    <label className="rounded-xl border border-[#F5F2EC]/14 hover:border-[#E8925A]/60 bg-[#0D0C0B] text-[#F5F2EC] text-xs px-3.5 py-2.5 flex items-center gap-1.5 transition cursor-pointer">
+                      <Upload className="h-3.5 w-3.5 text-[#E8925A]" />
+                      <span>
+                        {txtUploading ? "Importing..." : "Import .txt Export"}
+                      </span>
+                      <input
+                        type="file"
+                        accept=".txt"
+                        disabled={txtUploading}
+                        onChange={handleUploadTxtExport}
+                        className="hidden"
+                      />
+                    </label>
+                  </div>
+                </div>
+
+                {syncNotice && (
+                  <div className="rounded-xl border border-[#4ADE80]/25 bg-[#4ADE80]/10 px-3.5 py-2.5 text-xs text-[#BBF7D0]">
+                    {syncNotice}
+                  </div>
+                )}
+
+                {data?.historySync && data.historySync.phase !== "idle" && (
+                  <div className="pt-3 border-t border-[#F5F2EC]/8 space-y-2">
+                    <div className="flex items-center justify-between text-xs font-mono">
+                      <span className="text-[#F5F2EC]">
+                        {data.historySync.currentChatBeingRead
+                          ? `Reading: ${data.historySync.currentChatBeingRead}`
+                          : data.historySync.phase === "completed"
+                            ? "Full history archive connected to live chats"
+                            : "Waiting for WhatsApp history chunks..."}
+                      </span>
+                      <span className="text-[#E8925A]">
+                        {data.historySync.totalMessagesReceived} msgs ·{" "}
+                        {data.historySync.chatsDigested}/
+                        {data.historySync.chatsQueuedForDigest} chats ·{" "}
+                        {data.historySync.memoriesExtracted} memories
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-[#0D0C0B] overflow-hidden">
+                      <div
+                        className="h-full bg-[#E8925A] transition-all duration-500"
+                        style={{
+                          width: `${
+                            data.historySync.phase === "completed"
+                              ? 100
+                              : data.historySync.chatsQueuedForDigest > 0
+                                ? Math.max(
+                                    12,
+                                    Math.round(
+                                      (data.historySync.chatsDigested /
+                                        data.historySync.chatsQueuedForDigest) *
+                                        100
+                                    )
+                                  )
+                                : Math.max(10, data.historySync.waSyncProgress || 10)
+                          }%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Clean Add Memory Strip */}
@@ -1289,15 +1460,27 @@ export default function IraAppPage() {
                                 </span>
                               </>
                             ) : null}
+                            {chat.historySummary ? (
+                              <>
+                                <span>·</span>
+                                <span className="text-[#4ADE80]">
+                                  History connected
+                                </span>
+                              </>
+                            ) : null}
                           </div>
-                          {chat.lastMessagePreview && (
+                          {chat.historySummary ? (
+                            <p className="text-xs text-[#9B948A] mt-1 leading-relaxed max-w-xl">
+                              {chat.historySummary}
+                            </p>
+                          ) : chat.lastMessagePreview ? (
                             <p className="text-xs text-[#9B948A] truncate mt-0.5 max-w-md">
                               {chat.lastSenderName
                                 ? `${chat.lastSenderName}: `
                                 : ""}
                               {chat.lastMessagePreview}
                             </p>
-                          )}
+                          ) : null}
                         </div>
                         <select
                           value={chat.tone}

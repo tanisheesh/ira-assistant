@@ -48,9 +48,26 @@ export interface DashboardState {
       lastMessagePreview?: string;
       lastSenderName?: string;
       lastMessageAt?: string;
+      historySummary?: string;
+      historyDigestedAt?: string;
+      historyMessagesIndexed?: number;
       updatedAt: string;
     }
   >;
+  historySync?: {
+    phase: "idle" | "awaiting_qr" | "receiving" | "digesting" | "completed";
+    waSyncProgress: number;
+    totalMessagesReceived: number;
+    totalChatsDiscovered: number;
+    chatsQueuedForDigest: number;
+    chatsDigested: number;
+    memoriesExtracted: number;
+    styleSamplesLearned: number;
+    currentChatBeingRead?: string | null;
+    startedAt?: string | null;
+    completedAt?: string | null;
+    lastUpdatedAt: string;
+  };
   liveFeed: Array<{
     id: string;
     chatId: string;

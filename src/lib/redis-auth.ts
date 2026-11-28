@@ -119,7 +119,18 @@ export async function useHybridAuthState(
     },
     clearSession: async () => {
       memCache.clear();
-      await removeData("creds");
+      const allKeys = await redisCommand<string[]>([
+        "KEYS",
+        `${REDIS_AUTH_PREFIX}*`,
+      ]);
+      if (Array.isArray(allKeys) && allKeys.length > 0) {
+        // Delete in batches of 50 so Redis command stays fast and clean
+        for (let i = 0; i < allKeys.length; i += 50) {
+          await redisCommand(["DEL", ...allKeys.slice(i, i + 50)]);
+        }
+      } else {
+        await removeData("creds");
+      }
     },
   };
 }

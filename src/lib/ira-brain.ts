@@ -1,5 +1,6 @@
 import { callAIJson } from "./ai-client";
 import { setAntiBanPausedLocal } from "./anti-ban";
+import { findRelevantCrossChatDossiers } from "./history-sync";
 import {
   extractMemoriesInBackground,
   retrieveRelevantMemories,
@@ -411,13 +412,21 @@ export async function processIncomingMessage(
     getPersonaProfile(),
   ]);
 
-  const relevantMemories = await retrieveRelevantMemories({
-    chatId: msg.chatId,
-    query: commandPrompt,
-    mentionedNames: mentions.map((m) => m.displayName || m.bareId),
-    recentChat,
-    limit: 12,
-  });
+  const [relevantMemories, crossChatDossiers] = await Promise.all([
+    retrieveRelevantMemories({
+      chatId: msg.chatId,
+      query: commandPrompt,
+      mentionedNames: mentions.map((m) => m.displayName || m.bareId),
+      recentChat,
+      limit: 15,
+    }),
+    findRelevantCrossChatDossiers({
+      currentChatId: msg.chatId,
+      query: commandPrompt,
+      mentionedNames: mentions.map((m) => m.displayName || m.bareId),
+      limit: 4,
+    }),
+  ]);
 
   const mentionContextStr =
     mentions.length > 0
@@ -463,9 +472,18 @@ CURRENT CHAT CONTEXT:
 - Mentioned Users in Command:
 ${mentionContextStr}
 
-RECENT CHAT TRANSCRIPT (Use this to understand ongoing conversations, who said what, promises made, and how to reply naturally!):
-${recentTranscriptStr}
+A-TO-Z PAST HISTORY DOSSIER FOR THIS CHAT (Connects older history seamlessly with today's messages):
+${chatMeta?.historySummary || "(No deep historical archive digested for this chat yet)"}
 
+RECENT CHAT TRANSCRIPT (Latest live messages right up to now — use together with the past dossier!):
+${recentTranscriptStr}
+${
+  crossChatDossiers.length > 0
+    ? `\nCONNECTED PAST CONTEXT FROM OTHER WHATSAPP CHATS:\n${crossChatDossiers
+        .map((d) => `- [${d.chatName}]: ${d.summary}`)
+        .join("\n")}\n`
+    : ""
+}
 RELEVANT LONG-TERM MEMORIES (${relevantMemories.length}):
 ${
   relevantMemories.length > 0

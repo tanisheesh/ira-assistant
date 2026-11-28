@@ -6,6 +6,7 @@ import {
   ChatHistoryEntry,
   ChatMeta,
   ChatToneMode,
+  HistorySyncState,
   LiveFeedItem,
   MemoryCategory,
   MemoryNote,
@@ -35,6 +36,7 @@ const KEYS = {
   persona: "ira:persona:v2",
   chatsMeta: "ira:chats:meta:v2",
   liveFeed: "ira:live:feed:v2",
+  historySync: "ira:history:sync:v2",
   logs: "ira:logs:v2",
   workerStatus: "ira:worker:status:v2",
   settings: "ira:settings:v2",
@@ -74,6 +76,21 @@ const DEFAULT_WORKER_STATUS: WorkerConnectionStatus = {
 const DEFAULT_SETTINGS: AssistantSettings = {
   paused: false,
   updatedAt: new Date().toISOString(),
+};
+
+const DEFAULT_HISTORY_SYNC: HistorySyncState = {
+  phase: "idle",
+  waSyncProgress: 0,
+  totalMessagesReceived: 0,
+  totalChatsDiscovered: 0,
+  chatsQueuedForDigest: 0,
+  chatsDigested: 0,
+  memoriesExtracted: 0,
+  styleSamplesLearned: 0,
+  currentChatBeingRead: null,
+  startedAt: null,
+  completedAt: null,
+  lastUpdatedAt: new Date().toISOString(),
 };
 
 export function isRedisConfigured(): boolean {
@@ -507,7 +524,7 @@ const MAX_LIVE_FEED = 50;
 
 const chatHistoryRam = new Map<string, ChatHistoryEntry[]>();
 const dirtyChatIds = new Set<string>();
-const MAX_MESSAGES_PER_CHAT = 50;
+const MAX_MESSAGES_PER_CHAT = 60;
 
 export async function getAllChatMeta(
   forceRefresh = false
@@ -678,6 +695,69 @@ export async function appendChatHistory(
   }
 }
 
+export async function mergeHistoricalChatMessages(
+  chatId: string,
+  incoming: ChatHistoryEntry[]
+): Promise<number> {
+  if (incoming.length === 0) return 0;
+
+  let existing = chatHistoryRam.get(chatId);
+  if (!existing) {
+    existing = await readKey<ChatHistoryEntry[]>(
+      `${KEYS.chatPrefix}${chatId}`,
+      [],
+      false,
+      60_000
+    );
+  }
+
+  const seen = new Set<string>();
+  const combined: ChatHistoryEntry[] = [];
+  for (const m of [...existing, ...incoming]) {
+    const sig = `${m.timestamp.slice(0, 19)}|${m.senderJid}|${m.text.slice(0, 80)}`;
+    if (seen.has(sig)) continue;
+    seen.add(sig);
+    combined.push(m);
+  }
+
+  combined.sort(
+    (a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime()
+  );
+
+  const trimmed = combined.slice(-MAX_MESSAGES_PER_CHAT);
+  chatHistoryRam.set(chatId, trimmed);
+  dirtyChatIds.add(chatId);
+  return incoming.length;
+}
+
+export async function getHistorySyncState(
+  forceRefresh = false
+): Promise<HistorySyncState> {
+  const loaded = await readKey<Partial<HistorySyncState>>(
+    KEYS.historySync,
+    DEFAULT_HISTORY_SYNC,
+    forceRefresh,
+    3000
+  );
+  return {
+    ...DEFAULT_HISTORY_SYNC,
+    ...loaded,
+  };
+}
+
+export async function updateHistorySyncState(
+  patch: Partial<HistorySyncState>
+): Promise<HistorySyncState> {
+  const current = await getHistorySyncState(false);
+  const next: HistorySyncState = {
+    ...current,
+    ...patch,
+    lastUpdatedAt: new Date().toISOString(),
+  };
+  await writeKey(KEYS.historySync, next);
+  return next;
+}
+
 export async function getChatHistory(
   chatId: string,
   limit = 30
@@ -778,6 +858,7 @@ export async function loadDashboardSnapshot() {
     persona,
     chatsMeta,
     liveFeed,
+    historySync,
     logs,
     workerStatus,
     settings,
@@ -788,6 +869,7 @@ export async function loadDashboardSnapshot() {
     getPersonaProfile(true),
     getAllChatMeta(true),
     listLiveFeed(),
+    getHistorySyncState(true),
     listActivityLogs(),
     getWorkerStatus(),
     getAssistantSettings(true),
@@ -800,6 +882,7 @@ export async function loadDashboardSnapshot() {
     persona,
     chatsMeta,
     liveFeed,
+    historySync,
     logs,
     workerStatus,
     settings,
