@@ -103,10 +103,7 @@ export function SiteFooter({
             rel="noopener noreferrer"
             className="inline-flex items-center gap-2 text-zinc-300 transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E8925A]"
           >
-            <span
-              aria-hidden="true"
-              className={`inline-block h-2 w-2 rounded-full ${dotClass}`}
-            />
+            <span aria-hidden="true" className={`inline-block h-2 w-2 rounded-full ${dotClass}`} />
             <span>{label}</span>
           </a>
 

@@ -136,9 +136,7 @@ export function Ira3DModel({
           if ((obj as THREE.Mesh).isMesh) {
             const mesh = obj as THREE.Mesh;
             mesh.frustumCulled = false;
-            const mats = Array.isArray(mesh.material)
-              ? mesh.material
-              : [mesh.material];
+            const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
             for (const m of mats) {
               const std = m as THREE.MeshStandardMaterial;
               if (std.name && /hair|lash|glass|cornea/i.test(std.name)) {
@@ -201,11 +199,9 @@ export function Ira3DModel({
     const onPointerMove = (e: PointerEvent) => {
       const rect = container.getBoundingClientRect();
       const nx =
-        (e.clientX - (rect.left + rect.width / 2)) /
-        Math.max(180, window.innerWidth * 0.45);
+        (e.clientX - (rect.left + rect.width / 2)) / Math.max(180, window.innerWidth * 0.45);
       const ny =
-        (e.clientY - (rect.top + rect.height / 2)) /
-        Math.max(180, window.innerHeight * 0.45);
+        (e.clientY - (rect.top + rect.height / 2)) / Math.max(180, window.innerHeight * 0.45);
       pointer.x = THREE.MathUtils.clamp(nx, -1, 1);
       pointer.y = THREE.MathUtils.clamp(ny, -1, 1);
 
@@ -266,16 +262,14 @@ export function Ira3DModel({
       const mood = statusRef.current;
 
       if (mixer) {
-        mixer.timeScale =
-          mood === "paused" ? 0 : mood === "thinking" ? 0.9 : 0.55;
+        mixer.timeScale = mood === "paused" ? 0 : mood === "thinking" ? 0.9 : 0.55;
         mixer.update(delta);
       }
 
       // Smooth drag 360° orbit + subtle cursor rotation
       const desiredY = drag.active
         ? drag.targetRotY
-        : pointer.x * (variant === "hero" ? 0.24 : 0.16) +
-          Math.sin(t * 0.6) * 0.04;
+        : pointer.x * (variant === "hero" ? 0.24 : 0.16) + Math.sin(t * 0.6) * 0.04;
       pivot.rotation.y += (desiredY - pivot.rotation.y) * 0.08;
 
       // Layer subtle head/neck cursor look on top of skeletal animation

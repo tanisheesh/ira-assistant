@@ -169,9 +169,4 @@ export interface DashboardState {
   }>;
 }
 
-export type NavSection =
-  | "overview"
-  | "chats"
-  | "reminders"
-  | "memory"
-  | "setup";
+export type NavSection = "overview" | "chats" | "reminders" | "memory" | "setup";

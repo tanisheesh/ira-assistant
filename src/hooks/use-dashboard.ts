@@ -1,0 +1,376 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import { DashboardState } from "@/components/features/dashboard-types";
+
+export interface WebReply {
+  id: string;
+  prompt: string;
+  reply: string;
+  latencyMs?: number;
+  time: string;
+}
+
+export interface DrawerMessage {
+  senderName: string;
+  text: string;
+  timestamp: string;
+  fromMe: boolean;
+}
+
+export function useDashboard() {
+  const [authChecking, setAuthChecking] = useState(true);
+  const [authenticated, setAuthenticated] = useState(false);
+  const [ownerEmail, setOwnerEmail] = useState<string | null>(null);
+  const [data, setData] = useState<DashboardState | null>(null);
+  const [fetchError, setFetchError] = useState<string | null>(null);
+
+  const [voiceDraft, setVoiceDraft] = useState("");
+  const [voiceDirty, setVoiceDirty] = useState(false);
+  const [thinking, setThinking] = useState(false);
+  const [webReplies, setWebReplies] = useState<WebReply[]>([]);
+  const [firingId, setFiringId] = useState<string | null>(null);
+  const [syncBusy, setSyncBusy] = useState(false);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [txtUploading, setTxtUploading] = useState(false);
+  const [contactsSyncing, setContactsSyncing] = useState(false);
+  const [contactsNotice, setContactsNotice] = useState<string | null>(null);
+  const [compacting, setCompacting] = useState(false);
+
+  const [drawerChatId, setDrawerChatId] = useState<string | null>(null);
+  const [drawerMessages, setDrawerMessages] = useState<DrawerMessage[]>([]);
+  const [drawerDossierDraft, setDrawerDossierDraft] = useState("");
+  const [drawerLoading, setDrawerLoading] = useState(false);
+
+  const fetchDashboard = useCallback(async () => {
+    try {
+      const res = await fetch("/api/dashboard", { cache: "no-store" });
+      if (res.status === 401) {
+        setAuthenticated(false);
+        return;
+      }
+      if (!res.ok) {
+        setFetchError(`Dashboard sync returned HTTP ${res.status}.`);
+        return;
+      }
+      const json = (await res.json()) as DashboardState & { ok?: boolean };
+      if (json.ok) {
+        setData(json);
+        setFetchError(null);
+        if (json.ownerEmail) setOwnerEmail(json.ownerEmail);
+        setVoiceDraft((prev) => {
+          if (voiceDirty) return prev;
+          return json.persona?.voiceDna ?? prev;
+        });
+      }
+    } catch {
+      setFetchError("Could not sync dashboard state. Check your connection.");
+    }
+  }, [voiceDirty]);
+
+  useEffect(() => {
+    const check = async () => {
+      try {
+        const res = await fetch("/api/auth/me", { cache: "no-store" });
+        const json = (await res.json()) as {
+          authenticated?: boolean;
+          email?: string;
+        };
+        if (json.authenticated) {
+          setAuthenticated(true);
+          setOwnerEmail(json.email || null);
+        }
+      } catch {
+        setFetchError("Unable to verify session status.");
+      } finally {
+        setAuthChecking(false);
+      }
+    };
+    void check();
+  }, []);
+
+  useEffect(() => {
+    if (!authenticated) return;
+    const initialTimer = setTimeout(() => {
+      void fetchDashboard();
+    }, 0);
+    const interval = setInterval(() => {
+      void fetchDashboard();
+    }, 6000);
+    return () => {
+      clearTimeout(initialTimer);
+      clearInterval(interval);
+    };
+  }, [authenticated, fetchDashboard]);
+
+  const patchDashboard = useCallback(
+    async (type: string, extra: { id?: string; payload?: Record<string, unknown> } = {}) => {
+      try {
+        const res = await fetch("/api/dashboard", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ type, ...extra }),
+        });
+        if (!res.ok) {
+          setFetchError("Action failed. Please retry.");
+          return;
+        }
+        await fetchDashboard();
+      } catch {
+        setFetchError("Network error while updating dashboard.");
+      }
+    },
+    [fetchDashboard]
+  );
+
+  const handleLogout = useCallback(async () => {
+    await fetch("/api/auth/logout", { method: "POST" });
+    setAuthenticated(false);
+    setOwnerEmail(null);
+    setData(null);
+  }, []);
+
+  const handleAskIra = useCallback(
+    async (prompt: string) => {
+      const cleaned = prompt.trim();
+      if (!cleaned || thinking) return;
+      setThinking(true);
+      try {
+        const res = await fetch("/api/webhook", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            chatId: "web_console@local",
+            chatName: "Private Command",
+            isGroup: false,
+            senderName: data?.config?.ownerName || "Tanish",
+            fromMe: true,
+            text: /^ira\b/i.test(cleaned) ? cleaned : `Ira ${cleaned}`,
+            simulateOnly: true,
+          }),
+        });
+        const json = (await res.json()) as {
+          replyText?: string;
+          latencyMs?: number;
+        };
+        if (json.replyText) {
+          setWebReplies((prev) => [
+            {
+              id: `w_${Date.now()}`,
+              prompt: cleaned,
+              reply: json.replyText || "",
+              latencyMs: json.latencyMs,
+              time: new Date().toLocaleTimeString([], {
+                hour: "2-digit",
+                minute: "2-digit",
+              }),
+            },
+            ...prev.slice(0, 7),
+          ]);
+        }
+        await fetchDashboard();
+      } finally {
+        setThinking(false);
+      }
+    },
+    [data?.config?.ownerName, fetchDashboard, thinking]
+  );
+
+  const handleFireReminder = useCallback(
+    async (reminderId: string) => {
+      setFiringId(reminderId);
+      try {
+        await fetch("/api/remind", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ reminderId }),
+        });
+        await fetchDashboard();
+      } finally {
+        setFiringId(null);
+      }
+    },
+    [fetchDashboard]
+  );
+
+  const executeFullHistorySync = useCallback(async () => {
+    setSyncBusy(true);
+    setSyncNotice(null);
+    try {
+      const res = await fetch("/api/dashboard", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "start_full_history_sync" }),
+      });
+      const json = (await res.json()) as { message?: string };
+      setSyncNotice(json.message || "Fresh QR requested — it will appear at the top in ~5s.");
+      await fetchDashboard();
+    } catch {
+      setSyncNotice("Could not reach worker. Try again.");
+    } finally {
+      setSyncBusy(false);
+    }
+  }, [fetchDashboard]);
+
+  const handleUploadTxtExport = useCallback(
+    async (file: File) => {
+      setTxtUploading(true);
+      setSyncNotice(null);
+      try {
+        const rawText = await file.text();
+        const chatName = file.name
+          .replace(/^WhatsApp Chat with /i, "")
+          .replace(/\.txt$/i, "")
+          .trim();
+        const res = await fetch("/api/dashboard", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            type: "import_chat_txt",
+            payload: { chatName, rawText, isGroup: true },
+          }),
+        });
+        const json = (await res.json()) as {
+          ok?: boolean;
+          messagesImported?: number;
+          memoriesExtracted?: number;
+          error?: string;
+        };
+        setSyncNotice(
+          json.ok
+            ? `Imported ${json.messagesImported} messages from "${chatName}" and extracted ${json.memoriesExtracted} memories.`
+            : json.error || "Import failed."
+        );
+        await fetchDashboard();
+      } finally {
+        setTxtUploading(false);
+      }
+    },
+    [fetchDashboard]
+  );
+
+  const handleSyncContacts = useCallback(async () => {
+    if (contactsSyncing) return;
+    setContactsSyncing(true);
+    setContactsNotice(null);
+    try {
+      const res = await fetch("/api/dashboard", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "sync_contacts" }),
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        savedPhonebookNames?: number;
+        chatsHealed?: number;
+        error?: string;
+      };
+      setContactsNotice(
+        json.ok
+          ? `Synced ${json.savedPhonebookNames} saved contacts · healed ${json.chatsHealed} chats.`
+          : json.error || "Contact sync failed."
+      );
+      await fetchDashboard();
+    } finally {
+      setContactsSyncing(false);
+    }
+  }, [contactsSyncing, fetchDashboard]);
+
+  const handleCompactMemories = useCallback(async () => {
+    if (compacting) return;
+    setCompacting(true);
+    try {
+      const res = await fetch("/api/dashboard", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "compact_memories" }),
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        removed?: number;
+        before?: number;
+        after?: number;
+      };
+      if (json.ok) {
+        setSyncNotice(
+          `Compacted memories: removed ${json.removed} duplicates (${json.before} → ${json.after}).`
+        );
+      }
+      await fetchDashboard();
+    } finally {
+      setCompacting(false);
+    }
+  }, [compacting, fetchDashboard]);
+
+  const openChatDrawer = useCallback(async (chatId: string, existingDossier?: string) => {
+    setDrawerChatId(chatId);
+    setDrawerDossierDraft(existingDossier || "");
+    setDrawerLoading(true);
+    setDrawerMessages([]);
+    try {
+      const res = await fetch(`/api/dashboard?chatHistory=${encodeURIComponent(chatId)}`, {
+        cache: "no-store",
+      });
+      const json = (await res.json()) as {
+        ok?: boolean;
+        messages?: DrawerMessage[];
+        meta?: { historySummary?: string };
+      };
+      if (json.ok) {
+        setDrawerMessages(json.messages || []);
+        if (json.meta?.historySummary) {
+          setDrawerDossierDraft(json.meta.historySummary);
+        }
+      }
+    } finally {
+      setDrawerLoading(false);
+    }
+  }, []);
+
+  const saveDrawerDossier = useCallback(async () => {
+    if (!drawerChatId) return;
+    await patchDashboard("update_dossier", {
+      payload: { chatId: drawerChatId, historySummary: drawerDossierDraft },
+    });
+  }, [drawerChatId, drawerDossierDraft, patchDashboard]);
+
+  return {
+    authChecking,
+    authenticated,
+    setAuthenticated,
+    ownerEmail,
+    setOwnerEmail,
+    data,
+    fetchError,
+    fetchDashboard,
+    patchDashboard,
+    handleLogout,
+    voiceDraft,
+    setVoiceDraft,
+    voiceDirty,
+    setVoiceDirty,
+    thinking,
+    webReplies,
+    handleAskIra,
+    firingId,
+    handleFireReminder,
+    syncBusy,
+    syncNotice,
+    executeFullHistorySync,
+    txtUploading,
+    handleUploadTxtExport,
+    contactsSyncing,
+    contactsNotice,
+    handleSyncContacts,
+    compacting,
+    handleCompactMemories,
+    drawerChatId,
+    setDrawerChatId,
+    drawerMessages,
+    drawerDossierDraft,
+    setDrawerDossierDraft,
+    drawerLoading,
+    openChatDrawer,
+    saveDrawerDossier,
+  };
+}

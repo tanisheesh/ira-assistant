@@ -2,8 +2,8 @@
 
 import React, { useState } from "react";
 import { ArrowRight, KeyRound, Mail } from "lucide-react";
-import { Ira3DModel } from "./Ira3DModel";
-import { SiteFooter } from "./ui/site-footer";
+import { Ira3DModel } from "./ira-3d-model";
+import { SiteFooter } from "../ui/site-footer";
 
 interface LoginGateProps {
   onAuthenticated: (email: string) => void;
@@ -76,9 +76,7 @@ export function LoginGate({ onAuthenticated }: LoginGateProps) {
             Ira · Private Console
           </span>
         </div>
-        <span className="font-mono text-[11px] text-zinc-400">
-          Owner Only
-        </span>
+        <span className="font-mono text-[11px] text-zinc-400">Owner Only</span>
       </header>
 
       <main className="flex-1 w-full max-w-6xl mx-auto px-5 sm:px-10 py-8 lg:py-12 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-16 items-center">
@@ -99,12 +97,11 @@ export function LoginGate({ onAuthenticated }: LoginGateProps) {
               Tanish&apos;s WhatsApp Assistant
             </p>
             <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-white leading-[1.12]">
-              Quietly running your{" "}
-              <span className="text-[#E8925A]">WhatsApp</span>, 24/7.
+              Quietly running your <span className="text-[#E8925A]">WhatsApp</span>, 24/7.
             </h1>
             <p className="text-sm text-zinc-300 leading-relaxed">
-              Sign in with your authorized email to access live chats,
-              reminders, long-term memory, and your Voice DNA.
+              Sign in with your authorized email to access live chats, reminders, long-term memory,
+              and your Voice DNA.
             </p>
           </div>
 
@@ -153,9 +150,7 @@ export function LoginGate({ onAuthenticated }: LoginGateProps) {
                 disabled={loading || !email.trim()}
                 className="w-full rounded-xl bg-white hover:bg-[#E8925A] text-[#0B0B0D] font-semibold text-sm py-3 px-5 flex items-center justify-center gap-2 transition disabled:opacity-40 cursor-pointer"
               >
-                <span>
-                  {loading ? "Sending code..." : "Send 6-digit login code"}
-                </span>
+                <span>{loading ? "Sending code..." : "Send 6-digit login code"}</span>
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </button>
             </form>
@@ -177,9 +172,7 @@ export function LoginGate({ onAuthenticated }: LoginGateProps) {
                   required
                   autoFocus
                   value={code}
-                  onChange={(e) =>
-                    setCode(e.target.value.replace(/\D/g, "").slice(0, 6))
-                  }
+                  onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
                   placeholder="000000"
                   className="w-full rounded-xl bg-[#141416] border border-white/15 px-4 py-3 text-center font-mono text-2xl tracking-[0.4em] text-[#E8925A] placeholder-zinc-600 focus:outline-none focus:border-[#E8925A] transition"
                 />
