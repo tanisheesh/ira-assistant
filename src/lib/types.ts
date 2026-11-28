@@ -162,6 +162,8 @@ export interface ChatMeta {
   historySummary?: string;
   historyDigestedAt?: string;
   historyMessagesIndexed?: number;
+  /** Cached 1-line social relationship & pronoun register for this chat (zero per-message inference cost) */
+  relationshipHint?: string;
   /** Tracks whether on-demand older history backfill was requested for this chat */
   backfillRequested?: boolean;
   updatedAt: string;
@@ -219,6 +221,8 @@ export interface ChatHistoryEntry {
   text: string;
   timestamp: string;
   fromMe: boolean;
+  /** True when this message was generated and sent by Ira (prevents self-attribution confusion!) */
+  isAssistantReply?: boolean;
 }
 
 export interface ActivityLog {

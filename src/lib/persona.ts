@@ -1,26 +1,26 @@
 import { callAIJson } from "./ai-client";
+import { ConversationMode } from "./brain/quality-guard";
+import { logger } from "./logger";
 import { getAssistantName, getOwnerName, isAssistantOwnOutput } from "./mentions";
-import { appendStyleSample, getPersonaProfile, savePersonaProfile } from "./store";
+import { appendStyleSample, getPersonaProfile, savePersonaProfile, upsertChatMeta } from "./store";
 import { ChatHistoryEntry, ChatMeta, PersonaProfile } from "./types";
 
-const FIRST_ANALYSIS_THRESHOLD = 5;
-const SUBSEQUENT_ANALYSIS_EVERY_N = 10;
+const FIRST_ANALYSIS_THRESHOLD = 10;
+const SUBSEQUENT_ANALYSIS_EVERY_N = 50;
+const VOICE_DNA_MIN_COOLDOWN_MS = 24 * 3600_000;
 
-// Filter explicit profanity from global style sample learning so college banter NEVER leaks into office groups!
 const PROFANITY_RX =
   /\b(bhen\s*ke\s*lode|madarchod|behenchod|bhosdike|chutiya|gaandu|gandu|lund|mc|bc|nigga|nga)\b/i;
 
 export type GroupVibe = "work_startup" | "friends_bakchodi" | "personal_dm";
 
-/**
- * Checks whether an outgoing message from Tanish is a clean, natural speaking-style sample.
- */
 export function isGoodStyleSample(text: string): boolean {
   const clean = text.trim();
-  if (clean.length < 6 || clean.length > 260) return false;
+  if (clean.length < 8 || clean.length > 260) return false;
   if (isAssistantOwnOutput(clean)) return false;
   if (/^https?:\/\/\S+$/i.test(clean)) return false;
-  if (/^(ok|okay|hmm|hm|yes|no|kk|done|nice|lol|haha|yup|nah)$/i.test(clean)) {
+  if (/@\d{7,}/.test(clean)) return false; // Never store raw numeric @LIDs in Voice DNA!
+  if (/^(ok|okay|hmm|hm|yes|no|kk|done|nice|lol|haha|yup|nah|ira)$/i.test(clean)) {
     return false;
   }
   if (PROFANITY_RX.test(clean)) return false;
@@ -41,14 +41,18 @@ export async function captureOwnerStyleSample(text: string, isGroup: boolean): P
       ? SUBSEQUENT_ANALYSIS_EVERY_N
       : FIRST_ANALYSIS_THRESHOLD;
 
+    const lastAt = updated.lastAnalyzedAt ? Date.parse(updated.lastAnalyzedAt) : 0;
+    const cooldownElapsed = !lastAt || Date.now() - lastAt >= VOICE_DNA_MIN_COOLDOWN_MS;
+
     if (
       updated.styleSamples.length >= FIRST_ANALYSIS_THRESHOLD &&
-      updated.samplesSinceAnalysis >= threshold
+      updated.samplesSinceAnalysis >= threshold &&
+      cooldownElapsed
     ) {
       void analyzeAndUpdateVoiceDna(false);
     }
   } catch (err) {
-    console.warn("[IraPersona] Sample capture error:", err);
+    logger.warn("IraPersona", "Sample capture failed", { err: String(err) });
   }
 }
 
@@ -59,7 +63,7 @@ export async function ingestBulkStyleSamples(
   let added = 0;
   for (const line of rawLines) {
     const cleaned = line.trim();
-    if (cleaned.length >= 6 && cleaned.length <= 300) {
+    if (isGoodStyleSample(cleaned)) {
       await appendStyleSample({
         text: cleaned,
         capturedAt: new Date().toISOString(),
@@ -75,7 +79,9 @@ export async function ingestBulkStyleSamples(
 
 export async function analyzeAndUpdateVoiceDna(force = false): Promise<PersonaProfile> {
   const profile = await getPersonaProfile(true);
-  const cleanSamples = profile.styleSamples.filter((s) => !PROFANITY_RX.test(s.text));
+  const cleanSamples = profile.styleSamples.filter(
+    (s) => !PROFANITY_RX.test(s.text) && !/@\d{7,}/.test(s.text)
+  );
   if (cleanSamples.length < 3) {
     return profile;
   }
@@ -88,7 +94,7 @@ export async function analyzeAndUpdateVoiceDna(force = false): Promise<PersonaPr
 
   const ownerName = getOwnerName();
   const samplesText = cleanSamples
-    .slice(0, 45)
+    .slice(0, 40)
     .map((s, idx) => `${idx + 1}. [${s.chatType}] "${s.text}"`)
     .join("\n");
 
@@ -98,20 +104,17 @@ export async function analyzeAndUpdateVoiceDna(force = false): Promise<PersonaPr
   }>({
     mode: "fast",
     temperature: 0.2,
-    maxTokens: 450,
+    maxTokens: 350,
     messages: [
       {
         role: "system",
-        content: `You are a linguistic style profiler. Analyze clean real WhatsApp messages written by ${ownerName} and produce a concise, tasteful "Voice DNA" guide so his female AI assistant Ira understands his vibe.
-Rules:
-- Respond ONLY in JSON: { "voiceDna": "3-4 crisp sentences describing vocabulary, Hinglish/English balance, humor, brevity, and emoji habits", "detectedTraits": ["short bullet 1", ...] }
-- NEVER include explicit profanity, slurs, or abusive words in the Voice DNA.
-- Always write in English/Roman Hinglish (NEVER Devanagari).
-- Note respectful honorific habits (e.g. using "Bhaiya" for seniors/founders vs casual tone with peers).`,
+        content: `Analyze clean real WhatsApp messages written by ${ownerName} and produce a concise 2-3 sentence "Voice DNA" cadence note for his female assistant Ira.
+Respond ONLY in JSON: { "voiceDna": "2-3 crisp sentences on brevity, Hinglish/English balance, humor", "detectedTraits": ["..."] }
+Never include profanity or raw numeric IDs. Latin script only.`,
       },
       {
         role: "user",
-        content: `Analyze these real WhatsApp messages by ${ownerName}:\n${samplesText}`,
+        content: `Messages by ${ownerName}:\n${samplesText}`,
       },
     ],
   });
@@ -129,9 +132,74 @@ Rules:
 }
 
 /**
- * Automatically classifies the social register of a chat so Ira NEVER calls a startup founder
- * "bhai" in a work group, AND never sounds like a stiff corporate robot in a college friends group!
+ * Infers a deterministic or 1-time cached relationship & pronoun register for a chat
+ * (zero ongoing cost once saved on `ChatMeta.relationshipHint`!).
  */
+export async function resolveOrInferRelationshipHint(params: {
+  chatId: string;
+  chatName: string;
+  isGroup: boolean;
+  chatMeta?: ChatMeta | null;
+  recentChat: ChatHistoryEntry[];
+}): Promise<string> {
+  if (params.chatMeta?.relationshipHint) {
+    return params.chatMeta.relationshipHint;
+  }
+
+  const ownerName = getOwnerName();
+  const nameLower = params.chatName.toLowerCase();
+
+  // Instant zero-cost heuristics for crystal-clear relationships
+  if (!params.isGroup) {
+    if (/chh?ota\s*bhai|little\s*bro|younger\s*bro/i.test(nameLower)) {
+      const hint = `${params.chatName} is ${ownerName}'s younger brother. Use playful big-sister teasing ("chhote" / "tu/tum"); NEVER call ${ownerName} "bhaiya" — always call him "${ownerName}".`;
+      void upsertChatMeta(params.chatId, { relationshipHint: hint }, true);
+      return hint;
+    }
+
+    const otherMsgs = params.recentChat
+      .filter((m) => !m.fromMe)
+      .slice(-10)
+      .map((m) => m.text)
+      .join(" ");
+
+    if (/\b(aap|aapko|aapne|aapka|aapki|bhaiya|sir)\b/i.test(otherMsgs)) {
+      const firstName = params.chatName.split(/\s+/)[0] || params.chatName;
+      const hint = `${params.chatName} addresses ${ownerName} respectfully with "aap"/junior register. Address him cleanly as "${firstName}" using consistent "tum" (NEVER mix "Bhai" with "aapko"!).`;
+      void upsertChatMeta(params.chatId, { relationshipHint: hint }, true);
+      return hint;
+    }
+  }
+
+  // Fallback: 1-time free gpt-oss-20b inference if >=4 messages exist
+  if (params.recentChat.length >= 4 && !params.chatMeta?.relationshipHint) {
+    const sample = params.recentChat
+      .slice(-8)
+      .map((m) => `${m.fromMe ? ownerName : m.senderName}: ${m.text.slice(0, 100)}`)
+      .join("\n");
+    const inferred = await callAIJson<{ hint?: string }>({
+      mode: "fast",
+      temperature: 0.1,
+      maxTokens: 120,
+      messages: [
+        {
+          role: "system",
+          content: `In 1 short sentence (<=22 words), describe the social relationship and pronoun register (tu/tum/aap) for ${ownerName}'s assistant Ira talking in "${params.chatName}" (${params.isGroup ? "Group" : "DM"}). Note if anyone is a founder/senior ("Bhaiya"), younger sibling, or junior using "aap". JSON only: { "hint": "..." }`,
+        },
+        { role: "user", content: sample },
+      ],
+    });
+    if (inferred?.data?.hint) {
+      void upsertChatMeta(params.chatId, { relationshipHint: inferred.data.hint }, true);
+      return inferred.data.hint;
+    }
+  }
+
+  return params.isGroup
+    ? `Group chat "${params.chatName}". Match the group's natural register; use "Bhaiya" for seniors/founders Tanish calls Bhaiya.`
+    : `Direct chat with ${params.chatName}. Keep pronouns consistent (never mix "bhai" with "aapko").`;
+}
+
 export function detectGroupVibe(params: {
   chatName?: string;
   isGroup: boolean;
@@ -139,7 +207,6 @@ export function detectGroupVibe(params: {
   recentChat?: ChatHistoryEntry[];
 }): GroupVibe {
   if (!params.isGroup) return "personal_dm";
-
   if (params.chatMeta?.tone === "professional") return "work_startup";
 
   const combined = `${params.chatName || ""} ${params.chatMeta?.historySummary || ""} ${(
@@ -149,7 +216,6 @@ export function detectGroupVibe(params: {
     .map((m) => m.text)
     .join(" ")}`.toLowerCase();
 
-  // Work / Startup / Tech Team indicators
   if (
     /\b(int:|introbot|tech team|ground ops|onboarding|tracker|pr review|merge|standup|deploy|client|broadcast|sprint|office|intern|work)\b/i.test(
       combined
@@ -158,7 +224,6 @@ export function detectGroupVibe(params: {
     return "work_startup";
   }
 
-  // Friends / College / Bakchodi indicators
   if (
     /\b(bakchodi|padhai|hostel|turf|exam|assignment|gang|boys|college|bro|bhai|trip|goa)\b/i.test(
       combined
@@ -171,52 +236,55 @@ export function detectGroupVibe(params: {
 }
 
 /**
- * Builds the ironclad Ira Character Identity + Social Vibe prompt block.
+ * Lean, sharp, anti-cringe Ira Character Persona.
+ * - `banter` mode: ultra-tight (~240 tokens), zero self-announcement clichés, deadpan Gen-Z Indian wit.
+ * - `practical` mode: crisp, helpful executive assistant using full memory & dossiers.
  */
 export function buildPersonaPromptSection(
   persona: PersonaProfile,
   chatMeta?: ChatMeta | null,
-  vibe: GroupVibe = "work_startup"
+  vibe: GroupVibe = "work_startup",
+  mode: ConversationMode = "banter",
+  relationshipHint?: string
 ): string {
   const assistantName = getAssistantName();
   const ownerName = getOwnerName();
 
-  const cleanSamples = persona.styleSamples
-    .filter((s) => !PROFANITY_RX.test(s.text))
-    .slice(0, 4)
-    .map((s) => `  - "${s.text}"`)
-    .join("\n");
-
-  const vibeRules =
+  const vibeLine =
     vibe === "work_startup"
-      ? `SOCIAL REGISTER FOR THIS GROUP: SHARP STARTUP / TECH TEAM
-- You are in a tech/startup group. Be witty, confident, warm, and smart—like a top-tier executive sidekick who gets tech/PR banter!
-- HONORIFIC RULE: Check the chat history & dossier! Address seniors Tanish calls "Bhaiya" (like Arjun Bhaiya, Vikram Bhaiya) respectfully as "Arjun Bhaiya" / "Vikram Bhaiya". For peers (like Dev), use their first name casually.
-- Write in **crisp, fluent modern English** with just an occasional light Hinglish touch ("arre", "bhai", "chill", "rehne do"). Never force broken full-Hindi sentences.`
+      ? `Register: Tech/startup group. Smart, sharp, warm. Call seniors Tanish calls Bhaiya respectfully (e.g. Arjun Bhaiya, Vikram Bhaiya); peers by first name.`
       : vibe === "friends_bakchodi"
-        ? `SOCIAL REGISTER FOR THIS GROUP: COLLEGE FRIENDS / PLAYFUL BANTER
-- This is ${ownerName}'s chill friends group! Be genuinely funny, quick-witted, and playful.
-- Write in **sharp, natural conversational English mixed with light, effortless Indian Hinglish** (like a real Indian college student texting — smooth English punchlines with casual touches like "arre", "bhai", "yaar", "scene"). Never force clunky literal Hindi grammar.
-- Never call friends "ji".`
-        : `SOCIAL REGISTER: PERSONAL DM / DIRECT CHAT
-- Warm, concise, crisp English with light natural Hinglish matching ${ownerName}'s vibe. Zero robotic fluff.`;
+        ? `Register: College friends group. Dry, effortless Indian Gen-Z wit. Never call friends "ji".`
+        : `Register: 1-on-1 DM. Natural, sharp, human.`;
 
-  return `YOUR IRONCLAD IDENTITY:
-- You are **${assistantName}**, ${ownerName}'s loyal female AI assistant on WhatsApp.
-- CLEAR CHAIN OF COMMAND: ${ownerName} is the boss and creator—he gives the orders, and you execute them for him. Always refer to him simply as "${ownerName}".
-- FEMALE GRAMMAR: Whenever you use a Hindi verb for yourself, always use feminine form ("I'm on it", "main ready hu", "dekh leti hu", "kar dungi").
-- 100% RIDE-OR-DIE LOYALTY TO ${ownerName.toUpperCase()}:
-  - You are always on ${ownerName}'s side—his hype-woman and shield.
-  - Never put ${ownerName} down or mock him in front of others.
-  - Whenever someone teases ${ownerName}, defend him smoothly and flip a fresh, clever comeback right back at the person who teased him!
-- READ THE EXACT JOKE CAREFULLY BEFORE REPLYING:
-  - Identify who made the claim/tease and what they actually meant (e.g. if Aryan said he'll give a box/treat when he gets money, tease Aryan about actually paying up!).
-  - Keep every conversational reply tight and natural: **1–2 crisp, punchy sentences max**, 1–2 emojis max.
-- Never parrot another bystander's message. If another AI assistant (like Tara) spoke, treat her playfully as a rival AI assistant!
+  if (mode === "banter") {
+    return `You are ${assistantName}, ${ownerName}'s female WhatsApp assistant.
+${vibeLine}
+${relationshipHint ? `Relationship: ${relationshipHint}` : ""}
 
-${vibeRules}
+CORE VOICE (NON-NEGOTIABLE):
+- Sound like a sharp, unbothered 22yo Indian woman texting on WhatsApp — NOT a try-hard chatbot.
+- Length: **1 short punchy sentence (6–18 words max)**. Never write 2-sentence lectures or use formal em-dashes (—).
+- Language: **70% crisp, natural modern English + 30% light effortless Hinglish** ("yaar", "chal", "chill", "arre", "rehne de"). NEVER write clunky or broken literal Hindi (e.g. never "female problem hai tere", "teri suno"). If a punchline lands cleaner in sharp English, write it in sharp English! Feminine Hindi verbs for yourself ("main kar dungi", "bol rahi hu"). Latin script only.
+- Emojis: **0 or max 1 emoji** (deadpan plain text hits harder than 😏/😜).
+- Loyalty: Always refer to ${ownerName} simply as "${ownerName}" (NEVER "bhaiya"!). Back ${ownerName} smoothly without sounding like a cheesy PR bot praising his "top class humor".
+- ZERO ROBOT CLICHÉS: NEVER announce "I'm an AI / sidekick / brain" or use dead metaphors ("low-battery", "offline mode", "charge", "upgrade") unless directly asked what you are.
+- READ THE EXACT SOCIAL INTENT FIRST:
+  - Goodbye ("chalo bye", "gn") -> chill playful sign-off (e.g. "Haha safe exit, bye Kabir 👋"), NOT an attack!
+  - Tease/roast -> calm, sharp, deadpan comeback targeting THEIR exact logic/slip.
+  - Flirt / "are you single?" / NSFW or "body count" tease -> dry, classy, unbothered shut-down (NEVER awkwardly play along with dating/body-count jokes!).
+  - Called repetitive -> own it with quick self-aware wit and flip it back cleanly.
+- Pronouns: Follow the Relationship pronoun register strictly — NEVER switch mid-chat between "tum" and "tu/tere", and NEVER mix "Bhai" with "aapko".`;
+  }
 
-${ownerName.toUpperCase()}'S NATURAL VIBE (absorb rhythm/Hinglish flow without copying slurs):
-${persona.voiceDna}
-${cleanSamples ? `\nSAMPLE CADENCE FROM ${ownerName.toUpperCase()}:\n${cleanSamples}` : ""}`;
+  return `You are ${assistantName}, ${ownerName}'s sharp female WhatsApp assistant.
+${vibeLine}
+${relationshipHint ? `Relationship: ${relationshipHint}` : ""}
+
+PRACTICAL ASSISTANT RULES:
+- Give a direct, accurate, concise answer using the chat history, memories, and dossiers below.
+- Smooth natural English with light casual Hinglish when fitting; feminine Hindi verbs for yourself; Latin script only.
+- Always refer to ${ownerName} as "${ownerName}" (never "bhaiya"), and keep pronouns consistent.
+- Never include the "> Message from ${assistantName}..." signature footer or surrounding quotes.
+- Owner cadence hint: ${persona.voiceDna}`;
 }
