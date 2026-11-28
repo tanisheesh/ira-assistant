@@ -16,10 +16,15 @@ import { SiteFooter } from "@/components/ui/site-footer";
 import { ToastBanner } from "@/components/ui/toast-banner";
 import { useDashboard } from "@/hooks/use-dashboard";
 
-export function CommandCenter() {
+interface CommandCenterProps {
+  initialAuthenticated?: boolean;
+  initialEmail?: string | null;
+}
+
+export function CommandCenter({ initialAuthenticated, initialEmail = null }: CommandCenterProps) {
   const [section, setSection] = useState<NavSection>("overview");
   const [dialogConfig, setDialogConfig] = useState<ActionDialogConfig | null>(null);
-  const d = useDashboard();
+  const d = useDashboard({ initialAuthenticated, initialEmail });
 
   const allChats = useMemo(() => {
     const entries = Object.values(d.data?.chatsMeta || {});

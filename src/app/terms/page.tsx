@@ -2,24 +2,41 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { SiteFooter } from "@/components/ui/site-footer";
 
+const APP_URL = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") || "https://ira.tanisheesh.in";
+
 export const metadata: Metadata = {
   title: "Terms of Use",
-  description: "Terms of use, acceptable use rules, and GPL-3.0 open-source licensing for Ira.",
+  description:
+    "Terms of use, acceptable use boundaries, owner-only access rules, no-warranty disclaimers, and GPL-3.0 open-source licensing for Ira WhatsApp assistant.",
   alternates: { canonical: "/terms" },
+};
+
+const BREADCRUMB_JSON_LD = {
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  itemListElement: [
+    { "@type": "ListItem", position: 1, name: "Home", item: `${APP_URL}/` },
+    { "@type": "ListItem", position: 2, name: "Terms of Use", item: `${APP_URL}/terms` },
+  ],
 };
 
 export default function TermsPage() {
   return (
     <div className="min-h-screen flex flex-col bg-[#09090B] text-[#F5F4F0]">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(BREADCRUMB_JSON_LD) }}
+      />
       <main className="mx-auto w-full max-w-3xl flex-1 px-6 py-12 text-sm leading-7 text-[#B4B2AC]">
-        <div className="mb-6">
-          <Link
-            href="/"
-            className="font-mono text-xs text-[#E8925A] underline-offset-4 hover:underline"
-          >
-            ← Back to Ira Command Center
+        <nav aria-label="Breadcrumb" className="mb-6 flex items-center gap-2 font-mono text-xs">
+          <Link href="/" className="text-[#E8925A] underline-offset-4 hover:underline">
+            Home
           </Link>
-        </div>
+          <span aria-hidden="true" className="text-white/25">
+            /
+          </span>
+          <span className="text-[#8B8A84]">Terms of Use</span>
+        </nav>
 
         <h1 className="text-3xl font-semibold tracking-tight text-[#F5F4F0]">Terms of Use</h1>
         <p className="mt-2 font-mono text-xs text-[#8B8A84]">

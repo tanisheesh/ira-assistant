@@ -18,10 +18,14 @@ export interface DrawerMessage {
   fromMe: boolean;
 }
 
-export function useDashboard() {
-  const [authChecking, setAuthChecking] = useState(true);
-  const [authenticated, setAuthenticated] = useState(false);
-  const [ownerEmail, setOwnerEmail] = useState<string | null>(null);
+export function useDashboard(initial?: {
+  initialAuthenticated?: boolean;
+  initialEmail?: string | null;
+}) {
+  const hasServerAuth = initial?.initialAuthenticated !== undefined;
+  const [authChecking, setAuthChecking] = useState(!hasServerAuth);
+  const [authenticated, setAuthenticated] = useState(Boolean(initial?.initialAuthenticated));
+  const [ownerEmail, setOwnerEmail] = useState<string | null>(initial?.initialEmail ?? null);
   const [data, setData] = useState<DashboardState | null>(null);
   const [fetchError, setFetchError] = useState<string | null>(null);
 
@@ -81,6 +85,7 @@ export function useDashboard() {
   }, [voiceDirty]);
 
   useEffect(() => {
+    if (hasServerAuth) return;
     const check = async () => {
       try {
         const res = await fetch("/api/auth/me", { cache: "no-store" });
@@ -99,7 +104,7 @@ export function useDashboard() {
       }
     };
     void check();
-  }, []);
+  }, [hasServerAuth]);
 
   useEffect(() => {
     if (!authenticated) return;

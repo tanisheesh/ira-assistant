@@ -172,6 +172,14 @@ const OPENAPI_SPEC = {
             schema: { type: "string" },
             description: "Optional chat JID to fetch the last 60 synced messages and dossier.",
           },
+          {
+            name: "export",
+            in: "query",
+            required: false,
+            schema: { type: "string", enum: ["backup"] },
+            description:
+              "Pass export=backup to download a full JSON backup snapshot as an attachment.",
+          },
         ],
         responses: {
           "200": { description: "Dashboard state snapshot or chat thread payload" },
@@ -215,6 +223,7 @@ const OPENAPI_SPEC = {
                       "sync_contacts",
                       "heal_dossiers",
                       "rename_chat",
+                      "purge_chat",
                     ],
                   },
                   id: { type: "string" },

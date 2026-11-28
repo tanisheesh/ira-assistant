@@ -19,7 +19,7 @@ const dmMono = DM_Mono({
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") || "https://ira.tanisheesh.in";
 const APP_TITLE = "Ira — Owner-Only WhatsApp AI Assistant";
 const APP_DESCRIPTION =
-  "Self-hosted owner-only 24/7 WhatsApp AI assistant with Claude Haiku 4.5 + Groq intelligence, Whisper voice notes, vision, long-term memory, and Zero-Trace delete sync.";
+  "Self-hosted owner-only 24/7 WhatsApp AI assistant with Claude Haiku 4.5, Groq Whisper voice notes, vision, memory, Zero-Trace delete sync, and anti-ban.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(APP_URL),
