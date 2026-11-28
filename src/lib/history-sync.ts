@@ -91,6 +91,7 @@ export async function ingestHistoricalBatch(params: {
 
     const latest = records[records.length - 1];
     const entries: ChatHistoryEntry[] = records.map((r) => ({
+      messageId: r.messageId,
       senderName: r.senderName,
       senderJid: r.senderJid,
       text: r.text,

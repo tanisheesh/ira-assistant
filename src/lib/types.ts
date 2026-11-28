@@ -216,6 +216,7 @@ export interface PersonaProfile {
 }
 
 export interface ChatHistoryEntry {
+  messageId?: string;
   senderName: string;
   senderJid: string;
   text: string;

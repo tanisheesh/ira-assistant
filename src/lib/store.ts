@@ -1,7 +1,13 @@
-import { getAllChatMeta, getHistorySyncState, listLiveFeed } from "./store/chats-store";
+import {
+  getAllChatMeta,
+  getHistorySyncState,
+  listLiveFeed,
+  purgeChatFromStore,
+} from "./store/chats-store";
 import {
   DEFAULT_PERSONA,
   DEFAULT_WORKER_STATUS,
+  deleteMissedPingsByChatIds,
   getAssistantSettings,
   getFocusMode,
   getMorningBriefConfig,
@@ -45,6 +51,7 @@ export {
 
 export {
   appendChatHistory,
+  deleteMessagesFromChatStore,
   flushDirtyChatHistories,
   getAllChatMeta,
   getChatHistory,
@@ -53,6 +60,8 @@ export {
   healStoredChatsAndFeed,
   listLiveFeed,
   mergeHistoricalChatMessages,
+  pruneEmptyPhantomChats,
+  purgeChatFromStore,
   recordContinuousChatRead,
   updateHistorySyncState,
   upsertChatMeta,
@@ -327,6 +336,70 @@ export async function appendActivityLog(log: Omit<ActivityLog, "id" | "timestamp
 
 export async function listActivityLogs(): Promise<ActivityLog[]> {
   return readKey<ActivityLog[]>(KEYS.logs, [], true);
+}
+
+/**
+ * Zero-Trace Chat Purge (Clear Chat OR Delete Chat):
+ * Atomically removes chat history, live feed, activity logs, missed pings, auto-memories
+ * (and on `"delete"`, removes `chatsMeta` hash entry + ALL memories tied to that chat/person JID).
+ */
+export async function purgeFullChatTrace(
+  rawChatIds: string[],
+  mode: "clear" | "delete"
+): Promise<{
+  historyCleared: number;
+  feedRemoved: number;
+  logsRemoved: number;
+  memoriesRemoved: number;
+  pingsRemoved: number;
+  metaAffected: number;
+}> {
+  const chatIds = Array.from(new Set(rawChatIds.filter(Boolean)));
+  if (chatIds.length === 0) {
+    return {
+      historyCleared: 0,
+      feedRemoved: 0,
+      logsRemoved: 0,
+      memoriesRemoved: 0,
+      pingsRemoved: 0,
+      metaAffected: 0,
+    };
+  }
+
+  const targetSet = new Set(chatIds);
+  const storeRes = await purgeChatFromStore(chatIds, mode);
+  const pingsRemoved = await deleteMissedPingsByChatIds(chatIds);
+
+  // Scrub activity logs tied to this chat
+  const logs = await readKey<ActivityLog[]>(KEYS.logs, [], true);
+  const nextLogs = logs.filter((l) => !targetSet.has(l.chatId));
+  const logsRemoved = logs.length - nextLogs.length;
+  if (logsRemoved > 0) {
+    await writeKey(KEYS.logs, nextLogs);
+  }
+
+  // Scrub memories tied to this chat (all auto memories on clear; ALL chat/personJid memories on delete)
+  const memories = await readKey<MemoryNote[]>(KEYS.memories, [], true);
+  const nextMemories = memories.filter((m) => {
+    const matchesChat = Boolean(m.chatId && targetSet.has(m.chatId));
+    const matchesPerson = Boolean(m.personJid && targetSet.has(m.personJid));
+    if (mode === "delete") {
+      return !matchesChat && !matchesPerson;
+    }
+    // On clear chat: wipe all auto-learned memories from that chat
+    return !(matchesChat && m.source === "auto");
+  });
+  const memoriesRemoved = memories.length - nextMemories.length;
+  if (memoriesRemoved > 0) {
+    await writeKey(KEYS.memories, nextMemories);
+  }
+
+  return {
+    ...storeRes,
+    logsRemoved,
+    memoriesRemoved,
+    pingsRemoved,
+  };
 }
 
 export async function getWorkerStatus(): Promise<WorkerConnectionStatus> {

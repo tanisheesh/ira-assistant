@@ -156,11 +156,13 @@ export async function hydrateAllParticipatingGroups(sock: ReturnType<typeof make
         participantJids,
         fetchedAt: Date.now(),
       });
-      await upsertChatMeta(
-        jid,
-        { name: meta.subject, isGroup: true, participantNames: participants, participantJids },
-        false
-      );
+      if (existingMeta[jid]) {
+        await upsertChatMeta(
+          jid,
+          { name: meta.subject, isGroup: true, participantNames: participants, participantJids },
+          false
+        );
+      }
       count++;
     }
     await flushDirtyChatHistories();

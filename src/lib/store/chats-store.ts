@@ -2,6 +2,7 @@ import { logger } from "../logger";
 import { ChatHistoryEntry, ChatMeta, ChatToneMode, HistorySyncState, LiveFeedItem } from "../types";
 import {
   DEFAULT_HISTORY_SYNC,
+  deleteKey,
   isRedisConfigured,
   isSafeRecordKey,
   readKey,
@@ -449,4 +450,175 @@ export async function flushDirtyChatHistories(specificChatIds?: string[]): Promi
   }
 
   return flushed;
+}
+
+/**
+ * Surgically removes deleted/revoked message(s) from RAM + Redis (`chatHistory`, `liveFeed`)
+ * and refreshes `lastMessagePreview` on `chatsMeta` so deleted messages leave zero trace!
+ */
+export async function deleteMessagesFromChatStore(params: {
+  chatIds: string[];
+  messageIds: string[];
+}): Promise<{ historyRemoved: number; feedRemoved: number }> {
+  const msgIdSet = new Set(params.messageIds.filter(Boolean));
+  if (msgIdSet.size === 0) return { historyRemoved: 0, feedRemoved: 0 };
+
+  const chatIds = Array.from(new Set(params.chatIds.filter((c) => isSafeRecordKey(c))));
+  let historyRemoved = 0;
+
+  for (const chatId of chatIds) {
+    let list = chatHistoryRam.get(chatId);
+    if (!list) {
+      list = await readKey<ChatHistoryEntry[]>(`${STORE_KEYS.chatPrefix}${chatId}`, [], true, 0);
+    }
+    const next = list.filter((entry) => !entry.messageId || !msgIdSet.has(entry.messageId));
+    const removedHere = list.length - next.length;
+    if (removedHere > 0) {
+      historyRemoved += removedHere;
+      chatHistoryRam.set(chatId, next);
+      dirtyChatIds.delete(chatId);
+      await writeKey(`${STORE_KEYS.chatPrefix}${chatId}`, next);
+
+      // Update lastMessagePreview if this chat has metadata
+      const meta = await getChatMeta(chatId);
+      if (meta) {
+        const prevLast = next[next.length - 1];
+        await upsertChatMeta(
+          chatId,
+          {
+            lastMessagePreview: prevLast ? prevLast.text.slice(0, 140) : undefined,
+            lastSenderName: prevLast ? prevLast.senderName : undefined,
+            lastMessageAt: prevLast ? prevLast.timestamp : meta.lastMessageAt,
+          },
+          true
+        );
+      }
+    }
+  }
+
+  // Always scrub liveFeed (even if chatId wasn't in RAM or messageId matched directly)
+  const feed = await listLiveFeed();
+  const nextFeed = feed.filter((item) => !msgIdSet.has(item.id));
+  const feedRemoved = feed.length - nextFeed.length;
+  if (feedRemoved > 0) {
+    liveFeedRam = nextFeed;
+    liveFeedDirty = false;
+    await writeKey(STORE_KEYS.liveFeed, nextFeed);
+  }
+
+  return { historyRemoved, feedRemoved };
+}
+
+/**
+ * Purges a chat from `chatHistory`, `liveFeed`, and `chatsMeta` (RAM + Redis atomically):
+ * - `mode === "clear"`: wipes messages + feed + dossier/preview, resets count to 0
+ * - `mode === "delete"`: full nuclear removal including `HDEL` from `chatsMeta`
+ */
+export async function purgeChatFromStore(
+  rawChatIds: string[],
+  mode: "clear" | "delete"
+): Promise<{ historyCleared: number; feedRemoved: number; metaAffected: number }> {
+  const chatIds = Array.from(new Set(rawChatIds.filter((c) => isSafeRecordKey(c))));
+  if (chatIds.length === 0) return { historyCleared: 0, feedRemoved: 0, metaAffected: 0 };
+
+  const targetSet = new Set(chatIds);
+  let historyCleared = 0;
+
+  for (const chatId of chatIds) {
+    chatHistoryRam.delete(chatId);
+    dirtyChatIds.delete(chatId);
+    await deleteKey(`${STORE_KEYS.chatPrefix}${chatId}`);
+    historyCleared++;
+  }
+
+  const feed = await listLiveFeed();
+  const nextFeed = feed.filter((item) => !targetSet.has(item.chatId));
+  const feedRemoved = feed.length - nextFeed.length;
+  liveFeedRam = nextFeed;
+  liveFeedDirty = false;
+  if (feedRemoved > 0) {
+    await writeKey(STORE_KEYS.liveFeed, nextFeed);
+  }
+
+  let metaAffected = 0;
+  if (mode === "delete") {
+    for (const chatId of chatIds) {
+      dirtyMetaChatIds.delete(chatId);
+      if (chatsMetaRam?.delete(chatId)) metaAffected++;
+    }
+    if (isRedisConfigured()) {
+      const deletedCount = await redisCommand<number>([
+        "HDEL",
+        STORE_KEYS.chatsMetaHash,
+        ...chatIds,
+      ]);
+      if (typeof deletedCount === "number" && deletedCount > metaAffected) {
+        metaAffected = deletedCount;
+      }
+    } else if (chatsMetaRam) {
+      await writeKey(STORE_KEYS.chatsMetaLegacy, chatsMetaMapToRecord(chatsMetaRam));
+    }
+  } else {
+    for (const chatId of chatIds) {
+      const existing = await getChatMeta(chatId);
+      if (!existing) continue;
+      metaAffected++;
+      const cleared: ChatMeta = {
+        ...existing,
+        messageCount: 0,
+        lastMessagePreview: undefined,
+        lastSenderName: undefined,
+        lastMessageAt: undefined,
+        historySummary: undefined,
+        historyDigestedAt: undefined,
+        historyMessagesIndexed: undefined,
+        updatedAt: new Date().toISOString(),
+      };
+      if (!chatsMetaRam) chatsMetaRam = new Map<string, ChatMeta>();
+      chatsMetaRam.set(chatId, cleared);
+      dirtyMetaChatIds.delete(chatId);
+      if (isRedisConfigured()) {
+        await redisCommand(["HSET", STORE_KEYS.chatsMetaHash, chatId, JSON.stringify(cleared)]);
+      } else {
+        await writeKey(STORE_KEYS.chatsMetaLegacy, chatsMetaMapToRecord(chatsMetaRam));
+      }
+    }
+  }
+
+  return { historyCleared, feedRemoved, metaAffected };
+}
+
+/**
+ * Removes empty 0-message phantom chat stubs (`messageCount === 0`, no lastMessageAt, no dossier)
+ * from RAM + Redis so the Dashboard only lists real active chats.
+ */
+export async function pruneEmptyPhantomChats(): Promise<number> {
+  const all = await getAllChatMeta(true);
+  const emptyIds = Object.entries(all)
+    .filter(
+      ([cid, m]) =>
+        isSafeRecordKey(cid) &&
+        (!m.messageCount || m.messageCount === 0) &&
+        !m.lastMessageAt &&
+        !m.historySummary
+    )
+    .map(([cid]) => cid);
+
+  if (emptyIds.length === 0) return 0;
+
+  for (const cid of emptyIds) {
+    chatsMetaRam?.delete(cid);
+    dirtyMetaChatIds.delete(cid);
+  }
+
+  if (isRedisConfigured()) {
+    for (let i = 0; i < emptyIds.length; i += 40) {
+      const chunk = emptyIds.slice(i, i + 40);
+      await redisCommand(["HDEL", STORE_KEYS.chatsMetaHash, ...chunk]);
+    }
+  } else if (chatsMetaRam) {
+    await writeKey(STORE_KEYS.chatsMetaLegacy, chatsMetaMapToRecord(chatsMetaRam));
+  }
+
+  return emptyIds.length;
 }

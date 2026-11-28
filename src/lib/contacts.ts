@@ -126,6 +126,26 @@ export function linkLidAndPhone(lid?: string | null, phoneJid?: string | null) {
 }
 
 /**
+ * Returns all known JID aliases for a chat (the normalized JID itself PLUS any cross-linked
+ * `@lid` <-> `@s.whatsapp.net` counterpart) so delete/clear purges leave zero orphan traces!
+ */
+export function getLinkedChatJids(chatId: string): string[] {
+  const norm = normalizeJid(chatId);
+  if (!norm) return [];
+  const out = new Set<string>([norm]);
+  const bare = getBareIdFromJid(norm);
+
+  if (norm.endsWith("@lid")) {
+    const pn = book.lidToJid[norm] || book.lidToJid[bare];
+    if (pn) out.add(normalizeJid(pn));
+  } else if (norm.endsWith("@s.whatsapp.net")) {
+    const lid = book.jidToLid[norm] || book.jidToLid[bare];
+    if (lid) out.add(normalizeJid(lid));
+  }
+  return Array.from(out);
+}
+
+/**
  * Indexes a Baileys Contact / GroupParticipant / Chat contact record with ALL aliases (`id`, `lid`, `jid`)
  */
 export function registerContactRecord(rec: {

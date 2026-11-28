@@ -14,6 +14,7 @@ import {
   iraRouterSchema,
   wrapUntrustedBlock,
 } from "./brain/schemas";
+import { getLinkedChatJids } from "./contacts";
 import {
   buildOnDemandPrReviewRequest,
   getTechTeamChatId,
@@ -46,6 +47,7 @@ import {
   appendActivityLog,
   appendChatHistory,
   flushDirtyChatHistories,
+  getAllChatMeta,
   getAssistantSettings,
   getChatHistory,
   getChatMeta,
@@ -53,6 +55,7 @@ import {
   listExpenses,
   listReminders,
   listTasks,
+  purgeFullChatTrace,
 } from "./store";
 import {
   ChatHistoryEntry,
@@ -300,6 +303,7 @@ export async function processIncomingMessage(
     await appendChatHistory(
       msg.chatId,
       {
+        messageId: msg.messageId,
         senderName: msg.senderName || (msg.fromMe ? ownerName : msg.senderJid.split("@")[0]),
         senderJid: msg.senderJid,
         text: rawInputText,
@@ -479,6 +483,51 @@ export async function processIncomingMessage(
       replyText: finalReply,
       mentions: [],
       actionTaken: "admin_help",
+      latencyMs: Date.now() - startTime,
+    };
+  }
+  if (/^(?:forget|wipe|purge|delete)\s+(?:this\s+)?chat(?:\s+trace)?\b/i.test(lowerCmd)) {
+    const queryArg = cleanHumanCommand
+      .replace(/^(?:forget|wipe|purge|delete)\s+(?:this\s+)?chat(?:\s+trace)?\s*/i, "")
+      .trim();
+    let targetChatId = msg.chatId;
+    let targetLabel = resolvedChatName;
+
+    if (queryArg && isSelfChat) {
+      const allMeta = await getAllChatMeta(true);
+      const qLower = queryArg.toLowerCase();
+      const matched = Object.values(allMeta).find(
+        (c) => c.name.toLowerCase() === qLower || c.name.toLowerCase().includes(qLower)
+      );
+      if (!matched) {
+        return {
+          triggered: true,
+          replyText: appendAssistantSignature(
+            `No synced chat found matching *${queryArg}*.`,
+            assistantName,
+            ownerName
+          ),
+          mentions: [],
+          actionTaken: "purge_chat",
+          latencyMs: Date.now() - startTime,
+        };
+      }
+      targetChatId = matched.chatId;
+      targetLabel = matched.name;
+    }
+
+    const aliases = getLinkedChatJids(targetChatId);
+    await purgeFullChatTrace(aliases.length > 0 ? aliases : [targetChatId], "delete");
+
+    return {
+      triggered: true,
+      replyText: appendAssistantSignature(
+        `🗑️ Wiped all stored trace for *${targetLabel}* (messages, live stream, dossier, logs & memories).`,
+        assistantName,
+        ownerName
+      ),
+      mentions: [],
+      actionTaken: "purge_chat",
       latencyMs: Date.now() - startTime,
     };
   }

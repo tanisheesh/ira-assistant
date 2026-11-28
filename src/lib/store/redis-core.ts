@@ -185,6 +185,14 @@ export async function writeKey<T>(key: string, value: T): Promise<void> {
   }
 }
 
+export async function deleteKey(key: string): Promise<void> {
+  l1Cache.delete(key);
+  memoryKvStore.delete(key);
+  if (isRedisConfigured()) {
+    await redisCommand(["DEL", key]);
+  }
+}
+
 export async function acquireWorkerLock(
   instanceId: string,
   ttlSeconds = 25
@@ -300,6 +308,16 @@ export async function addMissedPing(ping: Omit<MissedPing, "id">): Promise<void>
 
 export async function clearMissedPings(): Promise<void> {
   await writeKey(STORE_KEYS.missedPings, []);
+}
+
+export async function deleteMissedPingsByChatIds(chatIds: string[]): Promise<number> {
+  if (chatIds.length === 0) return 0;
+  const targetSet = new Set(chatIds);
+  const all = await listMissedPings();
+  const next = all.filter((p) => !targetSet.has(p.chatId));
+  const removed = all.length - next.length;
+  if (removed > 0) await writeKey(STORE_KEYS.missedPings, next);
+  return removed;
 }
 
 export async function getMorningBriefConfig(forceRefresh = false): Promise<MorningBriefConfig> {

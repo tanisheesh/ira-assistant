@@ -5,6 +5,7 @@ import makeWASocket, {
   fetchLatestBaileysVersion,
   jidNormalizedUser,
   WAMessage,
+  WAMessageStubType,
 } from "@whiskeysockets/baileys";
 import pino from "pino";
 import QRCode from "qrcode";
@@ -27,6 +28,7 @@ import {
 import {
   flushContactBook,
   getContactBookStats,
+  getLinkedChatJids,
   linkLidAndPhone,
   loadContactBook,
   registerContactRecord,
@@ -64,6 +66,7 @@ import {
   acquireWorkerLock,
   addMissedPing,
   appendActivityLog,
+  deleteMessagesFromChatStore,
   flushDirtyChatHistories,
   getAllChatMeta,
   getAssistantSettings,
@@ -73,6 +76,8 @@ import {
   getLastMemoryCompactAt,
   getWorkerStatus,
   healStoredChatsAndFeed,
+  pruneEmptyPhantomChats,
+  purgeFullChatTrace,
   recordContinuousChatRead,
   releaseWorkerLock,
   renewWorkerLock,
@@ -98,7 +103,7 @@ import {
   parseBaileysTimestampMs,
 } from "./message-extractor";
 
-const logger = pino({ level: "silent" });
+const basePinoLogger = pino({ level: "silent" });
 const workerStartTime = Date.now();
 const instanceId = `${os.hostname()}-${process.pid}-${Math.random().toString(36).slice(2, 6)}`;
 
@@ -117,6 +122,65 @@ let statusMetricsDirty = false;
 let lastOnDemandBackfillAt = 0;
 const backfilledThisSession = new Set<string>();
 const focusAutoRepliedChats = new Map<string, number>();
+
+/**
+ * Silent Baileys logger wrapper that also intercepts WhatsApp's `clearChatAction`
+ * App-State sync mutations (which Baileys parses in `processSyncAction` without emitting
+ * a dedicated event) so "Clear Chat" on WhatsApp wipes Ira's trace in real time!
+ */
+function createBaileysLogger(): pino.Logger {
+  const wrap = (inner: pino.Logger): pino.Logger =>
+    new Proxy(inner, {
+      get(target, prop, receiver) {
+        if (prop === "child") {
+          return (bindings: pino.Bindings) => wrap(target.child(bindings));
+        }
+        if (prop === "debug") {
+          return (obj: unknown, msg?: string) => {
+            if (
+              msg === "unprocessable update" &&
+              connectedAtMs > 0 &&
+              Date.now() - connectedAtMs > 10_000 &&
+              obj &&
+              typeof obj === "object"
+            ) {
+              const rec = obj as {
+                id?: string;
+                syncAction?: {
+                  index?: string[];
+                  syncAction?: { value?: { clearChatAction?: unknown } };
+                };
+              };
+              const isClearChat =
+                Boolean(rec.syncAction?.syncAction?.value?.clearChatAction) ||
+                rec.syncAction?.index?.[0] === "clearChat";
+              const targetChatId = rec.id || rec.syncAction?.index?.[1];
+              if (isClearChat && targetChatId && !isIgnoredChatJid(targetChatId)) {
+                const aliases = getLinkedChatJids(targetChatId);
+                void purgeFullChatTrace(aliases.length > 0 ? aliases : [targetChatId], "clear")
+                  .then((res) => {
+                    appLogger.info("ZeroTraceSync", "Cleared chat trace from WhatsApp Clear Chat", {
+                      chatId: sanitizeLogValue(targetChatId, 50),
+                      ...res,
+                    });
+                  })
+                  .catch((err) => {
+                    appLogger.warn("ZeroTraceSync", "Clear Chat purge failed", {
+                      err: String(err),
+                    });
+                  });
+              }
+            }
+          };
+        }
+        const val = Reflect.get(target, prop, receiver);
+        return typeof val === "function" ? val.bind(target) : val;
+      },
+    });
+  return wrap(basePinoLogger);
+}
+
+const logger = createBaileysLogger();
 
 /**
  * Anti-Ban Protected Outgoing WhatsApp Message Dispatcher (with Per-Chat Async Send Mutex + Optional Quoted Reply!)
@@ -301,11 +365,9 @@ async function startWhatsAppWorker() {
   sock.ev.on("chats.upsert", (chats) => {
     for (const ch of chats) {
       if (!ch.id || isIgnoredChatJid(ch.id)) continue;
+      // Register saved names in phonebook only — never create empty 0-message phantom chats!
       if (ch.name && !ch.id.endsWith("@g.us")) {
         registerContactRecord({ id: ch.id, name: ch.name });
-      }
-      if (ch.name) {
-        void upsertChatMeta(ch.id, { name: ch.name, isGroup: ch.id.endsWith("@g.us") }, false);
       }
     }
   });
@@ -319,8 +381,101 @@ async function startWhatsAppWorker() {
           participantJids: [],
           fetchedAt: Date.now(),
         });
-        void upsertChatMeta(g.id, { name: g.subject, isGroup: true }, false);
       }
+    }
+  });
+
+  // 🧹 ZERO-TRACE PRIVACY SYNC:
+  // 1. Delete entire chat ("Delete chat" from WhatsApp chat screen) -> full nuclear wipe!
+  sock.ev.on("chats.delete", async (deletedChatIds) => {
+    for (const rawId of deletedChatIds) {
+      if (!rawId || isIgnoredChatJid(rawId)) continue;
+      const aliases = getLinkedChatJids(rawId);
+      const res = await purgeFullChatTrace(aliases.length > 0 ? aliases : [rawId], "delete");
+      appLogger.info("ZeroTraceSync", "Purged deleted WhatsApp chat", {
+        chatId: sanitizeLogValue(rawId, 50),
+        ...res,
+      });
+    }
+  });
+
+  // 2. Delete single message ("Delete for me") OR bulk clear (`all: true`)
+  sock.ev.on("messages.delete", async (payload) => {
+    try {
+      if ("all" in payload && payload.all && payload.jid) {
+        const aliases = getLinkedChatJids(payload.jid);
+        const res = await purgeFullChatTrace(aliases.length > 0 ? aliases : [payload.jid], "clear");
+        appLogger.info("ZeroTraceSync", "Cleared all messages for chat", {
+          chatId: sanitizeLogValue(payload.jid, 50),
+          ...res,
+        });
+        return;
+      }
+
+      if ("keys" in payload && Array.isArray(payload.keys)) {
+        const byChat = new Map<string, string[]>();
+        for (const k of payload.keys) {
+          if (!k?.id || !k?.remoteJid || isIgnoredChatJid(k.remoteJid)) continue;
+          const normChat = normalizeJid(k.remoteJid);
+          const list = byChat.get(normChat) || [];
+          list.push(k.id);
+          byChat.set(normChat, list);
+        }
+        for (const [cid, msgIds] of byChat.entries()) {
+          const aliases = getLinkedChatJids(cid);
+          const res = await deleteMessagesFromChatStore({
+            chatIds: aliases.length > 0 ? aliases : [cid],
+            messageIds: msgIds,
+          });
+          if (res.historyRemoved > 0 || res.feedRemoved > 0) {
+            appLogger.info("ZeroTraceSync", "Removed deleted message(s)", {
+              chatId: sanitizeLogValue(cid, 50),
+              count: msgIds.length,
+              ...res,
+            });
+          }
+        }
+      }
+    } catch (err) {
+      appLogger.warn("ZeroTraceSync", "messages.delete handler failed", { err: String(err) });
+    }
+  });
+
+  // 3. Delete for everyone (`ProtocolMessage.Type.REVOKE`)
+  sock.ev.on("messages.update", async (updates) => {
+    try {
+      const byChat = new Map<string, string[]>();
+      for (const item of updates) {
+        const isRevoke =
+          item.update?.messageStubType === WAMessageStubType.REVOKE ||
+          item.update?.message === null;
+        if (!isRevoke) continue;
+        const rawChat = item.key?.remoteJid;
+        if (!rawChat || isIgnoredChatJid(rawChat)) continue;
+        const normChat = normalizeJid(rawChat);
+        const ids = [item.key?.id, item.update?.key?.id].filter((x): x is string => Boolean(x));
+        if (ids.length === 0) continue;
+        const list = byChat.get(normChat) || [];
+        list.push(...ids);
+        byChat.set(normChat, list);
+      }
+      for (const [cid, msgIds] of byChat.entries()) {
+        const aliases = getLinkedChatJids(cid);
+        const res = await deleteMessagesFromChatStore({
+          chatIds: aliases.length > 0 ? aliases : [cid],
+          messageIds: msgIds,
+        });
+        if (res.historyRemoved > 0 || res.feedRemoved > 0) {
+          appLogger.info("ZeroTraceSync", "Removed revoked message(s)", {
+            chatId: sanitizeLogValue(cid, 50),
+            ...res,
+          });
+        }
+      }
+    } catch (err) {
+      appLogger.warn("ZeroTraceSync", "messages.update revoke handler failed", {
+        err: String(err),
+      });
     }
   });
 
@@ -350,15 +505,10 @@ async function startWhatsAppWorker() {
           const cid = ch.id;
           if (!cid || isIgnoredChatJid(cid)) continue;
           const isGroup = cid.endsWith("@g.us");
+          // Index contact names only — chats with actual messages are registered by ingestHistoricalBatch!
           if (!isGroup && ch.name) {
             registerContactRecord({ id: cid, name: ch.name });
           }
-          const resolvedName =
-            ch.name ||
-            (isGroup
-              ? groupMetaCache.get(cid)?.name || `Group (${cid.slice(0, 8)})`
-              : resolveSavedDisplayName(cid) || getBareIdFromJid(cid));
-          await upsertChatMeta(cid, { name: resolvedName, isGroup }, false);
         }
       }
       await flushContactBook();
@@ -473,6 +623,10 @@ async function startWhatsAppWorker() {
       }
 
       await hydrateAllParticipatingGroups(sock);
+      const prunedEmpty = await pruneEmptyPhantomChats();
+      if (prunedEmpty > 0) {
+        appLogger.info("IraWorker", "Pruned empty 0-message phantom chats", { count: prunedEmpty });
+      }
       const allMeta = await getAllChatMeta();
 
       await updateWorkerStatus({
