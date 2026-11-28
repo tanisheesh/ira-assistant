@@ -88,9 +88,7 @@ export function computeNextRecurrenceISO(
       case "monthly": {
         const targetYear = next.getUTCFullYear();
         const targetMonth = next.getUTCMonth() + 1;
-        const maxDayInTargetMonth = new Date(
-          Date.UTC(targetYear, targetMonth + 1, 0)
-        ).getUTCDate();
+        const maxDayInTargetMonth = new Date(Date.UTC(targetYear, targetMonth + 1, 0)).getUTCDate();
         next.setUTCDate(1);
         next.setUTCMonth(targetMonth);
         next.setUTCDate(Math.min(originalDay, maxDayInTargetMonth));
@@ -152,9 +150,7 @@ export async function dispatchWhatsAppMessage(payload: {
   return false;
 }
 
-export async function scheduleQStashCallback(
-  reminder: ScheduledReminder
-): Promise<string | null> {
+export async function scheduleQStashCallback(reminder: ScheduledReminder): Promise<string | null> {
   const qstashToken = process.env.QSTASH_TOKEN;
   const appUrl = process.env.NEXT_PUBLIC_APP_URL;
   const bridgeSecret = process.env.BRIDGE_SECRET?.trim();
@@ -169,13 +165,9 @@ export async function scheduleQStashCallback(
     return null;
   }
 
-  const qstashBase = (
-    process.env.QSTASH_URL || "https://qstash.upstash.io"
-  ).replace(/\/$/, "");
+  const qstashBase = (process.env.QSTASH_URL || "https://qstash.upstash.io").replace(/\/$/, "");
   const targetEndpoint = `${appUrl.replace(/\/$/, "")}/api/remind`;
-  const notBeforeUnix = Math.floor(
-    new Date(reminder.triggerAt).getTime() / 1000
-  );
+  const notBeforeUnix = Math.floor(new Date(reminder.triggerAt).getTime() / 1000);
 
   try {
     const res = await fetch(`${qstashBase}/v2/publish/${targetEndpoint}`, {
@@ -244,10 +236,7 @@ export async function fireReminderById(
   }
 
   const occurrenceCount = (reminder.occurrenceCount || 0) + 1;
-  const nextTriggerISO = computeNextRecurrenceISO(
-    reminder.triggerAt,
-    reminder.recurrence
-  );
+  const nextTriggerISO = computeNextRecurrenceISO(reminder.triggerAt, reminder.recurrence);
 
   if (nextTriggerISO) {
     const updated = await updateReminder(reminder.id, {
@@ -327,8 +316,7 @@ export async function cancelFollowUpIfReplied(
       targetBare === bareSender ||
       (targetNameLower.length >= 3 &&
         senderLower.length >= 3 &&
-        (senderLower.includes(targetNameLower) ||
-          targetNameLower.includes(senderLower)));
+        (senderLower.includes(targetNameLower) || targetNameLower.includes(senderLower)));
 
     if (matched) {
       await updateReminderStatus(r.id, "cancelled", {
@@ -352,9 +340,7 @@ export async function cancelFollowUpIfReplied(
  * ☀️ Daily Morning Brief Dispatcher (runs every 60s in Worker):
  * At configured time (default 8:30 AM IST), sends 1 crisp brief to Tanish's Self-Chat.
  */
-export async function checkAndSendMorningBrief(
-  ownerJid?: string | null
-): Promise<boolean> {
+export async function checkAndSendMorningBrief(ownerJid?: string | null): Promise<boolean> {
   if (!ownerJid) return false;
   const settings = await getAssistantSettings();
   if (settings.paused) return false;
@@ -373,9 +359,7 @@ export async function checkAndSendMorningBrief(
     minute: "2-digit",
     hour12: false,
   });
-  const parts = Object.fromEntries(
-    fmt.formatToParts(now).map((p) => [p.type, p.value])
-  );
+  const parts = Object.fromEntries(fmt.formatToParts(now).map((p) => [p.type, p.value]));
   const todayStr = `${parts.year}-${parts.month}-${parts.day}`;
   if (cfg.lastSentDate === todayStr) return false;
 

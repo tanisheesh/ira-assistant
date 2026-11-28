@@ -40,12 +40,7 @@ export interface IncomingWhatsAppMessage {
   isHistoricalCatchup?: boolean;
 }
 
-export type RecurrenceRule =
-  | "none"
-  | "daily"
-  | "weekdays"
-  | "weekly"
-  | "monthly";
+export type RecurrenceRule = "none" | "daily" | "weekdays" | "weekly" | "monthly";
 
 export interface ScheduledReminder {
   id: string;
@@ -133,11 +128,7 @@ export interface MorningBriefConfig {
   lastSentDate?: string | null;
 }
 
-export type MemoryCategory =
-  | "owner_profile"
-  | "people"
-  | "chat_specific"
-  | "general_notes";
+export type MemoryCategory = "owner_profile" | "people" | "chat_specific" | "general_notes";
 
 export interface MemoryNote {
   id: string;

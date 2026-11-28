@@ -44,7 +44,10 @@ const OPENAPI_SPEC = {
   tags: [
     { name: "Health", description: "Runtime liveness and dependency health checks" },
     { name: "Auth", description: "Owner-only Email OTP authentication and session lifecycle" },
-    { name: "Dashboard", description: "Command center state, chat threads, memories, tasks, and controls" },
+    {
+      name: "Dashboard",
+      description: "Command center state, chat threads, memories, tasks, and controls",
+    },
     { name: "Reminders", description: "Scheduled reminder dispatch and QStash callbacks" },
     { name: "Webhook", description: "Incoming WhatsApp command ingestion and simulation" },
   ],

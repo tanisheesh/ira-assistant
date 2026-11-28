@@ -16,9 +16,7 @@ async function runHealthChecks(): Promise<Record<string, CheckResult>> {
     try {
       const pong = await Promise.race([
         redisCommand<string>(["PING"]),
-        new Promise<null>((_, reject) =>
-          setTimeout(() => reject(new Error("timeout")), 2000)
-        ),
+        new Promise<null>((_, reject) => setTimeout(() => reject(new Error("timeout")), 2000)),
       ]);
       checks.redis = pong === "PONG" ? "ok" : "error";
     } catch {

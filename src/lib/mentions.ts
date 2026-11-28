@@ -1,7 +1,4 @@
-import {
-  findContactJidByName,
-  resolveSavedDisplayName,
-} from "./contacts";
+import { findContactJidByName, resolveSavedDisplayName } from "./contacts";
 import { MentionedUser } from "./types";
 
 export function getAssistantName(): string {
@@ -74,14 +71,10 @@ export function parseMentions(
     const jid = normalizeJid(rawJid);
     if (!jid) continue;
     const bareId = getBareIdFromJid(jid);
-    const savedName =
-      resolveSavedDisplayName(jid) ||
-      mentionNames[jid] ||
-      mentionNames[bareId];
+    const savedName = resolveSavedDisplayName(jid) || mentionNames[jid] || mentionNames[bareId];
 
     // Reject weird non-alphabetic pushNames like "?" or lone emojis
-    const cleanSaved =
-      savedName && /[a-zA-Z]/.test(savedName) ? savedName : undefined;
+    const cleanSaved = savedName && /[a-zA-Z]/.test(savedName) ? savedName : undefined;
 
     byJid.set(jid, {
       jid,
@@ -154,12 +147,7 @@ export function formatOutgoingMentions(
   }
 
   // Also scan outgoing LLM text for any `@Name` it mentioned so we resolve & tag them properly too!
-  const extraParsed = parseMentions(
-    formatted,
-    [],
-    extraNameMap,
-    groupParticipantJids
-  );
+  const extraParsed = parseMentions(formatted, [], extraNameMap, groupParticipantJids);
   for (const em of extraParsed) {
     if (!resolvedMap.has(em.jid)) {
       resolvedMap.set(em.jid, em);
@@ -240,10 +228,7 @@ export function appendAssistantSignature(
   return `${clean}\n\n${signature}`;
 }
 
-export function isAssistantOwnOutput(
-  text: string,
-  assistantName = getAssistantName()
-): boolean {
+export function isAssistantOwnOutput(text: string, assistantName = getAssistantName()): boolean {
   if (!text) return false;
   return (
     text.includes(`> Message from ${assistantName}`) ||

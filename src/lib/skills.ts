@@ -38,10 +38,10 @@ export async function fetchGitHubPRStatus(params: {
 
     // Resolve short repo name (e.g. "cluster-admin" or "blitz") against user's accessible repos!
     if (repoFull && !repoFull.includes("/")) {
-      const searchRes = await fetch(
-        `https://api.github.com/user/repos?per_page=100&sort=pushed`,
-        { headers, signal: AbortSignal.timeout(8000) }
-      );
+      const searchRes = await fetch(`https://api.github.com/user/repos?per_page=100&sort=pushed`, {
+        headers,
+        signal: AbortSignal.timeout(8000),
+      });
       if (searchRes.ok) {
         const repos = (await searchRes.json()) as Array<{
           full_name: string;
@@ -139,8 +139,7 @@ export async function fetchGitHubPRStatus(params: {
       return `🐙 *${repoFull}* has zero open PRs right now! ✅`;
     }
     const lines = prs.map(
-      (p) =>
-        `• *#${p.number}* ${p.title} _(${p.user?.login || "?"}${p.draft ? ", draft" : ""})_`
+      (p) => `• *#${p.number}* ${p.title} _(${p.user?.login || "?"}${p.draft ? ", draft" : ""})_`
     );
     return `🐙 *Open PRs in ${repoFull} (${prs.length}):*\n${lines.join("\n")}`;
   } catch (err) {
@@ -213,16 +212,9 @@ export async function buildMorningBriefMessage(): Promise<string> {
   // Highlight most active groups in the last 14 hours
   const cutoff = Date.now() - 14 * 3600_000;
   const activeOvernight = Object.values(chatsMeta)
-    .filter(
-      (c) =>
-        c.isGroup &&
-        c.lastMessageAt &&
-        new Date(c.lastMessageAt).getTime() >= cutoff
-    )
+    .filter((c) => c.isGroup && c.lastMessageAt && new Date(c.lastMessageAt).getTime() >= cutoff)
     .sort(
-      (a, b) =>
-        new Date(b.lastMessageAt || 0).getTime() -
-        new Date(a.lastMessageAt || 0).getTime()
+      (a, b) => new Date(b.lastMessageAt || 0).getTime() - new Date(a.lastMessageAt || 0).getTime()
     )
     .slice(0, 3);
 
@@ -241,17 +233,16 @@ export async function buildMorningBriefMessage(): Promise<string> {
  * 📱 Quick Self-Chat Admin Status Card (`ira status`)
  */
 export async function buildAdminStatusMessage(): Promise<string> {
-  const [ws, settings, focus, reminders, tasks, expenses, memories, chatsMeta] =
-    await Promise.all([
-      getWorkerStatus(),
-      getAssistantSettings(),
-      getFocusMode(),
-      listReminders("all", "pending"),
-      listTasks("all", "pending"),
-      listExpenses("all", "open"),
-      listAllMemories(),
-      getAllChatMeta(),
-    ]);
+  const [ws, settings, focus, reminders, tasks, expenses, memories, chatsMeta] = await Promise.all([
+    getWorkerStatus(),
+    getAssistantSettings(),
+    getFocusMode(),
+    listReminders("all", "pending"),
+    listTasks("all", "pending"),
+    listExpenses("all", "open"),
+    listAllMemories(),
+    getAllChatMeta(),
+  ]);
 
   const antiBan = ws.antiBan || getAntiBanMetrics(settings.paused);
   const contacts = getContactBookStats();

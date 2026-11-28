@@ -110,10 +110,8 @@ export function linkLidAndPhone(lid?: string | null, phoneJid?: string | null) {
   }
 
   // Propagate known saved name across the newly linked pair immediately
-  const lidName =
-    book.names[normLid] || book.names[getBareIdFromJid(normLid)];
-  const pnName =
-    book.names[normPn] || book.names[getBareIdFromJid(normPn)];
+  const lidName = book.names[normLid] || book.names[getBareIdFromJid(normLid)];
+  const pnName = book.names[normPn] || book.names[getBareIdFromJid(normPn)];
   if (pnName && (!lidName || pnName.priority >= lidName.priority)) {
     storeNameKey(normLid, pnName.name, pnName.priority);
     storeNameKey(getBareIdFromJid(normLid), pnName.name, pnName.priority);
@@ -182,9 +180,7 @@ export function registerContactRecord(rec: {
 /**
  * Resolves ANY JID, LID, or bare numeric ID into Tanish's saved phonebook name (if known).
  */
-export function resolveSavedDisplayName(
-  jidOrId?: string | null
-): string | undefined {
+export function resolveSavedDisplayName(jidOrId?: string | null): string | undefined {
   if (!jidOrId) return undefined;
   const norm = jidOrId.includes("@") ? normalizeJid(jidOrId) : jidOrId.trim();
   const bare = getBareIdFromJid(norm);
@@ -194,15 +190,13 @@ export function resolveSavedDisplayName(
 
   const linkedPn = book.lidToJid[norm] || book.lidToJid[bare];
   if (linkedPn) {
-    const found =
-      book.names[linkedPn] || book.names[getBareIdFromJid(linkedPn)];
+    const found = book.names[linkedPn] || book.names[getBareIdFromJid(linkedPn)];
     if (found?.name) return found.name;
   }
 
   const linkedLid = book.jidToLid[norm] || book.jidToLid[bare];
   if (linkedLid) {
-    const found =
-      book.names[linkedLid] || book.names[getBareIdFromJid(linkedLid)];
+    const found = book.names[linkedLid] || book.names[getBareIdFromJid(linkedLid)];
     if (found?.name) return found.name;
   }
 
@@ -235,15 +229,11 @@ export function findContactJidByName(
   };
 
   // 1. Search current group participants FIRST (exact addressing mode guaranteed!)
-  let bestGroup: { jid: string; displayName: string; score: number } | null =
-    null;
+  let bestGroup: { jid: string; displayName: string; score: number } | null = null;
   for (const rawJid of preferredJids) {
     const jid = normalizeJid(rawJid);
     const bare = getBareIdFromJid(jid);
-    const displayName =
-      extraNameMap[jid] ||
-      extraNameMap[bare] ||
-      resolveSavedDisplayName(jid);
+    const displayName = extraNameMap[jid] || extraNameMap[bare] || resolveSavedDisplayName(jid);
     if (!displayName) continue;
     const s = scoreMatch(displayName);
     if (s > 0 && (!bestGroup || s > bestGroup.score)) {
@@ -255,8 +245,7 @@ export function findContactJidByName(
   }
 
   // 2. Fallback: search extraNameMap (stored participantNames in ChatMeta)
-  let bestExtra: { jid: string; displayName: string; score: number } | null =
-    null;
+  let bestExtra: { jid: string; displayName: string; score: number } | null = null;
   for (const [k, v] of Object.entries(extraNameMap)) {
     if (!k.includes("@")) continue;
     const s = scoreMatch(v);
@@ -269,8 +258,7 @@ export function findContactJidByName(
   }
 
   // 3. Fallback: search global saved contact book
-  let bestGlobal: { jid: string; displayName: string; score: number } | null =
-    null;
+  let bestGlobal: { jid: string; displayName: string; score: number } | null = null;
   for (const [k, entry] of Object.entries(book.names)) {
     if (!k.includes("@")) continue;
     const s = scoreMatch(entry.name) + entry.priority;
@@ -314,10 +302,7 @@ export function resolveFormattedPhone(jidOrId?: string | null): string | undefin
 /**
  * Manually sets a saved display name (from Dashboard Rename) with top priority (3).
  */
-export async function setManualContactName(
-  jidOrId: string,
-  displayName: string
-): Promise<void> {
+export async function setManualContactName(jidOrId: string, displayName: string): Promise<void> {
   await loadContactBook(true);
   registerContactRecord({ id: jidOrId, name: displayName });
   await flushContactBook();

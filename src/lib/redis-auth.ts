@@ -105,9 +105,7 @@ export async function useHybridAuthState(
             for (const id in categoryData) {
               const value = categoryData[id];
               const storageKey = `${category}-${id}`;
-              tasks.push(
-                value ? writeData(storageKey, value) : removeData(storageKey)
-              );
+              tasks.push(value ? writeData(storageKey, value) : removeData(storageKey));
             }
           }
           await Promise.all(tasks);
@@ -119,10 +117,7 @@ export async function useHybridAuthState(
     },
     clearSession: async () => {
       memCache.clear();
-      const allKeys = await redisCommand<string[]>([
-        "KEYS",
-        `${REDIS_AUTH_PREFIX}*`,
-      ]);
+      const allKeys = await redisCommand<string[]>(["KEYS", `${REDIS_AUTH_PREFIX}*`]);
       if (Array.isArray(allKeys) && allKeys.length > 0) {
         // Delete in batches of 50 so Redis command stays fast and clean
         for (let i = 0; i < allKeys.length; i += 50) {

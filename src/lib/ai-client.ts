@@ -42,12 +42,7 @@ export function getFastModelName(): string {
 function getGeminiModelChain(): string[] {
   const configured = process.env.GEMINI_MODEL || "gemini-3.8-flash";
   return Array.from(
-    new Set([
-      configured,
-      "gemini-3.8-flash",
-      "gemini-2.5-flash",
-      "gemini-flash-latest",
-    ])
+    new Set([configured, "gemini-3.8-flash", "gemini-2.5-flash", "gemini-flash-latest"])
   );
 }
 
@@ -57,30 +52,18 @@ function getGroqModelChain(mode: "primary" | "fast" | "chat"): string[] {
   const chat = process.env.GROQ_CHAT_MODEL || "openai/gpt-oss-120b";
 
   if (mode === "fast") {
-    return Array.from(
-      new Set([fast, "openai/gpt-oss-20b", primary])
-    );
+    return Array.from(new Set([fast, "openai/gpt-oss-20b", primary]));
   }
 
   if (mode === "chat") {
     // openai/gpt-oss-120b with reasoning_effort="medium" produces vastly cleaner Hinglish & logic than qwen3.8-27b
     return Array.from(
-      new Set([
-        chat,
-        "openai/gpt-oss-120b",
-        "openai/gpt-oss-20b",
-        "qwen/qwen3.8-27b",
-      ])
+      new Set([chat, "openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"])
     );
   }
 
   return Array.from(
-    new Set([
-      primary,
-      "openai/gpt-oss-120b",
-      "openai/gpt-oss-20b",
-      "qwen/qwen3.8-27b",
-    ])
+    new Set([primary, "openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"])
   );
 }
 
@@ -183,10 +166,7 @@ async function callGeminiRaw(
 
       if (!res.ok) {
         const errText = await res.text();
-        console.warn(
-          `[IraAI] Gemini ${model} HTTP ${res.status}:`,
-          errText.slice(0, 200)
-        );
+        console.warn(`[IraAI] Gemini ${model} HTTP ${res.status}:`, errText.slice(0, 200));
         continue;
       }
 
@@ -223,9 +203,7 @@ async function callGroqRaw(
     return null;
   }
 
-  const baseUrl = (
-    process.env.AI_BASE_URL || "https://api.groq.com/openai/v1"
-  ).replace(/\/$/, "");
+  const baseUrl = (process.env.AI_BASE_URL || "https://api.groq.com/openai/v1").replace(/\/$/, "");
   const models = getGroqModelChain(options.mode || "primary");
 
   for (const model of models) {
@@ -244,17 +222,10 @@ async function callGroqRaw(
 
       if (isReasoningGptOss) {
         // Use "medium" reasoning for conversational chat so wit, logic & Hinglish flow stay razor-sharp (~450ms)
-        bodyPayload.reasoning_effort =
-          options.mode === "chat" && !jsonMode ? "medium" : "low";
-        bodyPayload.max_completion_tokens = Math.max(
-          options.maxTokens ?? 1400,
-          1400
-        );
+        bodyPayload.reasoning_effort = options.mode === "chat" && !jsonMode ? "medium" : "low";
+        bodyPayload.max_completion_tokens = Math.max(options.maxTokens ?? 1400, 1400);
       } else if (isQwen) {
-        bodyPayload.max_completion_tokens = Math.max(
-          options.maxTokens ?? 1200,
-          900
-        );
+        bodyPayload.max_completion_tokens = Math.max(options.maxTokens ?? 1200, 900);
       } else {
         bodyPayload.max_tokens = options.maxTokens ?? 1024;
       }
@@ -271,10 +242,7 @@ async function callGroqRaw(
 
       if (!res.ok) {
         const errText = await res.text();
-        console.warn(
-          `[IraAI] Groq ${model} HTTP ${res.status}:`,
-          errText.slice(0, 220)
-        );
+        console.warn(`[IraAI] Groq ${model} HTTP ${res.status}:`, errText.slice(0, 220));
         continue;
       }
 
@@ -352,16 +320,15 @@ export async function transcribeAudioWithGroqWhisper(
   const apiKey = process.env.GROQ_API_KEY || process.env.AI_API_KEY;
   if (!apiKey || apiKey.includes("your_groq_api_key")) return null;
 
-  const baseUrl = (
-    process.env.AI_BASE_URL || "https://api.groq.com/openai/v1"
-  ).replace(/\/$/, "");
+  const baseUrl = (process.env.AI_BASE_URL || "https://api.groq.com/openai/v1").replace(/\/$/, "");
 
   try {
-    const ext = mimeType.includes("mp4") || mimeType.includes("m4a")
-      ? "m4a"
-      : mimeType.includes("mpeg") || mimeType.includes("mp3")
-        ? "mp3"
-        : "ogg";
+    const ext =
+      mimeType.includes("mp4") || mimeType.includes("m4a")
+        ? "m4a"
+        : mimeType.includes("mpeg") || mimeType.includes("mp3")
+          ? "mp3"
+          : "ogg";
 
     const form = new FormData();
     const blob = new Blob([new Uint8Array(audioBuffer)], { type: mimeType });
@@ -458,9 +425,10 @@ export async function analyzeImageWithVision(params: {
   // 2. Fallback: Groq OpenAI-compatible vision models (if available)
   const groqKey = process.env.GROQ_API_KEY || process.env.AI_API_KEY;
   if (groqKey && !groqKey.includes("your_groq_api_key")) {
-    const baseUrl = (
-      process.env.AI_BASE_URL || "https://api.groq.com/openai/v1"
-    ).replace(/\/$/, "");
+    const baseUrl = (process.env.AI_BASE_URL || "https://api.groq.com/openai/v1").replace(
+      /\/$/,
+      ""
+    );
     for (const model of ["qwen/qwen3.8-27b", "meta-llama/llama-4-scout-17b-16e-instruct"]) {
       try {
         const res = await fetch(`${baseUrl}/chat/completions`, {

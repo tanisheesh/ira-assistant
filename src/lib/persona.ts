@@ -1,10 +1,6 @@
 import { callAIJson } from "./ai-client";
 import { getAssistantName, getOwnerName, isAssistantOwnOutput } from "./mentions";
-import {
-  appendStyleSample,
-  getPersonaProfile,
-  savePersonaProfile,
-} from "./store";
+import { appendStyleSample, getPersonaProfile, savePersonaProfile } from "./store";
 import { ChatHistoryEntry, ChatMeta, PersonaProfile } from "./types";
 
 const FIRST_ANALYSIS_THRESHOLD = 5;
@@ -31,10 +27,7 @@ export function isGoodStyleSample(text: string): boolean {
   return true;
 }
 
-export async function captureOwnerStyleSample(
-  text: string,
-  isGroup: boolean
-): Promise<void> {
+export async function captureOwnerStyleSample(text: string, isGroup: boolean): Promise<void> {
   if (!isGoodStyleSample(text)) return;
 
   try {
@@ -80,20 +73,14 @@ export async function ingestBulkStyleSamples(
   return { added, profile };
 }
 
-export async function analyzeAndUpdateVoiceDna(
-  force = false
-): Promise<PersonaProfile> {
+export async function analyzeAndUpdateVoiceDna(force = false): Promise<PersonaProfile> {
   const profile = await getPersonaProfile(true);
-  const cleanSamples = profile.styleSamples.filter(
-    (s) => !PROFANITY_RX.test(s.text)
-  );
+  const cleanSamples = profile.styleSamples.filter((s) => !PROFANITY_RX.test(s.text));
   if (cleanSamples.length < 3) {
     return profile;
   }
 
-  const threshold = profile.lastAnalyzedAt
-    ? SUBSEQUENT_ANALYSIS_EVERY_N
-    : FIRST_ANALYSIS_THRESHOLD;
+  const threshold = profile.lastAnalyzedAt ? SUBSEQUENT_ANALYSIS_EVERY_N : FIRST_ANALYSIS_THRESHOLD;
 
   if (!force && profile.samplesSinceAnalysis < threshold) {
     return profile;
@@ -155,7 +142,9 @@ export function detectGroupVibe(params: {
 
   if (params.chatMeta?.tone === "professional") return "work_startup";
 
-  const combined = `${params.chatName || ""} ${params.chatMeta?.historySummary || ""} ${(params.recentChat || [])
+  const combined = `${params.chatName || ""} ${params.chatMeta?.historySummary || ""} ${(
+    params.recentChat || []
+  )
     .slice(-10)
     .map((m) => m.text)
     .join(" ")}`.toLowerCase();
@@ -229,9 +218,5 @@ ${vibeRules}
 
 ${ownerName.toUpperCase()}'S NATURAL VIBE (absorb rhythm/Hinglish flow without copying slurs):
 ${persona.voiceDna}
-${
-  cleanSamples
-    ? `\nSAMPLE CADENCE FROM ${ownerName.toUpperCase()}:\n${cleanSamples}`
-    : ""
-}`;
+${cleanSamples ? `\nSAMPLE CADENCE FROM ${ownerName.toUpperCase()}:\n${cleanSamples}` : ""}`;
 }
