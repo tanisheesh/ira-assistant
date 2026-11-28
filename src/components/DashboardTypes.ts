@@ -1,0 +1,106 @@
+export interface DashboardState {
+  ownerEmail?: string;
+  config: {
+    assistantName: string;
+    ownerName: string;
+    timezone: string;
+    groqConfigured: boolean;
+    groqModel: string;
+    groqFastModel: string;
+    redisConfigured: boolean;
+    qstashConfigured: boolean;
+  };
+  settings: {
+    paused: boolean;
+    updatedAt: string;
+  };
+  antiBan: {
+    paused: boolean;
+    sentLastMinute: number;
+    sentLastHour: number;
+    maxPerMinute: number;
+    maxPerHour: number;
+    chatCooldownMs: number;
+    circuitTripped: boolean;
+    lastSendAt: string | null;
+    workerLockOwner: string | null;
+  };
+  workerStatus: {
+    state: "connected" | "connecting" | "qr_ready" | "disconnected" | "standby";
+    qrDataUrl?: string | null;
+    ownerJid?: string | null;
+    ownerName?: string | null;
+    lastHeartbeat: string;
+    uptimeSeconds: number;
+    reconnectCount?: number;
+  };
+  chatsMeta: Record<
+    string,
+    {
+      chatId: string;
+      name: string;
+      isGroup: boolean;
+      tone: "auto" | "casual" | "professional";
+      updatedAt: string;
+    }
+  >;
+  persona: {
+    voiceDna: string;
+    defaultTone: "casual" | "professional";
+    styleSamples: Array<{
+      text: string;
+      capturedAt: string;
+      chatType: "group" | "dm";
+    }>;
+    samplesSinceAnalysis: number;
+    lastAnalyzedAt: string | null;
+    customRules: string[];
+  };
+  reminders: Array<{
+    id: string;
+    chatId: string;
+    chatName?: string;
+    targetChatName?: string;
+    triggerAt: string;
+    recurrence: "none" | "daily" | "weekdays" | "weekly" | "monthly";
+    taskDescription: string;
+    reminderMessage: string;
+    mentionedJids: string[];
+    status: "pending" | "sent" | "cancelled" | "failed";
+  }>;
+  tasks: Array<{
+    id: string;
+    title: string;
+    chatName?: string;
+    assigneeName?: string;
+    status: "pending" | "done";
+    createdAt: string;
+  }>;
+  memories: Array<{
+    id: string;
+    category: "owner_profile" | "people" | "chat_specific" | "general_notes";
+    key: string;
+    content: string;
+    personName?: string;
+    source: "explicit" | "auto";
+    tags: string[];
+  }>;
+  logs: Array<{
+    id: string;
+    timestamp: string;
+    type: string;
+    chatId: string;
+    chatName?: string;
+    input?: string;
+    output: string;
+    latencyMs?: number;
+  }>;
+}
+
+export type NavSection =
+  | "overview"
+  | "reminders"
+  | "tasks"
+  | "memory"
+  | "voice"
+  | "shield";

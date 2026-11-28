@@ -1,15 +1,58 @@
 @import "tailwindcss";
 
-:root {
-  --bg-dark: #0b141a;
-  --panel-dark: #111b21;
-  --bubble-out: #005c4b;
-  --bubble-in: #202c33;
-  --emerald-accent: #00a884;
+@theme inline {
+  --font-sans: var(--font-sans), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-serif: var(--font-serif), Georgia, "Times New Roman", serif;
+  --font-mono: var(--font-mono), ui-monospace, SFMono-Regular, monospace;
 }
 
+:root {
+  --canvas: #0d0c0b;
+  --surface: #151311;
+  --surface-raised: #1c1916;
+  --ink: #f5f2ec;
+  --ink-muted: #9b948a;
+  --accent: #e8925a;
+  --accent-soft: rgba(232, 146, 90, 0.14);
+  --hairline: rgba(245, 242, 236, 0.08);
+}
+
+html,
 body {
-  background-color: #0b141a;
-  color: #e9edef;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  background-color: var(--canvas);
+  color: var(--ink);
+  overflow-x: hidden;
+}
+
+@keyframes ira-breathe {
+  0%,
+  100% {
+    transform: translateY(0px) scale(1);
+  }
+  50% {
+    transform: translateY(-5px) scale(1.012);
+  }
+}
+
+.animate-ira-breathe {
+  animation: ira-breathe 6.5s ease-in-out infinite;
+}
+
+/* Restrained custom scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(245, 242, 236, 0.12);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(245, 242, 236, 0.24);
 }

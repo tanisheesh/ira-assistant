@@ -5,216 +5,100 @@ import {
   Activity,
   Bell,
   Brain,
-  CheckCircle2,
+  Check,
   Clock,
-  Cpu,
   Fingerprint,
-  KeyRound,
   ListTodo,
-  Lock,
   LogOut,
-  Mail,
-  MessageSquare,
-  PauseCircle,
+  Pause,
   Play,
-  PlayCircle,
   Plus,
-  QrCode,
   RefreshCw,
   Repeat,
   Send,
   Shield,
-  ShieldAlert,
-  ShieldCheck,
   Sliders,
-  Sparkles,
   Trash2,
-  Zap,
 } from "lucide-react";
+import { DashboardState, NavSection } from "@/components/DashboardTypes";
+import { IraCharacter3D } from "@/components/IraCharacter3D";
+import { LoginGate } from "@/components/LoginGate";
 
-interface WebChatMessage {
+interface WebReply {
   id: string;
-  fromMe: boolean;
-  isIraReply?: boolean;
-  text: string;
-  time: string;
+  prompt: string;
+  reply: string;
   latencyMs?: number;
-}
-
-interface DashboardState {
-  ownerEmail?: string;
-  config: {
-    assistantName: string;
-    ownerName: string;
-    timezone: string;
-    groqConfigured: boolean;
-    groqModel: string;
-    groqFastModel: string;
-    redisConfigured: boolean;
-    qstashConfigured: boolean;
-  };
-  settings: {
-    paused: boolean;
-    updatedAt: string;
-  };
-  antiBan: {
-    paused: boolean;
-    sentLastMinute: number;
-    sentLastHour: number;
-    maxPerMinute: number;
-    maxPerHour: number;
-    chatCooldownMs: number;
-    circuitTripped: boolean;
-    lastSendAt: string | null;
-    workerLockOwner: string | null;
-  };
-  workerStatus: {
-    state: "connected" | "connecting" | "qr_ready" | "disconnected" | "standby";
-    qrDataUrl?: string | null;
-    ownerJid?: string | null;
-    ownerName?: string | null;
-    lastHeartbeat: string;
-    uptimeSeconds: number;
-    reconnectCount?: number;
-  };
-  chatsMeta: Record<
-    string,
-    {
-      chatId: string;
-      name: string;
-      isGroup: boolean;
-      tone: "auto" | "casual" | "professional";
-      updatedAt: string;
-    }
-  >;
-  persona: {
-    voiceDna: string;
-    defaultTone: "casual" | "professional";
-    styleSamples: Array<{
-      text: string;
-      capturedAt: string;
-      chatType: "group" | "dm";
-    }>;
-    samplesSinceAnalysis: number;
-    lastAnalyzedAt: string | null;
-    customRules: string[];
-  };
-  reminders: Array<{
-    id: string;
-    chatId: string;
-    chatName?: string;
-    targetChatName?: string;
-    triggerAt: string;
-    recurrence: "none" | "daily" | "weekdays" | "weekly" | "monthly";
-    taskDescription: string;
-    reminderMessage: string;
-    mentionedJids: string[];
-    status: "pending" | "sent" | "cancelled" | "failed";
-  }>;
-  tasks: Array<{
-    id: string;
-    title: string;
-    chatName?: string;
-    assigneeName?: string;
-    status: "pending" | "done";
-    createdAt: string;
-  }>;
-  memories: Array<{
-    id: string;
-    category: "owner_profile" | "people" | "chat_specific" | "general_notes";
-    key: string;
-    content: string;
-    personName?: string;
-    source: "explicit" | "auto";
-    tags: string[];
-  }>;
-  logs: Array<{
-    id: string;
-    timestamp: string;
-    type: string;
-    chatId: string;
-    chatName?: string;
-    input?: string;
-    output: string;
-    latencyMs?: number;
-  }>;
+  time: string;
 }
 
 function formatUptime(sec?: number): string {
   if (!sec || sec < 0) return "0m";
   const hrs = Math.floor(sec / 3600);
   const mins = Math.floor((sec % 3600) / 60);
-  if (hrs >= 24) {
-    const days = Math.floor(hrs / 24);
-    return `${days}d ${hrs % 24}h`;
-  }
+  if (hrs >= 24) return `${Math.floor(hrs / 24)}d ${hrs % 24}h`;
   if (hrs > 0) return `${hrs}h ${mins}m`;
   return `${mins}m`;
 }
 
-function renderFormattedText(raw: string) {
-  const lines = raw.split("\n");
-  return lines.map((line, i) => {
+function getTimeGreeting(): string {
+  const hr = new Date().getHours();
+  if (hr < 12) return "Good morning";
+  if (hr < 17) return "Good afternoon";
+  return "Good evening";
+}
+
+function renderMessageBody(raw: string) {
+  return raw.split("\n").map((line, i) => {
     if (line.trim().startsWith(">")) {
-      const quoteContent = line.replace(/^>\s*/, "");
       return (
         <div
           key={i}
-          className="mt-2 border-l-4 border-[#00a884] bg-black/25 px-2.5 py-1 text-xs italic text-emerald-300/90 rounded-r"
+          className="mt-2.5 pl-3 border-l-2 border-[#E8925A]/70 text-[11px] font-mono text-[#9B948A]"
         >
-          {quoteContent}
+          {line.replace(/^>\s*/, "")}
         </div>
       );
     }
     return (
-      <p key={i} className="leading-relaxed min-h-[1.05rem] break-words">
+      <p key={i} className="leading-relaxed min-h-[1rem] break-words">
         {line}
       </p>
     );
   });
 }
 
-export default function IraDashboardPage() {
-  // Owner-Only Email Login Gate
+export default function IraAppPage() {
+  // Auth state
   const [authChecking, setAuthChecking] = useState(true);
   const [authenticated, setAuthenticated] = useState(false);
   const [ownerEmail, setOwnerEmail] = useState<string | null>(null);
-  const [loginEmail, setLoginEmail] = useState("");
-  const [loginCode, setLoginCode] = useState("");
-  const [otpStep, setOtpStep] = useState<"email" | "code">("email");
-  const [authLoading, setAuthLoading] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
-  const [authInfo, setAuthInfo] = useState<string | null>(null);
 
+  // Dashboard state
   const [data, setData] = useState<DashboardState | null>(null);
-  const [leftTab, setLeftTab] = useState<"activity" | "chats" | "console">(
-    "activity"
-  );
-  const [activeTab, setActiveTab] = useState<
-    "reminders" | "tasks" | "memories" | "persona" | "shield"
-  >("reminders");
-
-  // Private Web Console (talks directly to Ira's real brain without sending fake group messages)
-  const [consoleInput, setConsoleInput] = useState("");
-  const [consoleSending, setConsoleSending] = useState(false);
-  const [consoleMessages, setConsoleMessages] = useState<WebChatMessage[]>([]);
+  const [section, setSection] = useState<NavSection>("overview");
   const [firingId, setFiringId] = useState<string | null>(null);
 
-  // Persona tab state
-  const [voiceDnaDraft, setVoiceDnaDraft] = useState("");
-  const [voiceDnaDirty, setVoiceDnaDirty] = useState(false);
-  const [sampleBatchText, setSampleBatchText] = useState("");
-  const [personaBusy, setPersonaBusy] = useState(false);
+  // Quick private Ask Ira prompt bar on Overview
+  const [promptInput, setPromptInput] = useState("");
+  const [thinking, setThinking] = useState(false);
+  const [webReplies, setWebReplies] = useState<WebReply[]>([]);
 
-  // Memory tab state
-  const [memCategoryFilter, setMemCategoryFilter] = useState<string>("all");
-  const [newMemKey, setNewMemKey] = useState("");
-  const [newMemContent, setNewMemContent] = useState("");
-  const [newMemCategory, setNewMemCategory] = useState<
+  // Voice DNA & Sample Trainer state
+  const [voiceDraft, setVoiceDraft] = useState("");
+  const [voiceDirty, setVoiceDirty] = useState(false);
+  const [sampleBatch, setSampleBatch] = useState("");
+  const [voiceBusy, setVoiceBusy] = useState(false);
+
+  // Memory Vault state
+  const [memFilter, setMemFilter] = useState<string>("all");
+  const [memKey, setMemKey] = useState("");
+  const [memContent, setMemContent] = useState("");
+  const [memCategory, setMemCategory] = useState<
     "owner_profile" | "people" | "chat_specific" | "general_notes"
   >("owner_profile");
 
-  const consoleEndRef = useRef<HTMLDivElement | null>(null);
+  const streamEndRef = useRef<HTMLDivElement | null>(null);
 
   const fetchDashboard = async () => {
     try {
@@ -227,187 +111,38 @@ export default function IraDashboardPage() {
       const json = await res.json();
       if (json.ok) {
         setData(json);
-        if (!voiceDnaDirty && json.persona?.voiceDna) {
-          setVoiceDnaDraft(json.persona.voiceDna);
+        if (!voiceDirty && json.persona?.voiceDna) {
+          setVoiceDraft(json.persona.voiceDna);
         }
       }
     } catch (err) {
-      console.error("Failed to fetch dashboard:", err);
+      console.error("Dashboard poll error:", err);
     }
   };
 
   useEffect(() => {
-    const checkSession = async () => {
+    const check = async () => {
       try {
         const res = await fetch("/api/auth/me");
         const json = await res.json();
         if (json.authenticated) {
           setAuthenticated(true);
           setOwnerEmail(json.email || null);
-        } else {
-          setAuthenticated(false);
         }
-      } catch {
-        setAuthenticated(false);
       } finally {
         setAuthChecking(false);
       }
     };
-    checkSession();
+    check();
   }, []);
 
   useEffect(() => {
     if (!authenticated) return;
     fetchDashboard();
-    const timer = setInterval(fetchDashboard, 4000);
-    return () => clearInterval(timer);
+    const t = setInterval(fetchDashboard, 4500);
+    return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authenticated]);
-
-  useEffect(() => {
-    consoleEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [consoleMessages]);
-
-  const handleRequestOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!loginEmail.trim() || authLoading) return;
-    setAuthLoading(true);
-    setAuthError(null);
-    setAuthInfo(null);
-    try {
-      const res = await fetch("/api/auth/request-otp", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: loginEmail.trim() }),
-      });
-      const json = await res.json();
-      if (!res.ok || !json.ok) {
-        setAuthError(json.message || "Access denied.");
-      } else {
-        setAuthInfo(json.message);
-        setOtpStep("code");
-      }
-    } catch {
-      setAuthError("Network error. Please try again.");
-    } finally {
-      setAuthLoading(false);
-    }
-  };
-
-  const handleVerifyOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!loginCode.trim() || authLoading) return;
-    setAuthLoading(true);
-    setAuthError(null);
-    try {
-      const res = await fetch("/api/auth/verify-otp", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: loginEmail.trim(),
-          code: loginCode.trim(),
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok || !json.ok) {
-        setAuthError(json.message || "Invalid login code.");
-      } else {
-        setAuthenticated(true);
-        setOwnerEmail(json.email || loginEmail.trim());
-        setLoginCode("");
-        setOtpStep("email");
-      }
-    } catch {
-      setAuthError("Verification failed. Please try again.");
-    } finally {
-      setAuthLoading(false);
-    }
-  };
-
-  const handleLogout = async () => {
-    await fetch("/api/auth/logout", { method: "POST" });
-    setAuthenticated(false);
-    setOwnerEmail(null);
-    setData(null);
-  };
-
-  const handleSendConsolePrompt = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const raw = consoleInput.trim();
-    if (!raw || consoleSending) return;
-
-    const assistantName = data?.config?.assistantName || "Ira";
-    // Automatically prefix wake word in the private web console if user omitted it
-    const textWithWake = new RegExp(`^[@/]?${assistantName}\\b`, "i").test(raw)
-      ? raw
-      : `${assistantName} ${raw}`;
-
-    const nowTime = new Date().toLocaleTimeString([], {
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-
-    setConsoleMessages((prev) => [
-      ...prev,
-      { id: `u_${Date.now()}`, fromMe: true, text: raw, time: nowTime },
-    ]);
-    setConsoleInput("");
-    setConsoleSending(true);
-
-    try {
-      const ownerJid = data?.workerStatus?.ownerJid || "web_console@local";
-      const res = await fetch("/api/webhook", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          chatId: ownerJid,
-          chatName: "Private Web Console",
-          isGroup: false,
-          senderJid: ownerJid,
-          senderName: data?.config?.ownerName || "Tanish",
-          ownerJid,
-          fromMe: true,
-          text: textWithWake,
-          mentionedJids: [],
-          simulateOnly: true,
-        }),
-      });
-      const result = await res.json();
-      if (result.triggered && result.replyText) {
-        setConsoleMessages((prev) => [
-          ...prev,
-          {
-            id: `ira_${Date.now()}`,
-            fromMe: false,
-            isIraReply: true,
-            text: result.replyText,
-            time: new Date().toLocaleTimeString([], {
-              hour: "2-digit",
-              minute: "2-digit",
-            }),
-            latencyMs: result.latencyMs,
-          },
-        ]);
-      }
-      await fetchDashboard();
-    } finally {
-      setConsoleSending(false);
-    }
-  };
-
-  const handleFireReminderNow = async (reminderId: string) => {
-    setFiringId(reminderId);
-    try {
-      await fetch("/api/remind", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ reminderId }),
-      });
-      await fetchDashboard();
-    } finally {
-      setFiringId(null);
-    }
-  };
 
   const patchDashboard = async (
     type: string,
@@ -421,760 +156,716 @@ export default function IraDashboardPage() {
     await fetchDashboard();
   };
 
-  const handleSavePersona = async () => {
-    setPersonaBusy(true);
+  const handleLogout = async () => {
+    await fetch("/api/auth/logout", { method: "POST" });
+    setAuthenticated(false);
+    setOwnerEmail(null);
+    setData(null);
+  };
+
+  const handleAskIra = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const raw = promptInput.trim();
+    if (!raw || thinking) return;
+
+    const assistantName = data?.config?.assistantName || "Ira";
+    const fullText = new RegExp(`^[@/]?${assistantName}\\b`, "i").test(raw)
+      ? raw
+      : `${assistantName} ${raw}`;
+
+    setPromptInput("");
+    setThinking(true);
     try {
-      await patchDashboard("update_persona", {
-        payload: { voiceDna: voiceDnaDraft },
+      const ownerJid = data?.workerStatus?.ownerJid || "web_console@local";
+      const res = await fetch("/api/webhook", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          chatId: ownerJid,
+          chatName: "Private Console",
+          isGroup: false,
+          senderJid: ownerJid,
+          senderName: data?.config?.ownerName || "Tanish",
+          ownerJid,
+          fromMe: true,
+          text: fullText,
+          mentionedJids: [],
+          simulateOnly: true,
+        }),
       });
-      setVoiceDnaDirty(false);
+      const json = await res.json();
+      if (json.triggered && json.replyText) {
+        setWebReplies((prev) => [
+          {
+            id: `w_${Date.now()}`,
+            prompt: raw,
+            reply: json.replyText,
+            latencyMs: json.latencyMs,
+            time: new Date().toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+            }),
+          },
+          ...prev,
+        ]);
+      }
+      await fetchDashboard();
     } finally {
-      setPersonaBusy(false);
+      setThinking(false);
     }
   };
 
-  const handleTrainSamples = async () => {
-    if (!sampleBatchText.trim()) return;
-    setPersonaBusy(true);
+  const handleFireReminder = async (id: string) => {
+    setFiringId(id);
     try {
-      await patchDashboard("train_style_samples", {
-        payload: { samplesText: sampleBatchText },
+      await fetch("/api/remind", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reminderId: id }),
       });
-      setSampleBatchText("");
-      setVoiceDnaDirty(false);
+      await fetchDashboard();
     } finally {
-      setPersonaBusy(false);
+      setFiringId(null);
     }
   };
 
   const handleAddMemory = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newMemKey.trim() || !newMemContent.trim()) return;
+    if (!memKey.trim() || !memContent.trim()) return;
     await patchDashboard("add_memory", {
       payload: {
-        category: newMemCategory,
-        key: newMemKey.trim(),
-        content: newMemContent.trim(),
+        category: memCategory,
+        key: memKey.trim(),
+        content: memContent.trim(),
       },
     });
-    setNewMemKey("");
-    setNewMemContent("");
+    setMemKey("");
+    setMemContent("");
   };
+
+  const handleSaveVoice = async () => {
+    setVoiceBusy(true);
+    try {
+      await patchDashboard("update_persona", {
+        payload: { voiceDna: voiceDraft },
+      });
+      setVoiceDirty(false);
+    } finally {
+      setVoiceBusy(false);
+    }
+  };
+
+  const handleTrainSamples = async () => {
+    if (!sampleBatch.trim()) return;
+    setVoiceBusy(true);
+    try {
+      await patchDashboard("train_style_samples", {
+        payload: { samplesText: sampleBatch },
+      });
+      setSampleBatch("");
+      setVoiceDirty(false);
+    } finally {
+      setVoiceBusy(false);
+    }
+  };
+
+  if (authChecking) {
+    return (
+      <div className="min-h-screen bg-[#0D0C0B] flex items-center justify-center">
+        <div className="flex items-center gap-3 font-mono text-xs text-[#9B948A]">
+          <span className="h-2 w-2 rounded-full bg-[#E8925A] animate-pulse" />
+          <span>Loading Ira...</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (!authenticated) {
+    return (
+      <LoginGate
+        imageSrc="/ira-hero.png"
+        onAuthenticated={(email) => {
+          setOwnerEmail(email);
+          setAuthenticated(true);
+        }}
+      />
+    );
+  }
+
+  const isPaused = Boolean(data?.settings?.paused);
+  const isConnected = data?.workerStatus?.state === "connected";
+  const iraMood = thinking
+    ? "thinking"
+    : isPaused
+      ? "paused"
+      : isConnected
+        ? "online"
+        : data?.workerStatus?.state === "qr_ready"
+          ? "qr_ready"
+          : "offline";
 
   const pendingReminders =
     data?.reminders.filter((r) => r.status === "pending") || [];
+  const pendingTasks =
+    data?.tasks.filter((t) => t.status === "pending") || [];
   const filteredMemories =
     data?.memories.filter(
-      (m) => memCategoryFilter === "all" || m.category === memCategoryFilter
+      (m) => memFilter === "all" || m.category === memFilter
     ) || [];
   const chatsList = Object.values(data?.chatsMeta || {}).sort(
     (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
   );
-  const isPaused = Boolean(data?.settings?.paused);
-  const isConnected = data?.workerStatus?.state === "connected";
 
-  // Loading session check
-  if (authChecking) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-[#0b141a] text-[#8696a0]">
-        <div className="flex items-center gap-3 text-sm">
-          <Sparkles className="h-5 w-5 text-[#00a884] animate-pulse" />
-          <span>Verifying owner session...</span>
-        </div>
-      </div>
-    );
-  }
-
-  // Owner-Only Email Login Gate
-  if (!authenticated) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-[#0b141a] p-6">
-        <div className="w-full max-w-md rounded-2xl border border-[#222e35] bg-[#111b21] p-7 shadow-2xl space-y-6">
-          <div className="flex flex-col items-center text-center space-y-2.5">
-            <div className="h-12 w-12 rounded-2xl bg-gradient-to-br from-[#00a884] to-[#005c4b] flex items-center justify-center shadow-lg shadow-[#00a884]/25">
-              <Lock className="h-6 w-6 text-white" />
-            </div>
-            <div>
-              <h1 className="text-xl font-bold text-white">
-                Ira Command Center
-              </h1>
-              <p className="text-xs text-[#8696a0] mt-1">
-                Private Owner-Only Access • Verified via Email OTP
-              </p>
-            </div>
-          </div>
-
-          {authError && (
-            <div className="rounded-xl bg-rose-950/50 border border-rose-700/50 px-3.5 py-2.5 text-xs text-rose-200">
-              {authError}
-            </div>
-          )}
-
-          {authInfo && (
-            <div className="rounded-xl bg-emerald-950/50 border border-emerald-700/50 px-3.5 py-2.5 text-xs text-emerald-200">
-              {authInfo}
-            </div>
-          )}
-
-          {otpStep === "email" ? (
-            <form onSubmit={handleRequestOtp} className="space-y-4">
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-[#d1d7db] flex items-center gap-1.5">
-                  <Mail className="h-3.5 w-3.5 text-[#00a884]" />
-                  Owner Email Address
-                </label>
-                <input
-                  type="email"
-                  required
-                  autoFocus
-                  value={loginEmail}
-                  onChange={(e) => setLoginEmail(e.target.value)}
-                  placeholder="Enter your authorized email..."
-                  className="w-full bg-[#202c33] text-sm text-white placeholder-[#8696a0] px-4 py-3 rounded-xl border border-[#2a3942] focus:outline-none focus:border-[#00a884]"
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={authLoading || !loginEmail.trim()}
-                className="w-full bg-[#00a884] hover:bg-[#029072] disabled:opacity-50 text-[#0b141a] font-semibold py-3 rounded-xl text-sm transition cursor-pointer"
-              >
-                {authLoading ? "Sending 6-digit code..." : "Send Email Login Code"}
-              </button>
-            </form>
-          ) : (
-            <form onSubmit={handleVerifyOtp} className="space-y-4">
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-[#d1d7db] flex items-center gap-1.5">
-                  <KeyRound className="h-3.5 w-3.5 text-[#00a884]" />
-                  6-Digit Login Code (sent to {loginEmail})
-                </label>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={6}
-                  required
-                  autoFocus
-                  value={loginCode}
-                  onChange={(e) =>
-                    setLoginCode(e.target.value.replace(/\D/g, "").slice(0, 6))
-                  }
-                  placeholder="000000"
-                  className="w-full bg-[#202c33] text-center text-2xl tracking-[0.35em] font-bold text-[#00a884] placeholder-[#8696a0]/40 px-4 py-3 rounded-xl border border-[#2a3942] focus:outline-none focus:border-[#00a884]"
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={authLoading || loginCode.length !== 6}
-                className="w-full bg-[#00a884] hover:bg-[#029072] disabled:opacity-50 text-[#0b141a] font-semibold py-3 rounded-xl text-sm transition cursor-pointer"
-              >
-                {authLoading ? "Verifying..." : "Unlock Ira Dashboard"}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setOtpStep("email");
-                  setLoginCode("");
-                  setAuthError(null);
-                  setAuthInfo(null);
-                }}
-                className="w-full text-xs text-[#8696a0] hover:text-white py-1 cursor-pointer"
-              >
-                ← Change email or request a new code
-              </button>
-            </form>
-          )}
-
-          <div className="pt-2 border-t border-[#222e35] text-center text-[11px] text-[#8696a0]">
-            Protected by HttpOnly HMAC Session • Strict Email Allowlist • 30-day persistence
-          </div>
-        </div>
-      </div>
-    );
-  }
+  const navItems: Array<{
+    id: NavSection;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    badge?: number;
+  }> = [
+    { id: "overview", label: "Overview", icon: Activity },
+    {
+      id: "reminders",
+      label: "Reminders",
+      icon: Bell,
+      badge: pendingReminders.length || undefined,
+    },
+    {
+      id: "tasks",
+      label: "Tasks",
+      icon: ListTodo,
+      badge: pendingTasks.length || undefined,
+    },
+    {
+      id: "memory",
+      label: "Memory",
+      icon: Brain,
+      badge: data?.memories?.length || undefined,
+    },
+    { id: "voice", label: "Voice", icon: Fingerprint },
+    { id: "shield", label: "Shield", icon: Shield },
+  ];
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#0b141a] text-[#e9edef]">
-      {/* Top Navbar */}
-      <header className="border-b border-[#222e35] bg-[#111b21] px-6 py-3.5 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-[#00a884] to-[#005c4b] flex items-center justify-center shadow-lg shadow-[#00a884]/20">
-            <Sparkles className="h-5 w-5 text-white" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-lg font-bold tracking-tight text-white">
-                {data?.config?.assistantName || "Ira"} — Command Center
-              </h1>
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#00a884]/15 px-2.5 py-0.5 text-xs font-medium text-[#00a884] border border-[#00a884]/30">
-                <Lock className="h-3 w-3" /> {data?.config?.ownerName || "Tanish"} Only
-              </span>
-              {isPaused && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/20 px-2.5 py-0.5 text-xs font-semibold text-rose-300 border border-rose-500/40">
-                  <PauseCircle className="h-3 w-3" /> PAUSED
-                </span>
-              )}
+    <div className="min-h-screen bg-[#0D0C0B] text-[#F5F2EC] flex flex-col lg:flex-row">
+      {/* ============================================================
+          DESKTOP PERSISTENT LEFT COMPANION RAIL
+         ============================================================ */}
+      <aside className="hidden lg:flex lg:flex-col lg:w-[292px] lg:shrink-0 border-r border-[#F5F2EC]/8 bg-[#0D0C0B] sticky top-0 h-screen p-5 justify-between overflow-y-auto">
+        <div className="space-y-6">
+          {/* Interactive 3D Ira Companion Portrait */}
+          <div className="space-y-3">
+            <IraCharacter3D
+              variant="companion"
+              status={iraMood}
+              imageSrc="/ira-companion.png"
+              statusLabel={
+                thinking
+                  ? "Thinking..."
+                  : isPaused
+                    ? "Paused"
+                    : isConnected
+                      ? `Online · ${formatUptime(data?.workerStatus?.uptimeSeconds)}`
+                      : data?.workerStatus?.state === "qr_ready"
+                        ? "Scan QR to Link"
+                        : "Connecting"
+              }
+            />
+
+            <div className="flex items-center justify-between px-1">
+              <div>
+                <div className="font-serif text-xl leading-none text-[#F5F2EC]">
+                  Ira
+                </div>
+                <div className="text-[11px] font-mono text-[#9B948A] mt-1">
+                  {data?.config?.ownerName || "Tanish"}&apos;s Assistant
+                </div>
+              </div>
+              <button
+                onClick={() =>
+                  patchDashboard("toggle_pause", {
+                    payload: { paused: !isPaused },
+                  })
+                }
+                title={isPaused ? "Resume Ira" : "Pause Ira (Kill Switch)"}
+                className={`h-8 px-3 rounded-full text-xs font-medium flex items-center gap-1.5 border transition cursor-pointer ${
+                  isPaused
+                    ? "border-[#4ADE80]/30 bg-[#4ADE80]/10 text-[#4ADE80] hover:bg-[#4ADE80]/20"
+                    : "border-[#F5F2EC]/12 bg-[#151311] text-[#9B948A] hover:text-[#F5F2EC] hover:border-[#F5F2EC]/25"
+                }`}
+              >
+                {isPaused ? (
+                  <>
+                    <Play className="h-3 w-3 fill-current" /> Resume
+                  </>
+                ) : (
+                  <>
+                    <Pause className="h-3 w-3" /> Pause
+                  </>
+                )}
+              </button>
             </div>
-            <p className="text-xs text-[#8696a0]">
-              {isConnected
-                ? `Connected to ${data?.workerStatus?.ownerName || "WhatsApp"} (${data?.workerStatus?.ownerJid?.split("@")[0]}) • Uptime ${formatUptime(data?.workerStatus?.uptimeSeconds)}`
-                : "24/7 Personal WhatsApp AI • Full Context • Style Cloning • Anti-Ban Shield"}
-            </p>
+          </div>
+
+          {/* Primary Navigation */}
+          <nav className="space-y-1">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = section === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => setSection(item.id)}
+                  className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm transition cursor-pointer ${
+                    active
+                      ? "bg-[#151311] text-[#F5F2EC] font-medium border border-[#F5F2EC]/10"
+                      : "text-[#9B948A] hover:text-[#F5F2EC] hover:bg-[#151311]/50 border border-transparent"
+                  }`}
+                >
+                  <span className="flex items-center gap-3">
+                    <Icon
+                      className={`h-4 w-4 ${
+                        active ? "text-[#E8925A]" : "text-[#9B948A]"
+                      }`}
+                    />
+                    <span>{item.label}</span>
+                  </span>
+                  {item.badge !== undefined && (
+                    <span
+                      className={`text-[11px] font-mono px-2 py-0.5 rounded-full ${
+                        active
+                          ? "bg-[#E8925A]/15 text-[#E8925A]"
+                          : "bg-[#F5F2EC]/6 text-[#9B948A]"
+                      }`}
+                    >
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Footer Session Info */}
+        <div className="pt-4 border-t border-[#F5F2EC]/8 flex items-center justify-between gap-2 px-1">
+          <div className="min-w-0">
+            <div className="text-xs text-[#F5F2EC] truncate">
+              {ownerEmail || "Owner"}
+            </div>
+            <div className="text-[10px] font-mono text-[#9B948A]">
+              {data?.config?.groqModel || "gpt-oss-120b"}
+            </div>
+          </div>
+          <button
+            onClick={handleLogout}
+            title="Sign out"
+            className="p-2 rounded-lg text-[#9B948A] hover:text-[#F5F2EC] hover:bg-[#151311] transition cursor-pointer"
+          >
+            <LogOut className="h-4 w-4" />
+          </button>
+        </div>
+      </aside>
+
+      {/* ============================================================
+          MOBILE / TABLET STICKY TOP BAR
+         ============================================================ */}
+      <header className="lg:hidden sticky top-0 z-30 bg-[#0D0C0B]/90 backdrop-blur-xl border-b border-[#F5F2EC]/8 px-4 py-3 flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <IraCharacter3D
+            variant="mini"
+            status={iraMood}
+            imageSrc="/ira-companion.png"
+          />
+          <div>
+            <div className="font-serif text-xl leading-none text-[#F5F2EC]">
+              Ira
+            </div>
+            <div className="text-[10px] font-mono text-[#9B948A] mt-0.5">
+              {isPaused
+                ? "Paused"
+                : isConnected
+                  ? `Online · ${formatUptime(data?.workerStatus?.uptimeSeconds)}`
+                  : "WhatsApp"}
+            </div>
           </div>
         </div>
 
-        {/* Status Controls */}
-        <div className="flex flex-wrap items-center gap-2.5 text-xs">
+        <div className="flex items-center gap-2">
           <button
             onClick={() =>
-              patchDashboard("toggle_pause", { payload: { paused: !isPaused } })
+              patchDashboard("toggle_pause", {
+                payload: { paused: !isPaused },
+              })
             }
-            className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 border font-medium transition cursor-pointer ${
+            className={`px-3 py-1.5 rounded-full text-xs font-medium border cursor-pointer ${
               isPaused
-                ? "bg-emerald-950/60 border-emerald-600/60 text-emerald-300 hover:bg-emerald-900/60"
-                : "bg-rose-950/40 border-rose-700/50 text-rose-300 hover:bg-rose-950/70"
+                ? "border-[#4ADE80]/30 bg-[#4ADE80]/10 text-[#4ADE80]"
+                : "border-[#F5F2EC]/12 bg-[#151311] text-[#9B948A]"
             }`}
           >
-            {isPaused ? (
-              <>
-                <PlayCircle className="h-3.5 w-3.5" /> Resume Ira
-              </>
-            ) : (
-              <>
-                <PauseCircle className="h-3.5 w-3.5" /> Kill Switch
-              </>
-            )}
+            {isPaused ? "Resume" : "Pause"}
           </button>
-
-          <div className="hidden md:flex items-center gap-1.5 rounded-lg px-3 py-1.5 border bg-emerald-950/40 border-emerald-700/50 text-emerald-300">
-            <Cpu className="h-3.5 w-3.5" />
-            <span>{data?.config?.groqModel || "openai/gpt-oss-120b"}</span>
-          </div>
-
-          <button
-            onClick={() => setActiveTab("shield")}
-            className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 border transition cursor-pointer ${
-              isConnected
-                ? "bg-emerald-950/40 border-emerald-700/50 text-emerald-300"
-                : data?.workerStatus?.state === "qr_ready"
-                  ? "bg-sky-950/40 border-sky-700/50 text-sky-300 animate-pulse"
-                  : "bg-[#202c33] border-[#2a3942] text-[#8696a0]"
-            }`}
-          >
-            <Shield className="h-3.5 w-3.5" />
-            <span>
-              {isConnected
-                ? "WhatsApp Live"
-                : data?.workerStatus?.state === "qr_ready"
-                  ? "Scan QR Code"
-                  : data?.workerStatus?.state || "Connecting..."}
-            </span>
-          </button>
-
           <button
             onClick={handleLogout}
-            title={ownerEmail ? `Signed in as ${ownerEmail}` : "Sign out"}
-            className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 border border-[#2a3942] bg-[#202c33] hover:bg-[#2a3942] text-[#d1d7db] transition cursor-pointer"
+            aria-label="Logout"
+            className="p-2 rounded-full border border-[#F5F2EC]/10 text-[#9B948A]"
           >
             <LogOut className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Logout</span>
           </button>
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className="flex-1 max-w-[1650px] w-full mx-auto p-6 space-y-5">
-        {/* Live QR Banner (only shown if WhatsApp needs linking!) */}
-        {!isConnected && data?.workerStatus?.state === "qr_ready" && data.workerStatus.qrDataUrl && (
-          <div className="rounded-2xl border border-sky-700/50 bg-[#111b21] p-5 flex flex-col sm:flex-row items-center gap-6 shadow-xl">
-            <div className="bg-white p-3 rounded-xl shrink-0">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={data.workerStatus.qrDataUrl}
-                alt="WhatsApp QR Code"
-                className="w-44 h-44"
-              />
-            </div>
-            <div className="space-y-2 text-sm">
-              <div className="text-xs font-bold uppercase tracking-wider text-sky-300">
-                Link Your WhatsApp Account
+      {/* ============================================================
+          MAIN CONTENT STAGE (Generous Breathable Layout)
+         ============================================================ */}
+      <main className="flex-1 min-w-0 pb-24 lg:pb-12">
+        <div className="max-w-4xl mx-auto px-5 sm:px-8 lg:px-12 py-8 lg:py-12 space-y-10">
+          {/* QR Banner whenever WhatsApp needs linking */}
+          {!isConnected &&
+            data?.workerStatus?.state === "qr_ready" &&
+            data.workerStatus.qrDataUrl && (
+              <div className="rounded-2xl border border-[#E8925A]/30 bg-[#151311] p-6 flex flex-col sm:flex-row items-center gap-6">
+                <div className="bg-white p-3 rounded-xl shrink-0">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={data.workerStatus.qrDataUrl}
+                    alt="WhatsApp QR Code"
+                    className="w-40 h-40"
+                  />
+                </div>
+                <div className="space-y-1.5 text-center sm:text-left">
+                  <p className="font-mono text-[11px] uppercase tracking-wider text-[#E8925A]">
+                    Link WhatsApp
+                  </p>
+                  <h2 className="font-serif text-2xl text-[#F5F2EC]">
+                    Scan once to connect Ira 24/7
+                  </h2>
+                  <p className="text-xs text-[#9B948A] leading-relaxed">
+                    WhatsApp → Linked Devices → Link a Device. Session persists
+                    in Upstash Redis across restarts.
+                  </p>
+                </div>
               </div>
-              <h2 className="text-lg font-bold text-white">
-                Scan this QR code from your phone to activate Ira 24/7
-              </h2>
-              <p className="text-xs text-[#8696a0] leading-relaxed">
-                Open <strong>WhatsApp → Linked Devices → Link a Device</strong> and scan. Once linked, your session is permanently saved in Upstash Redis — you won&apos;t have to scan again!
-              </p>
-            </div>
-          </div>
-        )}
+            )}
 
-        {/* Top 4 Live Telemetry KPI Cards */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="rounded-xl border border-[#222e35] bg-[#111b21] p-4">
-            <div className="text-[11px] uppercase tracking-wider text-[#8696a0] flex items-center justify-between">
-              <span>WhatsApp Bridge</span>
-              <Activity className="h-3.5 w-3.5 text-[#00a884]" />
-            </div>
-            <div className="mt-1.5 text-lg font-bold text-white flex items-center gap-2">
-              <span
-                className={`h-2.5 w-2.5 rounded-full ${
-                  isConnected ? "bg-emerald-400" : "bg-amber-400"
-                }`}
-              />
-              {isConnected ? "Online 24/7" : data?.workerStatus?.state || "Offline"}
-            </div>
-            <div className="text-[11px] text-[#8696a0] mt-0.5">
-              Uptime: {formatUptime(data?.workerStatus?.uptimeSeconds)} • Active Chats: {chatsList.length}
-            </div>
-          </div>
+          {/* ========================================================
+              SECTION 1: OVERVIEW (Greeting + Live Activity + Ask Ira)
+             ======================================================== */}
+          {section === "overview" && (
+            <div className="space-y-10">
+              {/* Mobile Ira 3D Companion Card */}
+              <div className="lg:hidden flex items-center gap-4 p-4 rounded-2xl border border-[#F5F2EC]/8 bg-[#151311]">
+                <div className="w-20 shrink-0">
+                  <IraCharacter3D
+                    variant="companion"
+                    status={iraMood}
+                    hideOverlay
+                    imageSrc="/ira-companion.png"
+                  />
+                </div>
+                <div className="space-y-1 min-w-0">
+                  <p className="font-mono text-[10px] uppercase tracking-widest text-[#E8925A]">
+                    {getTimeGreeting()}, {data?.config?.ownerName || "Tanish"}
+                  </p>
+                  <h1 className="font-serif text-2xl leading-tight text-[#F5F2EC]">
+                    {isPaused
+                      ? "Ira is resting."
+                      : isConnected
+                        ? "Ira is listening on WhatsApp."
+                        : "Ira is standing by."}
+                  </h1>
+                  <p className="text-xs text-[#9B948A]">
+                    {pendingReminders.length} reminders ·{" "}
+                    {data?.memories?.length || 0} memories · Shield active
+                  </p>
+                </div>
+              </div>
 
-          <div className="rounded-xl border border-[#222e35] bg-[#111b21] p-4">
-            <div className="text-[11px] uppercase tracking-wider text-[#8696a0] flex items-center justify-between">
-              <span>Pending Reminders</span>
-              <Bell className="h-3.5 w-3.5 text-amber-400" />
-            </div>
-            <div className="mt-1.5 text-lg font-bold text-white">
-              {pendingReminders.length}
-            </div>
-            <div className="text-[11px] text-[#8696a0] mt-0.5">
-              Total scheduled: {data?.reminders?.length || 0}
-            </div>
-          </div>
+              {/* Desktop Editorial Hero Header */}
+              <div className="hidden lg:flex items-end justify-between gap-6 border-b border-[#F5F2EC]/8 pb-8">
+                <div className="space-y-2">
+                  <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#E8925A]">
+                    {getTimeGreeting()}, {data?.config?.ownerName || "Tanish"}
+                  </p>
+                  <h1 className="font-serif text-5xl text-[#F5F2EC] tracking-tight leading-none">
+                    {isPaused ? (
+                      <>
+                        Ira is <span className="italic text-[#9B948A]">paused.</span>
+                      </>
+                    ) : isConnected ? (
+                      <>
+                        Ira is <span className="italic text-[#E8925A]">live</span>{" "}
+                        on your WhatsApp.
+                      </>
+                    ) : (
+                      <>
+                        Ira is <span className="italic text-[#E8925A]">ready.</span>
+                      </>
+                    )}
+                  </h1>
+                </div>
 
-          <div className="rounded-xl border border-[#222e35] bg-[#111b21] p-4">
-            <div className="text-[11px] uppercase tracking-wider text-[#8696a0] flex items-center justify-between">
-              <span>Long-Term Memory</span>
-              <Brain className="h-3.5 w-3.5 text-sky-400" />
-            </div>
-            <div className="mt-1.5 text-lg font-bold text-white">
-              {data?.memories?.length || 0} facts
-            </div>
-            <div className="text-[11px] text-[#8696a0] mt-0.5">
-              Style samples learned: {data?.persona?.styleSamples?.length || 0} / 80
-            </div>
-          </div>
+                {/* Clean Typographic Telemetry Strip (No Box Soup!) */}
+                <div className="flex items-center gap-8 shrink-0">
+                  <div>
+                    <div className="font-serif text-3xl text-[#F5F2EC] leading-none">
+                      {pendingReminders.length}
+                    </div>
+                    <div className="text-[11px] font-mono text-[#9B948A] mt-1">
+                      Reminders
+                    </div>
+                  </div>
+                  <div className="h-8 w-px bg-[#F5F2EC]/10" />
+                  <div>
+                    <div className="font-serif text-3xl text-[#F5F2EC] leading-none">
+                      {data?.memories?.length || 0}
+                    </div>
+                    <div className="text-[11px] font-mono text-[#9B948A] mt-1">
+                      Memories
+                    </div>
+                  </div>
+                  <div className="h-8 w-px bg-[#F5F2EC]/10" />
+                  <div>
+                    <div className="font-serif text-3xl text-[#F5F2EC] leading-none">
+                      {data?.antiBan?.sentLastHour ?? 0}
+                      <span className="text-base text-[#9B948A]">
+                        /{data?.antiBan?.maxPerHour ?? 40}
+                      </span>
+                    </div>
+                    <div className="text-[11px] font-mono text-[#9B948A] mt-1">
+                      Hourly Safe Cap
+                    </div>
+                  </div>
+                </div>
+              </div>
 
-          <div className="rounded-xl border border-[#222e35] bg-[#111b21] p-4">
-            <div className="text-[11px] uppercase tracking-wider text-[#8696a0] flex items-center justify-between">
-              <span>Anti-Ban Shield</span>
-              <ShieldCheck className="h-3.5 w-3.5 text-[#00a884]" />
-            </div>
-            <div className="mt-1.5 text-lg font-bold text-emerald-300">
-              {data?.antiBan?.circuitTripped ? "Cooldown" : "Protected"}
-            </div>
-            <div className="text-[11px] text-[#8696a0] mt-0.5">
-              {data?.antiBan?.sentLastMinute ?? 0}/{data?.antiBan?.maxPerMinute ?? 6} min • {data?.antiBan?.sentLastHour ?? 0}/{data?.antiBan?.maxPerHour ?? 40} hr
-            </div>
-          </div>
-        </div>
+              {/* Direct Private Prompt Bar (Talk to Ira directly) */}
+              <div className="space-y-4">
+                <form
+                  onSubmit={handleAskIra}
+                  className="flex items-center gap-2 rounded-2xl bg-[#151311] border border-[#F5F2EC]/12 focus-within:border-[#E8925A]/70 p-2 pl-4 transition"
+                >
+                  <input
+                    type="text"
+                    value={promptInput}
+                    onChange={(e) => setPromptInput(e.target.value)}
+                    placeholder="Ask Ira directly (e.g. list reminders, yaad rakhna..., add task...)"
+                    className="flex-1 bg-transparent text-sm text-[#F5F2EC] placeholder-[#9B948A]/60 focus:outline-none py-2"
+                  />
+                  <button
+                    type="submit"
+                    disabled={thinking || !promptInput.trim()}
+                    className="rounded-xl bg-[#F5F2EC] hover:bg-[#E8925A] text-[#0D0C0B] font-semibold text-xs px-4 py-2.5 flex items-center gap-1.5 disabled:opacity-35 transition cursor-pointer shrink-0"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    <span>{thinking ? "Thinking" : "Ask"}</span>
+                  </button>
+                </form>
 
-        {/* Main 12-Col Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* LEFT 7 COLS: Live WhatsApp Activity + Active Chats Tone Control + Direct Private Console */}
-          <section className="lg:col-span-7 flex flex-col rounded-2xl border border-[#222e35] bg-[#111b21] overflow-hidden shadow-2xl">
-            <div className="grid grid-cols-3 bg-[#202c33] border-b border-[#2a3942] text-xs font-medium">
-              <button
-                onClick={() => setLeftTab("activity")}
-                className={`py-3.5 flex items-center justify-center gap-1.5 border-b-2 transition cursor-pointer ${
-                  leftTab === "activity"
-                    ? "border-[#00a884] text-[#00a884] bg-[#111b21]/60"
-                    : "border-transparent text-[#8696a0] hover:text-white"
-                }`}
-              >
-                <Activity className="h-4 w-4" />
-                <span>Live Activity ({data?.logs?.length || 0})</span>
-              </button>
+                {webReplies.length > 0 && (
+                  <div className="space-y-3">
+                    {webReplies.slice(0, 4).map((w) => (
+                      <div
+                        key={w.id}
+                        className="rounded-2xl bg-[#151311] border border-[#F5F2EC]/8 p-4 flex items-start gap-3.5"
+                      >
+                        <IraCharacter3D
+                          variant="mini"
+                          status="online"
+                          imageSrc="/ira-companion.png"
+                        />
+                        <div className="flex-1 min-w-0 space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs text-[#9B948A] truncate">
+                              You: {w.prompt}
+                            </span>
+                            <span className="font-mono text-[10px] text-[#9B948A] shrink-0">
+                              {w.latencyMs ? `${w.latencyMs}ms · ` : ""}
+                              {w.time}
+                            </span>
+                          </div>
+                          <div className="text-sm text-[#F5F2EC]">
+                            {renderMessageBody(w.reply)}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
 
-              <button
-                onClick={() => setLeftTab("chats")}
-                className={`py-3.5 flex items-center justify-center gap-1.5 border-b-2 transition cursor-pointer ${
-                  leftTab === "chats"
-                    ? "border-[#00a884] text-[#00a884] bg-[#111b21]/60"
-                    : "border-transparent text-[#8696a0] hover:text-white"
-                }`}
-              >
-                <Sliders className="h-4 w-4" />
-                <span>WhatsApp Chats ({chatsList.length})</span>
-              </button>
-
-              <button
-                onClick={() => setLeftTab("console")}
-                className={`py-3.5 flex items-center justify-center gap-1.5 border-b-2 transition cursor-pointer ${
-                  leftTab === "console"
-                    ? "border-[#00a884] text-[#00a884] bg-[#111b21]/60"
-                    : "border-transparent text-[#8696a0] hover:text-white"
-                }`}
-              >
-                <MessageSquare className="h-4 w-4" />
-                <span>Ask Ira (Web)</span>
-              </button>
-            </div>
-
-            {/* LEFT TAB 1: REAL LIVE WHATSAPP ACTIVITY LOGS */}
-            {leftTab === "activity" && (
-              <div className="flex-1 p-5 overflow-y-auto max-h-[600px] min-h-[440px] space-y-3">
+              {/* Real-Time WhatsApp Stream */}
+              <div className="space-y-4">
                 <div className="flex items-center justify-between">
-                  <h2 className="text-xs font-semibold uppercase tracking-wider text-[#8696a0]">
-                    Real-Time WhatsApp Commands & Actions
+                  <h2 className="font-mono text-xs uppercase tracking-[0.18em] text-[#9B948A]">
+                    Live WhatsApp Activity
                   </h2>
                   <button
                     onClick={fetchDashboard}
-                    className="text-xs text-[#00a884] flex items-center gap-1 hover:underline cursor-pointer"
+                    className="text-xs font-mono text-[#9B948A] hover:text-[#F5F2EC] flex items-center gap-1.5 cursor-pointer"
                   >
-                    <RefreshCw className="h-3 w-3" /> Refresh
+                    <RefreshCw className="h-3 w-3" /> Sync
                   </button>
                 </div>
 
-                {(!data?.logs || data.logs.length === 0) && (
-                  <div className="rounded-2xl border border-[#222e35] bg-[#182229] p-6 space-y-4">
-                    <div className="flex items-center gap-2 text-emerald-300 text-sm font-semibold">
-                      <Sparkles className="h-4 w-4" />
-                      <span>Ira is live and listening on your WhatsApp!</span>
-                    </div>
-                    <p className="text-xs text-[#8696a0] leading-relaxed">
-                      Every real command you type in any WhatsApp Group, DM, or &quot;Message Yourself&quot; will appear here in real time. Try messaging yourself on WhatsApp right now:
+                {(!data?.logs || data.logs.length === 0) ? (
+                  <div className="rounded-2xl border border-[#F5F2EC]/8 bg-[#151311]/70 p-6 sm:p-8 space-y-4">
+                    <p className="font-serif text-2xl text-[#F5F2EC]">
+                      Waiting for your first WhatsApp command.
                     </p>
-                    <div className="space-y-2 text-xs font-mono">
-                      <div className="bg-[#0b141a] border border-[#222e35] rounded-lg px-3 py-2 text-emerald-300">
-                        Ira remind me in 2 mins to test notification
+                    <p className="text-sm text-[#9B948A] leading-relaxed max-w-xl">
+                      Open any WhatsApp group, DM, or &quot;Message Yourself&quot; and
+                      start a message with{" "}
+                      <span className="font-mono text-[#E8925A]">Ira</span>.
+                      Every action, reminder, and learned fact streams here live.
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 font-mono text-xs">
+                      <div className="rounded-xl bg-[#0D0C0B] border border-[#F5F2EC]/8 px-3.5 py-2.5 text-[#F5F2EC]/85">
+                        Ira remind me in 2 mins to test
                       </div>
-                      <div className="bg-[#0b141a] border border-[#222e35] rounded-lg px-3 py-2 text-emerald-300">
-                        Ira yaad rakhna meri bike ka number MH12... hai
-                      </div>
-                      <div className="bg-[#0b141a] border border-[#222e35] rounded-lg px-3 py-2 text-emerald-300">
+                      <div className="rounded-xl bg-[#0D0C0B] border border-[#F5F2EC]/8 px-3.5 py-2.5 text-[#F5F2EC]/85">
                         Ira summarize this group
                       </div>
                     </div>
                   </div>
-                )}
-
-                {data?.logs?.map((log) => (
-                  <div
-                    key={log.id}
-                    className="rounded-xl border border-[#222e35] bg-[#182229] p-4 space-y-2"
-                  >
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <div className="flex items-center gap-2">
-                        <span className="text-[10px] uppercase font-bold px-2 py-0.5 rounded-full bg-[#00a884]/15 text-[#00a884] border border-[#00a884]/30">
-                          {log.type.replace("_", " ")}
-                        </span>
-                        <span className="text-xs font-semibold text-white">
-                          {log.chatName || log.chatId}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2 text-[11px] text-[#8696a0]">
-                        {log.latencyMs !== undefined && (
-                          <span className="text-emerald-300 flex items-center gap-0.5">
-                            <Zap className="h-3 w-3" /> {log.latencyMs}ms
+                ) : (
+                  <div className="divide-y divide-[#F5F2EC]/8 border-y border-[#F5F2EC]/8">
+                    {data.logs.slice(0, 20).map((log) => (
+                      <div key={log.id} className="py-5 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div className="flex items-center gap-2.5">
+                            <span className="font-mono text-[10px] uppercase tracking-wider text-[#E8925A]">
+                              {log.type.replace("_", " ")}
+                            </span>
+                            <span className="text-[#9B948A]">·</span>
+                            <span className="text-xs font-medium text-[#F5F2EC]">
+                              {log.chatName || log.chatId}
+                            </span>
+                          </div>
+                          <span className="font-mono text-[11px] text-[#9B948A]">
+                            {log.latencyMs ? `${log.latencyMs}ms · ` : ""}
+                            {new Date(log.timestamp).toLocaleTimeString([], {
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })}
                           </span>
+                        </div>
+                        {log.input && (
+                          <p className="text-xs text-[#9B948A]">
+                            &ldquo;{log.input}&rdquo;
+                          </p>
                         )}
-                        <span>
-                          {new Date(log.timestamp).toLocaleTimeString([], {
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
-                        </span>
+                        <div className="text-sm text-[#F5F2EC]/95 pl-3.5 border-l border-[#F5F2EC]/12">
+                          {renderMessageBody(log.output)}
+                        </div>
                       </div>
-                    </div>
-
-                    {log.input && (
-                      <div className="text-xs text-[#8696a0] bg-[#0b141a]/70 px-3 py-2 rounded-lg border border-[#222e35]">
-                        <span className="text-[#d1d7db] font-medium">You: </span>
-                        {log.input}
-                      </div>
-                    )}
-
-                    <div className="text-xs text-[#e9edef] bg-[#005c4b]/25 px-3 py-2.5 rounded-lg border border-[#00a884]/25">
-                      {renderFormattedText(log.output)}
-                    </div>
+                    ))}
                   </div>
-                ))}
+                )}
+                <div ref={streamEndRef} />
               </div>
-            )}
+            </div>
+          )}
 
-            {/* LEFT TAB 2: REAL WHATSAPP CHATS & PER-CHAT TONE CONTROL */}
-            {leftTab === "chats" && (
-              <div className="flex-1 p-5 overflow-y-auto max-h-[600px] min-h-[440px] space-y-3">
+          {/* ========================================================
+              SECTION 2: REMINDERS
+             ======================================================== */}
+          {section === "reminders" && (
+            <div className="space-y-8">
+              <div className="border-b border-[#F5F2EC]/8 pb-6 flex items-end justify-between gap-4">
                 <div>
-                  <h2 className="text-xs font-semibold uppercase tracking-wider text-[#8696a0]">
-                    Active WhatsApp Groups & DMs — Per-Chat Tone Control
-                  </h2>
-                  <p className="text-[11px] text-[#8696a0] mt-1">
-                    Choose whether Ira speaks Casual Hinglish (your vibe) or Professional English in each group.
+                  <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#E8925A]">
+                    Schedule
+                  </p>
+                  <h1 className="font-serif text-4xl text-[#F5F2EC] mt-1">
+                    Reminders
+                  </h1>
+                </div>
+                <span className="font-mono text-xs text-[#9B948A]">
+                  {pendingReminders.length} pending
+                </span>
+              </div>
+
+              {(!data?.reminders || data.reminders.length === 0) ? (
+                <div className="rounded-2xl border border-[#F5F2EC]/8 bg-[#151311]/70 p-8 text-center space-y-2">
+                  <p className="font-serif text-2xl text-[#F5F2EC]">
+                    No reminders scheduled
+                  </p>
+                  <p className="text-xs text-[#9B948A]">
+                    Message{" "}
+                    <code className="font-mono text-[#E8925A]">
+                      Ira remind @name at 2PM...
+                    </code>{" "}
+                    or{" "}
+                    <code className="font-mono text-[#E8925A]">
+                      Ira har roz subah 9 baje...
+                    </code>{" "}
+                    on WhatsApp.
                   </p>
                 </div>
-
-                {chatsList.length === 0 && (
-                  <div className="rounded-xl border border-[#222e35] bg-[#182229] p-6 text-center text-xs text-[#8696a0]">
-                    As you message in WhatsApp groups/DMs, they will automatically show up here so you can customize each chat&apos;s tone.
-                  </div>
-                )}
-
-                {chatsList.map((chat) => (
-                  <div
-                    key={chat.chatId}
-                    className="rounded-xl border border-[#222e35] bg-[#182229] p-3.5 flex items-center justify-between gap-3"
-                  >
-                    <div className="min-w-0">
-                      <div className="text-sm font-semibold text-white truncate">
-                        {chat.name}
-                      </div>
-                      <div className="text-[11px] text-[#8696a0]">
-                        {chat.isGroup ? "WhatsApp Group" : "Direct Chat"} • Updated{" "}
-                        {new Date(chat.updatedAt).toLocaleTimeString([], {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
-                      </div>
-                    </div>
-                    <select
-                      value={chat.tone}
-                      onChange={(e) =>
-                        patchDashboard("set_chat_tone", {
-                          payload: { chatId: chat.chatId, tone: e.target.value },
-                        })
-                      }
-                      className="bg-[#0b141a] border border-[#2a3942] rounded-lg px-2.5 py-1.5 text-xs text-emerald-300 shrink-0"
-                    >
-                      <option value="auto">Auto</option>
-                      <option value="casual">Casual Hinglish</option>
-                      <option value="professional">Professional</option>
-                    </select>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {/* LEFT TAB 3: DIRECT PRIVATE WEB CONSOLE (NO MOCK DATA!) */}
-            {leftTab === "console" && (
-              <div className="flex-1 flex flex-col max-h-[600px] min-h-[440px]">
-                <div className="flex-1 p-5 space-y-3 overflow-y-auto bg-[#0b141a]/90">
-                  {consoleMessages.length === 0 && (
-                    <div className="rounded-xl border border-[#222e35] bg-[#182229] p-5 text-center space-y-2">
-                      <div className="text-sm font-semibold text-white">
-                        Private Web Console with {data?.config?.assistantName || "Ira"}
-                      </div>
-                      <p className="text-xs text-[#8696a0]">
-                        Manage your real reminders, tasks, and memories directly from here without sending messages to any WhatsApp group.
-                      </p>
-                    </div>
-                  )}
-
-                  {consoleMessages.map((m) => (
+              ) : (
+                <div className="divide-y divide-[#F5F2EC]/8 border-y border-[#F5F2EC]/8">
+                  {data.reminders.map((r) => (
                     <div
-                      key={m.id}
-                      className={`flex flex-col ${
-                        m.fromMe ? "items-end" : "items-start"
-                      }`}
+                      key={r.id}
+                      className="py-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4"
                     >
-                      <div
-                        className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 shadow-md text-sm ${
-                          m.fromMe
-                            ? "bg-[#005c4b] text-[#e9edef] rounded-tr-none"
-                            : "bg-[#202c33] text-[#e9edef] rounded-tl-none ring-1 ring-[#00a884]/40"
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-4 mb-1">
-                          <span className="text-xs font-semibold text-emerald-300">
-                            {m.fromMe
-                              ? data?.config?.ownerName || "Tanish"
-                              : data?.config?.assistantName || "Ira"}
+                      <div className="space-y-1.5 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap font-mono text-[11px]">
+                          <span
+                            className={
+                              r.status === "pending"
+                                ? "text-[#E8925A]"
+                                : r.status === "sent"
+                                  ? "text-[#4ADE80]"
+                                  : "text-[#9B948A]"
+                            }
+                          >
+                            {r.status.toUpperCase()}
                           </span>
-                          {m.latencyMs !== undefined && (
-                            <span className="text-[10px] bg-black/30 px-1.5 py-0.5 rounded text-emerald-300 flex items-center gap-0.5">
-                              <Zap className="h-2.5 w-2.5" /> {m.latencyMs}ms
+                          <span className="text-[#9B948A]">·</span>
+                          <span className="text-[#F5F2EC] flex items-center gap-1">
+                            <Clock className="h-3 w-3 text-[#9B948A]" />
+                            {new Date(r.triggerAt).toLocaleString("en-IN", {
+                              hour: "2-digit",
+                              minute: "2-digit",
+                              day: "numeric",
+                              month: "short",
+                            })}
+                          </span>
+                          {r.recurrence && r.recurrence !== "none" && (
+                            <span className="inline-flex items-center gap-1 text-[#E8925A] bg-[#E8925A]/10 px-2 py-0.5 rounded-full">
+                              <Repeat className="h-2.5 w-2.5" /> {r.recurrence}
+                            </span>
+                          )}
+                          {r.targetChatName && (
+                            <span className="text-[#9B948A]">
+                              → {r.targetChatName}
                             </span>
                           )}
                         </div>
-                        {renderFormattedText(m.text)}
-                        <div className="mt-1 text-right text-[10px] text-[#8696a0]">
-                          {m.time}
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                  <div ref={consoleEndRef} />
-                </div>
-
-                <form
-                  onSubmit={handleSendConsolePrompt}
-                  className="bg-[#202c33] p-3 flex items-center gap-2.5 border-t border-[#2a3942]"
-                >
-                  <input
-                    type="text"
-                    value={consoleInput}
-                    onChange={(e) => setConsoleInput(e.target.value)}
-                    placeholder="Ask Ira anything (e.g. list reminders, show memories, add task...)"
-                    className="flex-1 bg-[#2a3942] text-sm text-white placeholder-[#8696a0] px-4 py-2.5 rounded-xl focus:outline-none focus:ring-1 focus:ring-[#00a884]"
-                  />
-                  <button
-                    type="submit"
-                    disabled={consoleSending || !consoleInput.trim()}
-                    className="bg-[#00a884] hover:bg-[#029072] disabled:opacity-50 text-[#0b141a] font-semibold px-4 py-2.5 rounded-xl flex items-center gap-1.5 text-sm transition cursor-pointer"
-                  >
-                    <Send className="h-4 w-4" />
-                    <span>{consoleSending ? "..." : "Send"}</span>
-                  </button>
-                </form>
-              </div>
-            )}
-          </section>
-
-          {/* RIGHT 5 COLS: Reminders, Tasks, Memory Vault, My Style, Link & Shield */}
-          <section className="lg:col-span-5 flex flex-col rounded-2xl border border-[#222e35] bg-[#111b21] overflow-hidden shadow-2xl">
-            <div className="grid grid-cols-5 bg-[#202c33] border-b border-[#2a3942] text-[11px] font-medium">
-              <button
-                onClick={() => setActiveTab("reminders")}
-                className={`py-3 flex flex-col items-center justify-center gap-1 border-b-2 transition cursor-pointer ${
-                  activeTab === "reminders"
-                    ? "border-[#00a884] text-[#00a884] bg-[#111b21]/50"
-                    : "border-transparent text-[#8696a0] hover:text-white"
-                }`}
-              >
-                <Bell className="h-4 w-4" />
-                <span>Reminders ({pendingReminders.length})</span>
-              </button>
-
-              <button
-                onClick={() => setActiveTab("tasks")}
-                className={`py-3 flex flex-col items-center justify-center gap-1 border-b-2 transition cursor-pointer ${
-                  activeTab === "tasks"
-                    ? "border-[#00a884] text-[#00a884] bg-[#111b21]/50"
-                    : "border-transparent text-[#8696a0] hover:text-white"
-                }`}
-              >
-                <ListTodo className="h-4 w-4" />
-                <span>Tasks ({data?.tasks?.length || 0})</span>
-              </button>
-
-              <button
-                onClick={() => setActiveTab("memories")}
-                className={`py-3 flex flex-col items-center justify-center gap-1 border-b-2 transition cursor-pointer ${
-                  activeTab === "memories"
-                    ? "border-[#00a884] text-[#00a884] bg-[#111b21]/50"
-                    : "border-transparent text-[#8696a0] hover:text-white"
-                }`}
-              >
-                <Brain className="h-4 w-4" />
-                <span>Memory ({data?.memories?.length || 0})</span>
-              </button>
-
-              <button
-                onClick={() => setActiveTab("persona")}
-                className={`py-3 flex flex-col items-center justify-center gap-1 border-b-2 transition cursor-pointer ${
-                  activeTab === "persona"
-                    ? "border-[#00a884] text-[#00a884] bg-[#111b21]/50"
-                    : "border-transparent text-[#8696a0] hover:text-white"
-                }`}
-              >
-                <Fingerprint className="h-4 w-4" />
-                <span>My Style</span>
-              </button>
-
-              <button
-                onClick={() => setActiveTab("shield")}
-                className={`py-3 flex flex-col items-center justify-center gap-1 border-b-2 transition cursor-pointer ${
-                  activeTab === "shield"
-                    ? "border-[#00a884] text-[#00a884] bg-[#111b21]/50"
-                    : "border-transparent text-[#8696a0] hover:text-white"
-                }`}
-              >
-                <QrCode className="h-4 w-4" />
-                <span>Shield</span>
-              </button>
-            </div>
-
-            <div className="flex-1 p-5 overflow-y-auto max-h-[600px] space-y-3">
-              {/* TAB 1: REMINDERS */}
-              {activeTab === "reminders" && (
-                <>
-                  <div className="flex items-center justify-between mb-2">
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-[#8696a0]">
-                      Scheduled & Recurring Reminders
-                    </h3>
-                    <button
-                      onClick={fetchDashboard}
-                      className="text-xs text-[#00a884] flex items-center gap-1 hover:underline cursor-pointer"
-                    >
-                      <RefreshCw className="h-3 w-3" /> Refresh
-                    </button>
-                  </div>
-
-                  {(!data?.reminders || data.reminders.length === 0) && (
-                    <div className="rounded-xl border border-[#222e35] bg-[#182229] p-6 text-center text-xs text-[#8696a0]">
-                      No reminders scheduled yet. Type{" "}
-                      <code className="text-emerald-300">
-                        Ira remind @someone at 2PM...
-                      </code>{" "}
-                      in any WhatsApp group or DM.
-                    </div>
-                  )}
-
-                  {data?.reminders?.map((r) => (
-                    <div
-                      key={r.id}
-                      className="rounded-xl border border-[#222e35] bg-[#182229] p-4 space-y-2.5"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <div className="flex items-center gap-1.5 mb-1 flex-wrap">
-                            <span
-                              className={`inline-block text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full ${
-                                r.status === "pending"
-                                  ? "bg-amber-500/20 text-amber-300 border border-amber-500/30"
-                                  : r.status === "sent"
-                                    ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
-                                    : "bg-zinc-700/40 text-zinc-400"
-                              }`}
-                            >
-                              {r.status}
-                            </span>
-                            {r.recurrence && r.recurrence !== "none" && (
-                              <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-500/30">
-                                <Repeat className="h-2.5 w-2.5" /> {r.recurrence}
-                              </span>
-                            )}
-                            {r.targetChatName && (
-                              <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#0b141a] text-[#8696a0] border border-[#222e35]">
-                                {r.targetChatName}
-                              </span>
-                            )}
-                          </div>
-                          <h4 className="text-sm font-semibold text-white">
-                            {r.taskDescription}
-                          </h4>
-                        </div>
-                        <span className="text-xs text-[#00a884] font-medium shrink-0 flex items-center gap-1">
-                          <Clock className="h-3 w-3" />
-                          {new Date(r.triggerAt).toLocaleTimeString([], {
-                            hour: "2-digit",
-                            minute: "2-digit",
-                          })}
-                        </span>
-                      </div>
-
-                      <div className="rounded-lg bg-[#0b141a] p-2.5 text-xs text-[#d1d7db] border border-[#222e35]">
-                        {r.reminderMessage}
+                        <h3 className="text-base font-medium text-[#F5F2EC]">
+                          {r.taskDescription}
+                        </h3>
+                        <p className="text-xs text-[#9B948A] leading-relaxed">
+                          {r.reminderMessage}
+                        </p>
                       </div>
 
                       {r.status === "pending" && (
-                        <div className="flex items-center justify-end gap-2 pt-1">
+                        <div className="flex items-center gap-2 shrink-0">
                           <button
                             disabled={firingId === r.id}
-                            onClick={() => handleFireReminderNow(r.id)}
-                            className="text-xs bg-[#00a884] hover:bg-[#029072] text-[#0b141a] font-semibold px-3 py-1.5 rounded-lg flex items-center gap-1 cursor-pointer"
+                            onClick={() => handleFireReminder(r.id)}
+                            className="rounded-lg bg-[#F5F2EC] hover:bg-[#E8925A] text-[#0D0C0B] text-xs font-semibold px-3 py-1.5 transition cursor-pointer"
                           >
-                            <Play className="h-3 w-3 fill-current" />{" "}
-                            {firingId === r.id ? "Sending..." : "Send Now"}
+                            {firingId === r.id ? "Sending..." : "Send now"}
                           </button>
                           <button
                             onClick={() =>
                               patchDashboard("cancel_reminder", { id: r.id })
                             }
-                            className="text-xs bg-rose-950/60 hover:bg-rose-900/60 text-rose-200 px-3 py-1.5 rounded-lg border border-rose-800/40 cursor-pointer"
+                            className="rounded-lg border border-[#F5F2EC]/12 hover:border-[#F87171]/50 text-[#9B948A] hover:text-[#FCA5A5] text-xs px-3 py-1.5 transition cursor-pointer"
                           >
                             Cancel
                           </button>
@@ -1182,393 +873,497 @@ export default function IraDashboardPage() {
                       )}
                     </div>
                   ))}
-                </>
+                </div>
               )}
+            </div>
+          )}
 
-              {/* TAB 2: TASKS */}
-              {activeTab === "tasks" && (
-                <>
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-[#8696a0] mb-2">
+          {/* ========================================================
+              SECTION 3: MASTER TASK LIST
+             ======================================================== */}
+          {section === "tasks" && (
+            <div className="space-y-8">
+              <div className="border-b border-[#F5F2EC]/8 pb-6 flex items-end justify-between">
+                <div>
+                  <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#E8925A]">
+                    Execution
+                  </p>
+                  <h1 className="font-serif text-4xl text-[#F5F2EC] mt-1">
                     Master Task List
-                  </h3>
-                  {(!data?.tasks || data.tasks.length === 0) && (
-                    <div className="rounded-xl border border-[#222e35] bg-[#182229] p-6 text-center text-xs text-[#8696a0]">
-                      No tasks yet. Type{" "}
-                      <code className="text-emerald-300">
-                        Ira add task ...
-                      </code>{" "}
-                      in any chat.
-                    </div>
-                  )}
-                  {data?.tasks?.map((t) => (
+                  </h1>
+                </div>
+                <span className="font-mono text-xs text-[#9B948A]">
+                  {pendingTasks.length} open
+                </span>
+              </div>
+
+              {(!data?.tasks || data.tasks.length === 0) ? (
+                <div className="rounded-2xl border border-[#F5F2EC]/8 bg-[#151311]/70 p-8 text-center space-y-2">
+                  <p className="font-serif text-2xl text-[#F5F2EC]">
+                    All clear
+                  </p>
+                  <p className="text-xs text-[#9B948A]">
+                    Type{" "}
+                    <code className="font-mono text-[#E8925A]">
+                      Ira add task ...
+                    </code>{" "}
+                    in any WhatsApp chat to track items here.
+                  </p>
+                </div>
+              ) : (
+                <div className="divide-y divide-[#F5F2EC]/8 border-y border-[#F5F2EC]/8">
+                  {data.tasks.map((t) => (
                     <div
                       key={t.id}
-                      className="rounded-xl border border-[#222e35] bg-[#182229] p-3.5 flex items-center justify-between gap-3"
+                      className="py-4 flex items-center justify-between gap-4"
                     >
                       <button
                         onClick={() => patchDashboard("toggle_task", { id: t.id })}
-                        className="flex items-center gap-3 text-left flex-1 cursor-pointer"
+                        className="flex items-start gap-3.5 text-left flex-1 cursor-pointer group"
                       >
-                        <CheckCircle2
-                          className={`h-5 w-5 shrink-0 ${
+                        <span
+                          className={`mt-0.5 h-5 w-5 rounded-md border flex items-center justify-center shrink-0 transition ${
                             t.status === "done"
-                              ? "text-[#00a884]"
-                              : "text-[#8696a0]"
+                              ? "bg-[#E8925A] border-[#E8925A] text-[#0D0C0B]"
+                              : "border-[#F5F2EC]/25 group-hover:border-[#E8925A]"
                           }`}
-                        />
+                        >
+                          {t.status === "done" && <Check className="h-3.5 w-3.5" />}
+                        </span>
                         <div>
                           <p
-                            className={`text-sm font-medium ${
+                            className={`text-sm ${
                               t.status === "done"
-                                ? "line-through text-[#8696a0]"
-                                : "text-white"
+                                ? "line-through text-[#9B948A]"
+                                : "text-[#F5F2EC]"
                             }`}
                           >
                             {t.title}
                           </p>
-                          <div className="flex items-center gap-2 text-[11px] text-[#8696a0]">
+                          <div className="flex items-center gap-2 mt-0.5 text-[11px] font-mono text-[#9B948A]">
                             {t.assigneeName && (
-                              <span className="text-[#53bdeb]">
+                              <span className="text-[#E8925A]">
                                 @{t.assigneeName}
                               </span>
                             )}
-                            {t.chatName && <span>• {t.chatName}</span>}
+                            {t.chatName && <span>{t.chatName}</span>}
                           </div>
                         </div>
                       </button>
+
                       <button
                         onClick={() => patchDashboard("delete_task", { id: t.id })}
-                        className="text-[#8696a0] hover:text-rose-400 p-1.5 cursor-pointer"
+                        className="p-2 text-[#9B948A] hover:text-[#FCA5A5] transition cursor-pointer"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
                     </div>
                   ))}
-                </>
+                </div>
               )}
+            </div>
+          )}
 
-              {/* TAB 3: MEMORY VAULT */}
-              {activeTab === "memories" && (
-                <div className="space-y-4">
-                  <form
-                    onSubmit={handleAddMemory}
-                    className="rounded-xl border border-[#222e35] bg-[#182229] p-3.5 space-y-2.5"
+          {/* ========================================================
+              SECTION 4: 3-LAYER MEMORY VAULT
+             ======================================================== */}
+          {section === "memory" && (
+            <div className="space-y-8">
+              <div className="border-b border-[#F5F2EC]/8 pb-6">
+                <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#E8925A]">
+                  Second Brain
+                </p>
+                <h1 className="font-serif text-4xl text-[#F5F2EC] mt-1">
+                  Long-Term Memory
+                </h1>
+              </div>
+
+              {/* Clean Add Memory Strip */}
+              <form
+                onSubmit={handleAddMemory}
+                className="rounded-2xl border border-[#F5F2EC]/10 bg-[#151311] p-4 grid grid-cols-1 sm:grid-cols-12 gap-3"
+              >
+                <select
+                  value={memCategory}
+                  onChange={(e) =>
+                    setMemCategory(
+                      e.target.value as
+                        | "owner_profile"
+                        | "people"
+                        | "chat_specific"
+                        | "general_notes"
+                    )
+                  }
+                  className="sm:col-span-3 rounded-xl bg-[#0D0C0B] border border-[#F5F2EC]/10 px-3 py-2.5 text-xs text-[#F5F2EC]"
+                >
+                  <option value="owner_profile">Owner Profile</option>
+                  <option value="people">People</option>
+                  <option value="chat_specific">Chat Context</option>
+                  <option value="general_notes">General Note</option>
+                </select>
+                <input
+                  type="text"
+                  value={memKey}
+                  onChange={(e) => setMemKey(e.target.value)}
+                  placeholder="Topic / Label"
+                  className="sm:col-span-3 rounded-xl bg-[#0D0C0B] border border-[#F5F2EC]/10 px-3 py-2.5 text-xs text-[#F5F2EC] placeholder-[#9B948A]/60 focus:outline-none focus:border-[#E8925A]"
+                />
+                <input
+                  type="text"
+                  value={memContent}
+                  onChange={(e) => setMemContent(e.target.value)}
+                  placeholder="What should Ira remember forever?"
+                  className="sm:col-span-4 rounded-xl bg-[#0D0C0B] border border-[#F5F2EC]/10 px-3 py-2.5 text-xs text-[#F5F2EC] placeholder-[#9B948A]/60 focus:outline-none focus:border-[#E8925A]"
+                />
+                <button
+                  type="submit"
+                  className="sm:col-span-2 rounded-xl bg-[#F5F2EC] hover:bg-[#E8925A] text-[#0D0C0B] font-semibold text-xs py-2.5 px-3 flex items-center justify-center gap-1 transition cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" /> Save
+                </button>
+              </form>
+
+              {/* Filter Pills */}
+              <div className="flex items-center gap-2 flex-wrap">
+                {[
+                  ["all", "All"],
+                  ["owner_profile", "Owner"],
+                  ["people", "People"],
+                  ["chat_specific", "Chats"],
+                  ["general_notes", "Notes"],
+                ].map(([val, label]) => (
+                  <button
+                    key={val}
+                    onClick={() => setMemFilter(val)}
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-mono transition cursor-pointer ${
+                      memFilter === val
+                        ? "bg-[#F5F2EC] text-[#0D0C0B] font-medium"
+                        : "bg-[#151311] text-[#9B948A] hover:text-[#F5F2EC] border border-[#F5F2EC]/8"
+                    }`}
                   >
-                    <div className="text-xs font-semibold text-white flex items-center justify-between">
-                      <span>Add Long-Term Memory</span>
-                      <select
-                        value={newMemCategory}
-                        onChange={(e) =>
-                          setNewMemCategory(
-                            e.target.value as
-                              | "owner_profile"
-                              | "people"
-                              | "chat_specific"
-                              | "general_notes"
-                          )
-                        }
-                        className="bg-[#0b141a] border border-[#2a3942] rounded-lg px-2 py-1 text-[11px] text-[#e9edef]"
-                      >
-                        <option value="owner_profile">Owner Profile</option>
-                        <option value="people">People</option>
-                        <option value="chat_specific">Chat Specific</option>
-                        <option value="general_notes">General Note</option>
-                      </select>
-                    </div>
-                    <input
-                      type="text"
-                      value={newMemKey}
-                      onChange={(e) => setNewMemKey(e.target.value)}
-                      placeholder="Label (e.g. Exam Schedule, UPI, Server IP)"
-                      className="w-full bg-[#0b141a] text-xs text-white px-3 py-2 rounded-lg border border-[#2a3942] focus:outline-none focus:border-[#00a884]"
-                    />
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        value={newMemContent}
-                        onChange={(e) => setNewMemContent(e.target.value)}
-                        placeholder="Fact for Ira to remember forever..."
-                        className="flex-1 bg-[#0b141a] text-xs text-white px-3 py-2 rounded-lg border border-[#2a3942] focus:outline-none focus:border-[#00a884]"
-                      />
-                      <button
-                        type="submit"
-                        className="bg-[#00a884] hover:bg-[#029072] text-[#0b141a] font-semibold px-3 py-2 rounded-lg text-xs flex items-center gap-1 cursor-pointer"
-                      >
-                        <Plus className="h-3.5 w-3.5" /> Save
-                      </button>
-                    </div>
-                  </form>
+                    {label}
+                  </button>
+                ))}
+              </div>
 
-                  <div className="flex items-center gap-1.5 flex-wrap text-[11px]">
-                    {[
-                      ["all", "All"],
-                      ["owner_profile", "Owner"],
-                      ["people", "People"],
-                      ["chat_specific", "Chat"],
-                      ["general_notes", "Notes"],
-                    ].map(([val, label]) => (
-                      <button
-                        key={val}
-                        onClick={() => setMemCategoryFilter(val)}
-                        className={`px-2.5 py-1 rounded-full border cursor-pointer transition ${
-                          memCategoryFilter === val
-                            ? "bg-[#00a884]/20 border-[#00a884] text-[#00a884]"
-                            : "bg-[#182229] border-[#222e35] text-[#8696a0]"
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-
-                  {filteredMemories.length === 0 && (
-                    <div className="rounded-xl border border-[#222e35] bg-[#182229] p-5 text-center text-xs text-[#8696a0]">
-                      No memories saved yet. Ira also auto-learns durable facts in the background from your commands.
-                    </div>
-                  )}
-
+              {filteredMemories.length === 0 ? (
+                <div className="rounded-2xl border border-[#F5F2EC]/8 bg-[#151311]/70 p-8 text-center text-xs text-[#9B948A]">
+                  Nothing stored here yet. Ira also quietly saves durable facts
+                  from your conversations automatically.
+                </div>
+              ) : (
+                <div className="divide-y divide-[#F5F2EC]/8 border-y border-[#F5F2EC]/8">
                   {filteredMemories.map((m) => (
                     <div
                       key={m.id}
-                      className="rounded-xl border border-[#222e35] bg-[#182229] p-3.5 flex items-start justify-between gap-2"
+                      className="py-4 flex items-start justify-between gap-4"
                     >
                       <div className="space-y-1">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-[10px] uppercase font-semibold px-2 py-0.5 rounded-full bg-[#00a884]/15 text-[#00a884]">
+                        <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-wider">
+                          <span className="text-[#E8925A]">
                             {m.category.replace("_", " ")}
                           </span>
-                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#0b141a] text-[#8696a0]">
-                            {m.source === "auto" ? "✨ Auto-Learned" : "📌 Explicit"}
+                          <span className="text-[#9B948A]">·</span>
+                          <span className="text-[#9B948A]">
+                            {m.source === "auto" ? "Auto-learned" : "Saved"}
                           </span>
                         </div>
-                        <div className="text-xs font-bold text-white">
+                        <div className="text-sm font-medium text-[#F5F2EC]">
                           {m.key}
-                          {m.personName ? ` (${m.personName})` : ""}
+                          {m.personName ? ` — ${m.personName}` : ""}
                         </div>
-                        <p className="text-xs text-[#d1d7db]">{m.content}</p>
+                        <p className="text-xs text-[#9B948A] leading-relaxed">
+                          {m.content}
+                        </p>
                       </div>
                       <button
                         onClick={() =>
                           patchDashboard("delete_memory", { id: m.id })
                         }
-                        className="text-[#8696a0] hover:text-rose-400 p-1 cursor-pointer"
+                        className="p-2 text-[#9B948A] hover:text-[#FCA5A5] transition cursor-pointer shrink-0"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        <Trash2 className="h-4 w-4" />
                       </button>
                     </div>
                   ))}
                 </div>
               )}
+            </div>
+          )}
 
-              {/* TAB 4: TANISH STYLE DNA */}
-              {activeTab === "persona" && (
-                <div className="space-y-4">
-                  <div className="rounded-xl border border-[#222e35] bg-[#182229] p-4 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <h3 className="text-xs font-bold text-white uppercase tracking-wider">
-                          {data?.config?.ownerName || "Tanish"}&apos;s Voice DNA
-                        </h3>
-                        <p className="text-[11px] text-[#8696a0]">
-                          Auto-learned silently from your real outgoing WhatsApp texts.
-                        </p>
-                      </div>
-                      <select
-                        value={data?.persona?.defaultTone || "casual"}
-                        onChange={(e) =>
-                          patchDashboard("update_persona", {
-                            payload: { defaultTone: e.target.value },
-                          })
-                        }
-                        className="bg-[#0b141a] border border-[#2a3942] rounded-lg px-2.5 py-1.5 text-xs text-emerald-300"
-                      >
-                        <option value="casual">Casual Hinglish</option>
-                        <option value="professional">Professional</option>
-                      </select>
-                    </div>
+          {/* ========================================================
+              SECTION 5: VOICE DNA + REAL WHATSAPP CHATS TONE
+             ======================================================== */}
+          {section === "voice" && (
+            <div className="space-y-10">
+              <div className="border-b border-[#F5F2EC]/8 pb-6 flex flex-wrap items-end justify-between gap-4">
+                <div>
+                  <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#E8925A]">
+                    Persona & Tone
+                  </p>
+                  <h1 className="font-serif text-4xl text-[#F5F2EC] mt-1">
+                    {data?.config?.ownerName || "Tanish"}&apos;s Voice DNA
+                  </h1>
+                </div>
 
-                    <textarea
-                      rows={4}
-                      value={voiceDnaDraft}
-                      onChange={(e) => {
-                        setVoiceDnaDraft(e.target.value);
-                        setVoiceDnaDirty(true);
-                      }}
-                      className="w-full bg-[#0b141a] border border-[#2a3942] rounded-xl p-3 text-xs text-[#e9edef] leading-relaxed focus:outline-none focus:border-[#00a884]"
-                    />
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-[#9B948A]">Default tone:</span>
+                  <select
+                    value={data?.persona?.defaultTone || "casual"}
+                    onChange={(e) =>
+                      patchDashboard("update_persona", {
+                        payload: { defaultTone: e.target.value },
+                      })
+                    }
+                    className="rounded-xl bg-[#151311] border border-[#F5F2EC]/12 px-3 py-1.5 text-xs text-[#F5F2EC]"
+                  >
+                    <option value="casual">Casual Hinglish</option>
+                    <option value="professional">Professional</option>
+                  </select>
+                </div>
+              </div>
 
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] text-[#8696a0]">
-                        Real samples captured:{" "}
-                        <strong>{data?.persona?.styleSamples?.length || 0}</strong> / 80
-                      </span>
-                      <div className="flex gap-2">
-                        <button
-                          disabled={personaBusy}
-                          onClick={() => patchDashboard("reanalyze_style")}
-                          className="text-xs bg-[#202c33] hover:bg-[#2a3942] text-emerald-300 px-3 py-1.5 rounded-lg border border-[#2a3942] cursor-pointer"
-                        >
-                          Re-Analyze
-                        </button>
-                        <button
-                          disabled={personaBusy || !voiceDnaDirty}
-                          onClick={handleSavePersona}
-                          className="text-xs bg-[#00a884] hover:bg-[#029072] disabled:opacity-40 text-[#0b141a] font-semibold px-3 py-1.5 rounded-lg cursor-pointer"
-                        >
-                          Save
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="rounded-xl border border-[#222e35] bg-[#182229] p-4 space-y-2.5">
-                    <h4 className="text-xs font-bold text-white">
-                      ⚡ Paste Sample Texts to Fast-Train Ira
-                    </h4>
-                    <textarea
-                      rows={3}
-                      value={sampleBatchText}
-                      onChange={(e) => setSampleBatchText(e.target.value)}
-                      placeholder="Paste 5-10 of your real WhatsApp messages (one per line)..."
-                      className="w-full bg-[#0b141a] border border-[#2a3942] rounded-xl p-3 text-xs text-white placeholder-[#8696a0]/60 focus:outline-none focus:border-[#00a884]"
-                    />
+              {/* Voice DNA Editor */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <label className="font-mono text-xs uppercase tracking-wider text-[#9B948A]">
+                    Distilled Speaking Style ({data?.persona?.styleSamples?.length || 0} / 80 samples learned)
+                  </label>
+                  <div className="flex items-center gap-2">
                     <button
-                      disabled={personaBusy || !sampleBatchText.trim()}
-                      onClick={handleTrainSamples}
-                      className="w-full bg-[#00a884] hover:bg-[#029072] disabled:opacity-40 text-[#0b141a] font-semibold text-xs py-2 rounded-lg cursor-pointer"
+                      disabled={voiceBusy}
+                      onClick={() => patchDashboard("reanalyze_style")}
+                      className="text-xs font-mono text-[#9B948A] hover:text-[#F5F2EC] px-2.5 py-1 cursor-pointer"
                     >
-                      {personaBusy ? "Training Ira..." : "Train on My Style"}
+                      Re-analyze
+                    </button>
+                    <button
+                      disabled={voiceBusy || !voiceDirty}
+                      onClick={handleSaveVoice}
+                      className="rounded-lg bg-[#F5F2EC] hover:bg-[#E8925A] disabled:opacity-30 text-[#0D0C0B] text-xs font-semibold px-3.5 py-1.5 transition cursor-pointer"
+                    >
+                      Save DNA
                     </button>
                   </div>
-
-                  {data?.persona?.styleSamples &&
-                    data.persona.styleSamples.length > 0 && (
-                      <div className="rounded-xl border border-[#222e35] bg-[#182229] p-3.5 space-y-2">
-                        <div className="text-[11px] font-semibold text-[#8696a0] uppercase">
-                          Recent Captured Style Samples ({data.persona.styleSamples.length})
-                        </div>
-                        <div className="space-y-1.5 max-h-36 overflow-y-auto">
-                          {data.persona.styleSamples.slice(0, 8).map((s, i) => (
-                            <div
-                              key={i}
-                              className="text-xs bg-[#0b141a] px-2.5 py-1.5 rounded-lg border border-[#222e35] text-[#d1d7db]"
-                            >
-                              &quot;{s.text}&quot;
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
                 </div>
-              )}
+                <textarea
+                  rows={4}
+                  value={voiceDraft}
+                  onChange={(e) => {
+                    setVoiceDraft(e.target.value);
+                    setVoiceDirty(true);
+                  }}
+                  className="w-full rounded-2xl bg-[#151311] border border-[#F5F2EC]/10 p-4 text-sm text-[#F5F2EC] leading-relaxed focus:outline-none focus:border-[#E8925A]"
+                />
+              </div>
 
-              {/* TAB 5: LINK & 6-LAYER ANTI-BAN SHIELD */}
-              {activeTab === "shield" && (
-                <div className="space-y-4">
-                  <div className="rounded-xl border border-[#222e35] bg-[#182229] p-4 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold uppercase tracking-wider text-[#8696a0]">
-                        WhatsApp Linked Device
-                      </span>
-                      <span
-                        className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${
-                          isConnected
-                            ? "bg-emerald-500/20 text-emerald-300"
-                            : data?.workerStatus?.state === "qr_ready"
-                              ? "bg-sky-500/20 text-sky-300"
-                              : "bg-zinc-700 text-zinc-300"
-                        }`}
+              {/* Fast-Train Paste Box */}
+              <div className="space-y-3">
+                <label className="font-mono text-xs uppercase tracking-wider text-[#9B948A] block">
+                  Fast-Train with Your Real Messages (Optional)
+                </label>
+                <textarea
+                  rows={3}
+                  value={sampleBatch}
+                  onChange={(e) => setSampleBatch(e.target.value)}
+                  placeholder="Paste 5–10 of your own WhatsApp texts (one per line) so Ira picks up your exact slang & cadence right away..."
+                  className="w-full rounded-2xl bg-[#151311] border border-[#F5F2EC]/10 p-4 text-xs text-[#F5F2EC] placeholder-[#9B948A]/50 focus:outline-none focus:border-[#E8925A]"
+                />
+                <button
+                  disabled={voiceBusy || !sampleBatch.trim()}
+                  onClick={handleTrainSamples}
+                  className="rounded-xl bg-[#F5F2EC] hover:bg-[#E8925A] disabled:opacity-30 text-[#0D0C0B] font-semibold text-xs px-5 py-2.5 transition cursor-pointer"
+                >
+                  {voiceBusy ? "Analyzing..." : "Train Ira on these messages"}
+                </button>
+              </div>
+
+              {/* Per-Chat Tone Override for Real WhatsApp Groups */}
+              <div className="space-y-4 pt-4 border-t border-[#F5F2EC]/8">
+                <div className="flex items-center gap-2">
+                  <Sliders className="h-4 w-4 text-[#E8925A]" />
+                  <h2 className="font-mono text-xs uppercase tracking-wider text-[#9B948A]">
+                    Per-Chat Tone Rules ({chatsList.length} chats seen)
+                  </h2>
+                </div>
+
+                {chatsList.length === 0 ? (
+                  <p className="text-xs text-[#9B948A]">
+                    Active WhatsApp groups & DMs appear here automatically as
+                    you chat.
+                  </p>
+                ) : (
+                  <div className="divide-y divide-[#F5F2EC]/8 border-y border-[#F5F2EC]/8">
+                    {chatsList.map((chat) => (
+                      <div
+                        key={chat.chatId}
+                        className="py-3.5 flex items-center justify-between gap-4"
                       >
-                        {data?.workerStatus?.state?.toUpperCase() || "OFFLINE"}
-                      </span>
-                    </div>
-
-                    {data?.workerStatus?.state === "qr_ready" &&
-                      data.workerStatus.qrDataUrl && (
-                        <div className="flex flex-col items-center justify-center p-4 bg-white rounded-xl">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={data.workerStatus.qrDataUrl}
-                            alt="WhatsApp QR Code"
-                            className="w-52 h-52"
-                          />
-                          <p className="mt-2 text-xs font-medium text-zinc-800">
-                            WhatsApp → Linked Devices → Link a Device
-                          </p>
+                        <div className="min-w-0">
+                          <div className="text-sm text-[#F5F2EC] truncate">
+                            {chat.name}
+                          </div>
+                          <div className="font-mono text-[10px] text-[#9B948A]">
+                            {chat.isGroup ? "Group" : "Direct"}
+                          </div>
                         </div>
-                      )}
-
-                    {isConnected && (
-                      <div className="p-3 rounded-lg bg-emerald-950/40 border border-emerald-700/40 text-xs text-emerald-200 space-y-1">
-                        <div>
-                          ✅ Connected:{" "}
-                          <strong>{data?.workerStatus?.ownerName}</strong> (
-                          {data?.workerStatus?.ownerJid})
-                        </div>
-                        <div>
-                          ⚡ Active across all WhatsApp Groups & DMs (Owner-Only)
-                        </div>
+                        <select
+                          value={chat.tone}
+                          onChange={(e) =>
+                            patchDashboard("set_chat_tone", {
+                              payload: {
+                                chatId: chat.chatId,
+                                tone: e.target.value,
+                              },
+                            })
+                          }
+                          className="rounded-lg bg-[#151311] border border-[#F5F2EC]/12 px-3 py-1.5 text-xs text-[#F5F2EC] shrink-0"
+                        >
+                          <option value="auto">Auto</option>
+                          <option value="casual">Casual Hinglish</option>
+                          <option value="professional">Professional</option>
+                        </select>
                       </div>
-                    )}
+                    ))}
                   </div>
+                )}
+              </div>
+            </div>
+          )}
 
-                  <div className="rounded-xl border border-[#222e35] bg-[#182229] p-4 space-y-3 text-xs">
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-white flex items-center gap-1.5">
-                        {data?.antiBan?.circuitTripped ? (
-                          <ShieldAlert className="h-4 w-4 text-rose-400" />
-                        ) : (
-                          <ShieldCheck className="h-4 w-4 text-[#00a884]" />
-                        )}
-                        6-Layer Anti-Ban Shield
-                      </span>
-                      <span className="text-[11px] text-emerald-400 font-medium">
-                        {data?.antiBan?.circuitTripped ? "COOLDOWN" : "PROTECTED"}
-                      </span>
-                    </div>
+          {/* ========================================================
+              SECTION 6: WHATSAPP LINK & 6-LAYER ANTI-BAN SHIELD
+             ======================================================== */}
+          {section === "shield" && (
+            <div className="space-y-8">
+              <div className="border-b border-[#F5F2EC]/8 pb-6 flex flex-wrap items-end justify-between gap-4">
+                <div>
+                  <p className="font-mono text-xs uppercase tracking-[0.2em] text-[#E8925A]">
+                    Safety & Infrastructure
+                  </p>
+                  <h1 className="font-serif text-4xl text-[#F5F2EC] mt-1">
+                    WhatsApp Link & Anti-Ban Shield
+                  </h1>
+                </div>
+                <span
+                  className={`font-mono text-xs px-3 py-1 rounded-full border ${
+                    isConnected
+                      ? "border-[#4ADE80]/30 bg-[#4ADE80]/10 text-[#4ADE80]"
+                      : "border-[#E8925A]/30 bg-[#E8925A]/10 text-[#E8925A]"
+                  }`}
+                >
+                  {isConnected
+                    ? "CONNECTED 24/7"
+                    : data?.workerStatus?.state?.toUpperCase() || "OFFLINE"}
+                </span>
+              </div>
 
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <div className="bg-[#0b141a] p-2.5 rounded-lg border border-[#222e35]">
-                        <div className="text-[10px] text-[#8696a0]">Per-Minute Cap</div>
-                        <div className="text-sm font-bold text-white mt-0.5">
-                          {data?.antiBan?.sentLastMinute ?? 0} / {data?.antiBan?.maxPerMinute ?? 6}
-                        </div>
-                      </div>
-                      <div className="bg-[#0b141a] p-2.5 rounded-lg border border-[#222e35]">
-                        <div className="text-[10px] text-[#8696a0]">Hourly Cap</div>
-                        <div className="text-sm font-bold text-white mt-0.5">
-                          {data?.antiBan?.sentLastHour ?? 0} / {data?.antiBan?.maxPerHour ?? 40}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="space-y-1.5 text-[11px] text-[#d1d7db] pt-1">
-                      <div className="flex justify-between py-1 border-b border-[#222e35]">
-                        <span className="text-[#8696a0]">Browser Fingerprint</span>
-                        <span className="text-emerald-300">Standard Chrome (Stealth)</span>
-                      </div>
-                      <div className="flex justify-between py-1 border-b border-[#222e35]">
-                        <span className="text-[#8696a0]">Human Pacing</span>
-                        <span className="text-emerald-300">Jitter + Typing Presence</span>
-                      </div>
-                      <div className="flex justify-between py-1 border-b border-[#222e35]">
-                        <span className="text-[#8696a0]">Distributed Lock</span>
-                        <span className="text-emerald-300 truncate max-w-[160px]">
-                          {data?.antiBan?.workerLockOwner || "Single-Instance"}
-                        </span>
-                      </div>
-                      <div className="flex justify-between py-1">
-                        <span className="text-[#8696a0]">Persistence</span>
-                        <span className="text-emerald-300">Upstash Redis (Mumbai)</span>
-                      </div>
-                    </div>
+              {/* Connection Details */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-6 py-2">
+                <div>
+                  <div className="font-mono text-[11px] text-[#9B948A] uppercase">
+                    Linked Account
+                  </div>
+                  <div className="text-base font-medium text-[#F5F2EC] mt-1">
+                    {data?.workerStatus?.ownerName || "Not linked"}
+                  </div>
+                  <div className="font-mono text-[11px] text-[#9B948A] mt-0.5 truncate">
+                    {data?.workerStatus?.ownerJid || "—"}
                   </div>
                 </div>
-              )}
+                <div>
+                  <div className="font-mono text-[11px] text-[#9B948A] uppercase">
+                    Minute Rate Cap
+                  </div>
+                  <div className="font-serif text-3xl text-[#F5F2EC] mt-1">
+                    {data?.antiBan?.sentLastMinute ?? 0}
+                    <span className="text-lg text-[#9B948A]">
+                      {" "}
+                      / {data?.antiBan?.maxPerMinute ?? 6}
+                    </span>
+                  </div>
+                </div>
+                <div>
+                  <div className="font-mono text-[11px] text-[#9B948A] uppercase">
+                    Hourly Rate Cap
+                  </div>
+                  <div className="font-serif text-3xl text-[#F5F2EC] mt-1">
+                    {data?.antiBan?.sentLastHour ?? 0}
+                    <span className="text-lg text-[#9B948A]">
+                      {" "}
+                      / {data?.antiBan?.maxPerHour ?? 40}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* 6-Layer Anti-Ban Checklist */}
+              <div className="divide-y divide-[#F5F2EC]/8 border-y border-[#F5F2EC]/8 text-sm">
+                {[
+                  [
+                    "Stealth Fingerprint",
+                    "Standard Windows Chrome handshake (zero bot metadata)",
+                  ],
+                  [
+                    "Human Pacing & Typing",
+                    "Random reading jitter + proportional typing indicator",
+                  ],
+                  [
+                    "Velocity Circuit Breaker",
+                    "Hard 6/min & 40/hr ceiling + 3s per-chat cooldown",
+                  ],
+                  [
+                    "Single-Instance Lock",
+                    data?.antiBan?.workerLockOwner || "Active on Render Worker",
+                  ],
+                  [
+                    "Session Persistence",
+                    "Upstash Redis (Mumbai ap-south-1) + 10m QStash Keep-Alive",
+                  ],
+                  [
+                    "Owner-Only & Loop Shield",
+                    "Strict fromMe=true + Signature loop guard + Kill Switch",
+                  ],
+                ].map(([label, desc]) => (
+                  <div
+                    key={label}
+                    className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-1"
+                  >
+                    <span className="font-medium text-[#F5F2EC]">{label}</span>
+                    <span className="text-xs font-mono text-[#9B948A]">
+                      {desc}
+                    </span>
+                  </div>
+                ))}
+              </div>
             </div>
-          </section>
+          )}
         </div>
       </main>
+
+      {/* ============================================================
+          MOBILE BOTTOM NAVIGATION BAR (App-Grade Ergonomics)
+         ============================================================ */}
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-[#0D0C0B]/92 backdrop-blur-xl border-t border-[#F5F2EC]/10 px-2 py-2 grid grid-cols-6 gap-1">
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          const active = section === item.id;
+          return (
+            <button
+              key={item.id}
+              onClick={() => setSection(item.id)}
+              className={`flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl transition cursor-pointer ${
+                active ? "text-[#E8925A]" : "text-[#9B948A]"
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+              <span className="text-[10px] font-medium truncate">
+                {item.label}
+              </span>
+            </button>
+          );
+        })}
+      </nav>
     </div>
   );
 }
