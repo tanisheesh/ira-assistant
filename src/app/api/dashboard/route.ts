@@ -1,0 +1,204 @@
+import { NextRequest, NextResponse } from "next/server";
+import {
+  getFastModelName,
+  getPrimaryModelName,
+  isAIConfigured,
+} from "@/lib/ai-client";
+import { getAntiBanMetrics, setAntiBanPausedLocal } from "@/lib/anti-ban";
+import { getSessionFromRequest } from "@/lib/auth";
+import { getAssistantName, getOwnerName } from "@/lib/mentions";
+import {
+  analyzeAndUpdateVoiceDna,
+  ingestBulkStyleSamples,
+} from "@/lib/persona";
+import { processDueReminders } from "@/lib/scheduler";
+import {
+  deleteMemoryNote,
+  isRedisConfigured,
+  loadDashboardSnapshot,
+  savePersonaProfile,
+  setAssistantPaused,
+  updateReminderStatus,
+  updateTaskStatus,
+  upsertChatMeta,
+  upsertMemoryNote,
+} from "@/lib/store";
+import { ChatToneMode, MemoryCategory } from "@/lib/types";
+
+export async function GET(req: NextRequest) {
+  const session = getSessionFromRequest(req);
+  if (!session) {
+    return NextResponse.json(
+      { ok: false, error: "Unauthorized — owner email login required" },
+      { status: 401 }
+    );
+  }
+
+  try {
+    const newlyFired = await processDueReminders();
+    const snapshot = await loadDashboardSnapshot();
+
+    return NextResponse.json({
+      ok: true,
+      ownerEmail: session.email,
+      newlyFired,
+      config: {
+        assistantName: getAssistantName(),
+        ownerName: getOwnerName(),
+        timezone: process.env.TIMEZONE || "Asia/Kolkata",
+        groqConfigured: isAIConfigured(),
+        groqModel: getPrimaryModelName(),
+        groqFastModel: getFastModelName(),
+        redisConfigured: isRedisConfigured(),
+        qstashConfigured: Boolean(process.env.QSTASH_TOKEN),
+      },
+      antiBan: snapshot.workerStatus.antiBan || getAntiBanMetrics(snapshot.settings.paused),
+      ...snapshot,
+    });
+  } catch (err) {
+    return NextResponse.json(
+      { ok: false, error: String(err) },
+      { status: 500 }
+    );
+  }
+}
+
+export async function PATCH(req: NextRequest) {
+  const session = getSessionFromRequest(req);
+  if (!session) {
+    return NextResponse.json(
+      { ok: false, error: "Unauthorized — owner email login required" },
+      { status: 401 }
+    );
+  }
+
+  try {
+    const body = (await req.json()) as {
+      type:
+        | "cancel_reminder"
+        | "toggle_task"
+        | "delete_task"
+        | "add_memory"
+        | "delete_memory"
+        | "update_persona"
+        | "train_style_samples"
+        | "reanalyze_style"
+        | "set_chat_tone"
+        | "toggle_pause";
+      id?: string;
+      payload?: Record<string, unknown>;
+    };
+
+    switch (body.type) {
+      case "cancel_reminder": {
+        const updated = await updateReminderStatus(body.id || "", "cancelled");
+        return NextResponse.json({ ok: true, updated });
+      }
+
+      case "toggle_task": {
+        const snap = await loadDashboardSnapshot();
+        const task = snap.tasks.find((t) => t.id === body.id);
+        const nextStatus = task?.status === "done" ? "pending" : "done";
+        const updated = await updateTaskStatus(body.id || "", nextStatus, "all");
+        return NextResponse.json({ ok: true, updated });
+      }
+
+      case "delete_task": {
+        const updated = await updateTaskStatus(body.id || "", "delete", "all");
+        return NextResponse.json({ ok: true, updated });
+      }
+
+      case "add_memory": {
+        const p = body.payload || {};
+        const key = String(p.key || "").trim();
+        const content = String(p.content || "").trim();
+        const category = (String(p.category || "general_notes") as MemoryCategory);
+        const personName = p.personName ? String(p.personName).trim() : undefined;
+        if (!key || !content) {
+          return NextResponse.json(
+            { ok: false, error: "key and content are required" },
+            { status: 400 }
+          );
+        }
+        const now = new Date().toISOString();
+        const saved = await upsertMemoryNote({
+          id: `mem_${Date.now().toString(36)}`,
+          category,
+          key,
+          content,
+          personName,
+          tags: [],
+          source: "explicit",
+          createdAt: now,
+          updatedAt: now,
+        });
+        return NextResponse.json({ ok: true, saved });
+      }
+
+      case "delete_memory": {
+        const deleted = await deleteMemoryNote(body.id || "");
+        return NextResponse.json({ ok: true, deleted });
+      }
+
+      case "update_persona": {
+        const p = body.payload || {};
+        const updated = await savePersonaProfile({
+          ...(typeof p.voiceDna === "string" ? { voiceDna: p.voiceDna } : {}),
+          ...(p.defaultTone === "casual" || p.defaultTone === "professional"
+            ? { defaultTone: p.defaultTone }
+            : {}),
+          ...(Array.isArray(p.customRules)
+            ? { customRules: p.customRules.map(String) }
+            : {}),
+        });
+        return NextResponse.json({ ok: true, persona: updated });
+      }
+
+      case "train_style_samples": {
+        const rawText = String(body.payload?.samplesText || "");
+        const lines = rawText
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .filter(Boolean);
+        const result = await ingestBulkStyleSamples(lines, "dm");
+        return NextResponse.json({ ok: true, ...result });
+      }
+
+      case "reanalyze_style": {
+        const profile = await analyzeAndUpdateVoiceDna(true);
+        return NextResponse.json({ ok: true, persona: profile });
+      }
+
+      case "set_chat_tone": {
+        const chatId = String(body.payload?.chatId || "");
+        const tone = (String(body.payload?.tone || "auto") as ChatToneMode);
+        if (!chatId) {
+          return NextResponse.json(
+            { ok: false, error: "chatId required" },
+            { status: 400 }
+          );
+        }
+        const meta = await upsertChatMeta(chatId, { tone });
+        return NextResponse.json({ ok: true, meta });
+      }
+
+      case "toggle_pause": {
+        const paused = Boolean(body.payload?.paused);
+        const settings = await setAssistantPaused(paused);
+        setAntiBanPausedLocal(paused);
+        return NextResponse.json({ ok: true, settings });
+      }
+
+      default:
+        return NextResponse.json(
+          { ok: false, error: "Unknown action" },
+          { status: 400 }
+        );
+    }
+  } catch (err) {
+    return NextResponse.json(
+      { ok: false, error: String(err) },
+      { status: 500 }
+    );
+  }
+}

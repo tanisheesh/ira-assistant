@@ -1,0 +1,10 @@
+node_modules/
+.next/
+.env
+.env.local
+.data/
+auth_info_baileys/
+auth_info_ira/
+*.log
+*.tsbuildinfo
+.vercel/
