@@ -1,5 +1,14 @@
 @import "tailwindcss";
 
+:root {
+  --surface-canvas: #0b0b0d;
+  --surface-card: #141416;
+  --surface-elevated: #18181c;
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --accent: #e8925a;
+  --accent-soft: rgba(232, 146, 90, 0.16);
+}
+
 @theme inline {
   --font-sans: var(--font-wix), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: var(--font-dm-mono), ui-monospace, SFMono-Regular, monospace;
@@ -11,10 +20,15 @@
 
 html,
 body {
-  background-color: #0b0b0d;
+  background-color: var(--surface-canvas);
   color: #f4f4f5;
   overflow-x: hidden;
   -webkit-tap-highlight-color: transparent;
+}
+
+:where(a, button, input, select, textarea):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 ::-webkit-scrollbar {
