@@ -88,3 +88,9 @@ bhai abhi exams chal rahe hain, friday ke baad dekhte hain turf ka scene 😅
      Uses `ecosystem.config.cjs` (`pm2`, strict `instances: 1`, auto-restart on boot).
    - **Option B — Instant No-Card Setup (Render Free / HuggingFace Spaces Docker):**
      Deploy using `render.yaml` or `Dockerfile` and add `https://your-worker-url/health` to **UptimeRobot** (free 5-min ping) so it stays awake 24/7!
+
+---
+
+## 🎨 Credits
+- 3D Avatar Model: ["Modern Indian Woman"](https://sketchfab.com/3d-models/modern-indian-woman-830d8ed3236a4221862290b81807f408) by **Nodeaxis Interactive** (licensed under [CC Attribution](https://creativecommons.org/licenses/by/4.0/)).
+

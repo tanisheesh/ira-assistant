@@ -2,7 +2,6 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
-import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
@@ -16,9 +15,10 @@ export interface Ira3DModelProps {
 }
 
 /**
- * Real-Time 360° Three.js WebGL 3D Character Model of Ira (`/models/ira.glb`).
- * Loaded via GLTFLoader with RoomEnvironment studio PBR reflections, full 360° OrbitControls,
- * smooth pointer-tracking rotation, subtle breathing idle animation, and mood-reactive rim light.
+ * Real-Time Interactive Three.js WebGL 3D Character Viewer for Ira (`/models/ira.glb`).
+ * - Loads the full rigged glTF 2.0 3D model ("Modern Indian Woman") with PBR studio reflections (`RoomEnvironment`).
+ * - Auto-frames 3/4 portrait on Login Hero and crisp head-and-shoulders bust in Sidebar & Mobile cards.
+ * - Plays built-in Mixamo skeletal idle animation + smooth 3D head cursor tracking + full 360° drag orbit!
  */
 export function Ira3DModel({
   variant = "hero",
@@ -31,7 +31,10 @@ export function Ira3DModel({
   const mountRef = useRef<HTMLDivElement | null>(null);
   const statusRef = useRef(status);
   statusRef.current = status;
+
+  const [loadingPct, setLoadingPct] = useState(0);
   const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -48,16 +51,17 @@ export function Ira3DModel({
         powerPreference: "high-performance",
       });
     } catch {
+      setLoadError("WebGL unavailable");
       return;
     }
 
     const w = container.clientWidth || 320;
-    const h = container.clientHeight || 360;
+    const h = container.clientHeight || 380;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(w, h);
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = 1.12;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.domElement.style.display = "block";
     renderer.domElement.style.width = "100%";
     renderer.domElement.style.height = "100%";
@@ -67,158 +71,171 @@ export function Ira3DModel({
 
     const scene = new THREE.Scene();
 
-    // Soft cinema studio PBR reflections via RoomEnvironment
+    // Softbox studio PBR reflections so eyes, glasses, hair, and skin look lifelike
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
     scene.environment = envRT.texture;
-    scene.environmentIntensity = 0.65;
+    scene.environmentIntensity = 0.72;
 
     const camera = new THREE.PerspectiveCamera(
-      variant === "hero" ? 28 : 30,
-      w / h,
+      variant === "hero" ? 30 : 28,
+      w / Math.max(1, h),
       0.05,
-      30
+      100
     );
-    // Hero shows full waist-up 3D bust; sidebar/compact frames head & turtleneck shoulders cleanly
-    if (variant === "hero") {
-      camera.position.set(0, 0.1, 2.25);
-    } else if (variant === "sidebar") {
-      camera.position.set(0, 0.25, 1.38);
-    } else {
-      camera.position.set(0, 0.26, 1.28);
-    }
 
-    // 3-Point Studio Lighting (Ivory Key + Cool Fill + Warm Terracotta Rim)
-    const ambient = new THREE.AmbientLight(0xfff5eb, 0.45);
-    scene.add(ambient);
+    // 3-Point Studio Lights
+    const hemi = new THREE.HemisphereLight(0xfff5ec, 0x1a1816, 0.75);
+    scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xfff6ee, 1.45);
-    keyLight.position.set(1.8, 2.4, 2.8);
+    const keyLight = new THREE.DirectionalLight(0xfff7f0, 1.55);
+    keyLight.position.set(2.2, 3.0, 3.2);
     scene.add(keyLight);
 
-    const fillLight = new THREE.DirectionalLight(0xdbe6ff, 0.45);
-    fillLight.position.set(-2.4, 1.0, 1.8);
+    const fillLight = new THREE.DirectionalLight(0xd4e2ff, 0.55);
+    fillLight.position.set(-2.8, 1.4, 2.0);
     scene.add(fillLight);
 
-    const rimLight = new THREE.PointLight(0xe8925a, 3.8, 10, 1.6);
-    rimLight.position.set(-1.3, 0.9, -1.4);
+    const rimLight = new THREE.PointLight(0xe8925a, 3.6, 12, 1.5);
+    rimLight.position.set(-1.6, 2.0, -1.8);
     scene.add(rimLight);
 
-    // Subtle floating pedestal aura ring beneath Ira
-    const haloMat = new THREE.MeshBasicMaterial({
-      color: 0xe8925a,
-      transparent: true,
-      opacity: 0.28,
-    });
-    const haloRing = new THREE.Mesh(
-      new THREE.TorusGeometry(0.42, 0.005, 16, 80),
-      haloMat
-    );
-    haloRing.rotation.x = Math.PI / 2;
-    haloRing.position.y = -0.52;
-    scene.add(haloRing);
+    // Orbit container
+    const pivot = new THREE.Group();
+    scene.add(pivot);
 
-    // Full 360° Interactive OrbitControls (drag horizontally to spin Ira 360°!)
-    const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.07;
-    controls.enablePan = false;
-    controls.enableZoom = variant === "hero";
-    controls.minDistance = 1.25;
-    controls.maxDistance = 3.4;
-    controls.minPolarAngle = Math.PI * 0.34;
-    controls.maxPolarAngle = Math.PI * 0.62;
-    controls.target.set(0, variant === "hero" ? 0.06 : 0.22, 0);
-    controls.update();
+    let mixer: THREE.AnimationMixer | null = null;
+    let headBone: THREE.Object3D | null = null;
+    let neckBone: THREE.Object3D | null = null;
+    let loadedModel: THREE.Object3D | null = null;
 
-    let isUserDragging = false;
-    controls.addEventListener("start", () => {
-      isUserDragging = true;
-    });
-    controls.addEventListener("end", () => {
-      isUserDragging = false;
-    });
-
-    // Root pivot for breathing + subtle mouse follow
-    const modelPivot = new THREE.Group();
-    scene.add(modelPivot);
-
-    // Load REAL 360° textured GLB model (`/models/ira.glb`)
     const loader = new GLTFLoader();
     loader.load(
       modelUrl,
       (gltf) => {
         if (disposed) return;
-        const root = gltf.scene;
 
-        // Normalize bounding box cleanly to height = 1.05 centered at origin
-        const box = new THREE.Box3().setFromObject(root);
+        const model = gltf.scene;
+        loadedModel = model;
+
+        // Normalize bounding box cleanly
+        const box = new THREE.Box3().setFromObject(model);
         const size = new THREE.Vector3();
         const center = new THREE.Vector3();
         box.getSize(size);
         box.getCenter(center);
 
-        const maxDim = Math.max(size.x, size.y, size.z) || 1;
-        const scale = 1.08 / maxDim;
-        root.scale.setScalar(scale);
-        // SF3D exports front face along -Z -> rotate 180° on Y so Ira faces dead-center straight at camera (+Z)!
-        root.rotation.y = Math.PI;
-        root.position.set(
-          center.x * scale,
-          -center.y * scale,
-          center.z * scale
-        );
+        // Center horizontally on X/Z, place feet at Y = 0
+        model.position.set(-center.x, -box.min.y, -center.z);
 
-        // Tune PBR finish for soft cinema skin/hair/knit (not plastic shiny)
-        root.traverse((obj) => {
+        // Enhance materials (ensure crisp double-sided hair/eyelashes & clean transparency)
+        model.traverse((obj) => {
           if ((obj as THREE.Mesh).isMesh) {
             const mesh = obj as THREE.Mesh;
+            mesh.frustumCulled = false;
             const mats = Array.isArray(mesh.material)
               ? mesh.material
               : [mesh.material];
             for (const m of mats) {
-              if (m instanceof THREE.MeshStandardMaterial) {
-                m.roughness = Math.max(m.roughness, 0.62);
-                m.metalness = Math.min(m.metalness, 0.04);
-                m.envMapIntensity = 0.55;
-                if (m.map) {
-                  m.map.colorSpace = THREE.SRGBColorSpace;
-                  m.map.anisotropy = renderer.capabilities.getMaxAnisotropy();
-                }
-                m.needsUpdate = true;
+              const std = m as THREE.MeshStandardMaterial;
+              if (std.name && /hair|lash|glass|cornea/i.test(std.name)) {
+                std.side = THREE.DoubleSide;
               }
+              if (std.map) {
+                std.map.colorSpace = THREE.SRGBColorSpace;
+              }
+              std.needsUpdate = true;
             }
+          }
+          if (!headBone && /head_08|^head$/i.test(obj.name)) {
+            headBone = obj;
+          }
+          if (!neckBone && /neck_05|^neck$/i.test(obj.name)) {
+            neckBone = obj;
           }
         });
 
-        modelPivot.add(root);
+        pivot.add(model);
+
+        // Frame camera cleanly by variant
+        const totalH = Math.max(size.y, 0.5);
+        if (variant === "hero") {
+          // 3/4 portrait (hips-to-top-of-head)
+          const focusY = totalH * 0.72;
+          camera.position.set(0, focusY + totalH * 0.03, totalH * 1.18);
+          camera.lookAt(0, focusY, 0);
+        } else {
+          // Crisp head & shoulders portrait for sidebar / compact card
+          const focusY = totalH * 0.855;
+          camera.position.set(0, focusY + totalH * 0.015, totalH * 0.56);
+          camera.lookAt(0, focusY, 0);
+        }
+
+        // Play built-in Mixamo skeletal idle animation smoothly
+        if (gltf.animations && gltf.animations.length > 0) {
+          mixer = new THREE.AnimationMixer(model);
+          const action = mixer.clipAction(gltf.animations[0]);
+          action.play();
+        }
+
         setLoaded(true);
       },
-      undefined,
+      (progress) => {
+        if (progress.total > 0) {
+          setLoadingPct(Math.round((progress.loaded / progress.total) * 100));
+        }
+      },
       (err) => {
         console.error("[Ira3DModel] Failed to load GLB:", err);
+        if (!disposed) setLoadError("Could not load 3D model");
       }
     );
 
-    // Subtle pointer look when not actively dragging OrbitControls
+    // Interactive pointer look + full 360° drag orbit
     const pointer = { x: 0, y: 0 };
+    const drag = { active: false, startX: 0, baseRotY: 0, targetRotY: 0 };
+
     const onPointerMove = (e: PointerEvent) => {
       const rect = container.getBoundingClientRect();
       const nx =
         (e.clientX - (rect.left + rect.width / 2)) /
-        Math.max(200, window.innerWidth * 0.45);
+        Math.max(180, window.innerWidth * 0.45);
       const ny =
         (e.clientY - (rect.top + rect.height / 2)) /
-        Math.max(200, window.innerHeight * 0.45);
+        Math.max(180, window.innerHeight * 0.45);
       pointer.x = THREE.MathUtils.clamp(nx, -1, 1);
       pointer.y = THREE.MathUtils.clamp(ny, -1, 1);
+
+      if (drag.active) {
+        drag.targetRotY = drag.baseRotY + (e.clientX - drag.startX) * 0.01;
+      }
     };
+
+    const onPointerDown = (e: PointerEvent) => {
+      drag.active = true;
+      drag.startX = e.clientX;
+      drag.baseRotY = pivot.rotation.y;
+      drag.targetRotY = pivot.rotation.y;
+      container.style.cursor = "grabbing";
+    };
+
+    const onPointerUp = () => {
+      if (drag.active) {
+        drag.active = false;
+        drag.targetRotY = 0; // Gently springs back to face you
+        container.style.cursor = "grab";
+      }
+    };
+
+    container.style.cursor = "grab";
     window.addEventListener("pointermove", onPointerMove, { passive: true });
+    container.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("pointerup", onPointerUp);
 
     const resizeObs = new ResizeObserver((entries) => {
       for (const entry of entries) {
-        const cw = Math.max(80, entry.contentRect.width);
-        const ch = Math.max(80, entry.contentRect.height);
+        const cw = Math.max(60, entry.contentRect.width);
+        const ch = Math.max(60, entry.contentRect.height);
         camera.aspect = cw / ch;
         camera.updateProjectionMatrix();
         renderer.setSize(cw, ch);
@@ -230,56 +247,51 @@ export function Ira3DModel({
     const animate = () => {
       if (disposed) return;
       rafId = requestAnimationFrame(animate);
+      const delta = Math.min(clock.getDelta(), 0.05);
       const t = clock.getElapsedTime();
       const mood = statusRef.current;
 
-      // Gentle alive breathing + subtle mouse follow when idle
-      const breathSpeed = mood === "paused" ? 1.0 : mood === "thinking" ? 2.4 : 1.6;
-      modelPivot.position.y = Math.sin(t * breathSpeed) * 0.015;
-
-      if (!isUserDragging) {
-        const targetRotY =
-          mood === "paused"
-            ? 0
-            : pointer.x * 0.22 + Math.sin(t * 0.65) * 0.05;
-        const targetRotX =
-          mood === "paused"
-            ? 0.08
-            : pointer.y * 0.08 + Math.cos(t * 0.5) * 0.015;
-        modelPivot.rotation.y += (targetRotY - modelPivot.rotation.y) * 0.06;
-        modelPivot.rotation.x += (targetRotX - modelPivot.rotation.x) * 0.06;
+      if (mixer) {
+        mixer.timeScale =
+          mood === "paused" ? 0 : mood === "thinking" ? 0.9 : 0.55;
+        mixer.update(delta);
       }
 
-      haloRing.rotation.z = t * (mood === "thinking" ? 1.1 : 0.28);
+      // Smooth drag 360° orbit + subtle cursor rotation
+      const desiredY = drag.active
+        ? drag.targetRotY
+        : pointer.x * (variant === "hero" ? 0.24 : 0.16) +
+          Math.sin(t * 0.6) * 0.04;
+      pivot.rotation.y += (desiredY - pivot.rotation.y) * 0.08;
 
-      // Mood-reactive rim lighting
+      // Layer subtle head/neck cursor look on top of skeletal animation
+      if (headBone && mood !== "paused") {
+        headBone.rotation.y += pointer.x * 0.14;
+        headBone.rotation.x += pointer.y * 0.08;
+      }
+      if (neckBone && mood !== "paused") {
+        neckBone.rotation.y += pointer.x * 0.06;
+      }
+
+      // Mood rim lighting
       if (mood === "paused") {
-        rimLight.color.setHex(0x71717a);
+        rimLight.color.setHex(0x64748b);
         rimLight.intensity = 1.6;
         keyLight.intensity = 0.85;
-        haloMat.color.setHex(0x71717a);
-        haloMat.opacity = 0.14;
       } else if (mood === "thinking") {
-        rimLight.color.setHex(0xffa96b);
+        rimLight.color.setHex(0xffa764);
         rimLight.intensity = 4.6 + Math.sin(t * 5) * 1.4;
-        keyLight.intensity = 1.5;
-        haloMat.color.setHex(0xffa96b);
-        haloMat.opacity = 0.45 + Math.sin(t * 5) * 0.15;
+        keyLight.intensity = 1.65;
       } else if (mood === "qr_ready") {
         rimLight.color.setHex(0xfbbf24);
         rimLight.intensity = 4.0;
-        keyLight.intensity = 1.45;
-        haloMat.color.setHex(0xfbbf24);
-        haloMat.opacity = 0.35;
+        keyLight.intensity = 1.55;
       } else {
         rimLight.color.setHex(0xe8925a);
-        rimLight.intensity = 3.8 + Math.sin(t * 1.5) * 0.35;
-        keyLight.intensity = 1.45;
-        haloMat.color.setHex(0xe8925a);
-        haloMat.opacity = 0.28;
+        rimLight.intensity = 3.6 + Math.sin(t * 1.4) * 0.4;
+        keyLight.intensity = 1.55;
       }
 
-      controls.update();
       renderer.render(scene, camera);
     };
 
@@ -290,20 +302,22 @@ export function Ira3DModel({
       cancelAnimationFrame(rafId);
       resizeObs.disconnect();
       window.removeEventListener("pointermove", onPointerMove);
-      controls.dispose();
-      envRT.dispose();
-      pmrem.dispose();
+      container.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("pointerup", onPointerUp);
+      if (mixer && loadedModel) {
+        mixer.stopAllAction();
+        mixer.uncacheRoot(loadedModel);
+      }
       scene.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh) {
           const m = obj as THREE.Mesh;
-          m.geometry.dispose();
-          if (Array.isArray(m.material)) {
-            m.material.forEach((mt) => mt.dispose());
-          } else {
-            m.material.dispose();
-          }
+          m.geometry?.dispose();
+          const mats = Array.isArray(m.material) ? m.material : [m.material];
+          mats.forEach((mt) => mt?.dispose());
         }
       });
+      envRT.dispose();
+      pmrem.dispose();
       renderer.dispose();
     };
   }, [modelUrl, variant]);
@@ -332,48 +346,55 @@ export function Ira3DModel({
 
   const sizeClass =
     variant === "hero"
-      ? "aspect-[3/3.9] w-full max-w-[385px] rounded-3xl"
+      ? "aspect-[3/3.9] w-full max-w-[390px] rounded-3xl"
       : variant === "compact"
         ? "h-24 w-24 rounded-2xl"
         : "h-[184px] w-full rounded-2xl";
 
   return (
     <div
-      className={`relative overflow-hidden border border-white/[0.08] bg-[radial-gradient(circle_at_50%_38%,#201b18_0%,#121215_62%,#0B0B0D_100%)] select-none ${sizeClass} ${className}`}
+      className={`relative overflow-hidden border border-white/[0.08] bg-[radial-gradient(circle_at_50%_28%,#241f1c_0%,#131316_62%,#0B0B0D_100%)] select-none ${sizeClass} ${className}`}
     >
-      {/* Loading indicator while 1.7MB GLB streams in */}
-      {!loaded && (
-        <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
-          <span className="font-mono text-[10px] uppercase tracking-widest text-zinc-500 animate-pulse">
-            Loading 3D...
+      {/* Loading indicator while GLB streams once */}
+      {!loaded && !loadError && (
+        <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 bg-[#0E0E11]">
+          <div className="h-7 w-7 rounded-full border-2 border-white/10 border-t-[#E8925A] animate-spin" />
+          <span className="font-mono text-[10px] text-zinc-400">
+            {loadingPct > 0 ? `Loading 3D · ${loadingPct}%` : "Loading 3D..."}
           </span>
         </div>
       )}
 
-      {/* Real Three.js GLTFLoader 360° Canvas */}
+      {loadError && (
+        <div className="absolute inset-0 z-20 flex items-center justify-center text-xs font-mono text-zinc-500">
+          {loadError}
+        </div>
+      )}
+
+      {/* Real-Time Three.js WebGL GLB Canvas */}
       <div
         ref={mountRef}
-        className="relative z-10 h-full w-full cursor-grab active:cursor-grabbing"
+        className={`relative z-10 h-full w-full transition-opacity duration-500 ${
+          loaded ? "opacity-100" : "opacity-0"
+        }`}
       />
 
-      {variant === "hero" && !hideCaption && (
+      {variant === "hero" && !hideCaption && loaded && (
         <div className="pointer-events-none absolute top-3.5 right-3.5 z-20 font-mono text-[10px] tracking-wider uppercase text-zinc-300/80 bg-black/50 backdrop-blur-md px-2.5 py-1 rounded-full border border-white/10">
-          360° 3D · Drag
+          360° · Drag
         </div>
       )}
 
       {!hideCaption && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-[#0B0B0D] via-[#0B0B0D]/75 to-transparent px-3.5 pt-6 pb-2.5 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-[#0B0B0D] via-[#0B0B0D]/65 to-transparent px-3.5 pt-8 pb-3 flex items-end justify-between gap-2">
+          <div className="flex items-center gap-2">
             <span className={`h-2 w-2 rounded-full shrink-0 ${dotColor}`} />
-            <span className="font-mono text-[10px] leading-none uppercase tracking-wider text-zinc-200 truncate">
+            <span className="font-mono text-[10px] uppercase tracking-wider text-zinc-200">
               {statusLabel || defaultLabel}
             </span>
           </div>
           {variant === "hero" && (
-            <span className="font-mono text-[10px] leading-none text-zinc-400 shrink-0">
-              Ira · 3D
-            </span>
+            <span className="font-mono text-[10px] text-zinc-400">Ira 3D</span>
           )}
         </div>
       )}
