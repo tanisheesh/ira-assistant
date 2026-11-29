@@ -3,12 +3,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { DashboardState } from "@/components/features/dashboard-types";
 
-export interface WebReply {
+export interface IraChatMessage {
   id: string;
-  prompt: string;
-  reply: string;
+  senderName: string;
+  text: string;
+  timestamp: string;
+  fromMe: boolean;
+  isAssistantReply?: boolean;
   latencyMs?: number;
-  time: string;
 }
 
 export interface DrawerMessage {
@@ -32,7 +34,8 @@ export function useDashboard(initial?: {
   const [voiceDraft, setVoiceDraft] = useState("");
   const [voiceDirty, setVoiceDirty] = useState(false);
   const [thinking, setThinking] = useState(false);
-  const [webReplies, setWebReplies] = useState<WebReply[]>([]);
+  const [iraMessages, setIraMessages] = useState<IraChatMessage[]>([]);
+  const [iraChatLoading, setIraChatLoading] = useState(false);
   const [firingId, setFiringId] = useState<string | null>(null);
   const [syncBusy, setSyncBusy] = useState(false);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
@@ -161,10 +164,102 @@ export function useDashboard(initial?: {
     setData(null);
   }, []);
 
+  const fetchIraChatHistory = useCallback(async (showSpinner = false) => {
+    if (showSpinner) setIraChatLoading(true);
+    try {
+      const res = await fetch("/api/dashboard?chatHistory=web_console%40local", {
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const json = (await res.json()) as {
+        messages?: Array<{
+          messageId?: string;
+          senderName: string;
+          text: string;
+          timestamp: string;
+          fromMe: boolean;
+          isAssistantReply?: boolean;
+        }>;
+      };
+      const loaded = (json.messages || []).map((m, idx) => ({
+        id: m.messageId || `hist_${idx}_${m.timestamp}`,
+        senderName: m.senderName,
+        text: m.text,
+        timestamp: m.timestamp,
+        fromMe: m.fromMe,
+        isAssistantReply:
+          Boolean(m.isAssistantReply) ||
+          /\(ira\)$/i.test(m.senderName.trim()) ||
+          m.text.includes("> Message from"),
+      }));
+      setIraMessages(loaded);
+    } catch {
+      // ignore transient network errors
+    } finally {
+      setIraChatLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!authenticated) return;
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const res = await fetch("/api/dashboard?chatHistory=web_console%40local", {
+          cache: "no-store",
+        });
+        if (!res.ok || cancelled) return;
+        const json = (await res.json()) as {
+          messages?: Array<{
+            messageId?: string;
+            senderName: string;
+            text: string;
+            timestamp: string;
+            fromMe: boolean;
+            isAssistantReply?: boolean;
+          }>;
+        };
+        if (cancelled) return;
+        setIraMessages(
+          (json.messages || []).map((m, idx) => ({
+            id: m.messageId || `hist_${idx}_${m.timestamp}`,
+            senderName: m.senderName,
+            text: m.text,
+            timestamp: m.timestamp,
+            fromMe: m.fromMe,
+            isAssistantReply:
+              Boolean(m.isAssistantReply) ||
+              /\(ira\)$/i.test(m.senderName.trim()) ||
+              m.text.includes("> Message from"),
+          }))
+        );
+      } catch {
+        // ignore transient network errors
+      }
+    };
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [authenticated]);
+
   const handleAskIra = useCallback(
     async (prompt: string) => {
       const cleaned = prompt.trim();
       if (!cleaned || thinking) return;
+      const ownerName = data?.config?.ownerName || "Tanish";
+      const optimisticId = `local_${Date.now()}`;
+      setIraMessages((prev) => [
+        ...prev,
+        {
+          id: optimisticId,
+          senderName: ownerName,
+          text: cleaned,
+          timestamp: new Date().toISOString(),
+          fromMe: true,
+          isAssistantReply: false,
+        },
+      ]);
       setThinking(true);
       try {
         const res = await fetch("/api/webhook", {
@@ -174,7 +269,7 @@ export function useDashboard(initial?: {
             chatId: "web_console@local",
             chatName: "Private Command",
             isGroup: false,
-            senderName: data?.config?.ownerName || "Tanish",
+            senderName: ownerName,
             fromMe: true,
             text: /^ira\b/i.test(cleaned) ? cleaned : `Ira ${cleaned}`,
             simulateOnly: true,
@@ -185,18 +280,17 @@ export function useDashboard(initial?: {
           latencyMs?: number;
         };
         if (json.replyText) {
-          setWebReplies((prev) => [
+          setIraMessages((prev) => [
+            ...prev,
             {
-              id: `w_${Date.now()}`,
-              prompt: cleaned,
-              reply: json.replyText || "",
+              id: `ira_${Date.now()}`,
+              senderName: `${ownerName} (Ira)`,
+              text: json.replyText || "",
+              timestamp: new Date().toISOString(),
+              fromMe: true,
+              isAssistantReply: true,
               latencyMs: json.latencyMs,
-              time: new Date().toLocaleTimeString([], {
-                hour: "2-digit",
-                minute: "2-digit",
-              }),
             },
-            ...prev.slice(0, 7),
           ]);
         }
         await fetchDashboard();
@@ -207,13 +301,13 @@ export function useDashboard(initial?: {
     [data?.config?.ownerName, fetchDashboard, thinking]
   );
 
-  const dismissWebReply = useCallback((id: string) => {
-    setWebReplies((prev) => prev.filter((item) => item.id !== id));
-  }, []);
-
-  const clearWebReplies = useCallback(() => {
-    setWebReplies([]);
-  }, []);
+  const clearIraChat = useCallback(async () => {
+    await patchDashboard("purge_chat", {
+      payload: { chatId: "web_console@local", mode: "delete" },
+    });
+    setIraMessages([]);
+    showToast("Cleared private chat with Ira");
+  }, [patchDashboard, showToast]);
 
   const handleFireReminder = useCallback(
     async (reminderId: string) => {
@@ -280,12 +374,12 @@ export function useDashboard(initial?: {
     if (refreshing) return;
     setRefreshing(true);
     try {
-      await fetchDashboard();
+      await Promise.all([fetchDashboard(), fetchIraChatHistory()]);
       showToast("Synced with Ira");
     } finally {
       setRefreshing(false);
     }
-  }, [fetchDashboard, refreshing, showToast]);
+  }, [fetchDashboard, fetchIraChatHistory, refreshing, showToast]);
 
   const handleUploadTxtExport = useCallback(
     async (file: File) => {
@@ -461,10 +555,11 @@ export function useDashboard(initial?: {
     voiceDirty,
     setVoiceDirty,
     thinking,
-    webReplies,
+    iraMessages,
+    iraChatLoading,
+    fetchIraChatHistory,
     handleAskIra,
-    dismissWebReply,
-    clearWebReplies,
+    clearIraChat,
     firingId,
     handleFireReminder,
     syncBusy,

@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from "react";
 import { ChatsTab } from "@/components/features/chats-tab";
 import { NavSection } from "@/components/features/dashboard-types";
+import { IraChatTab } from "@/components/features/ira-chat-tab";
 import { LoginGate } from "@/components/features/login-gate";
 import { MemoryTab } from "@/components/features/memory-tab";
 import { OverviewTab } from "@/components/features/overview-tab";
@@ -27,7 +28,9 @@ export function CommandCenter({ initialAuthenticated, initialEmail = null }: Com
   const d = useDashboard({ initialAuthenticated, initialEmail });
 
   const allChats = useMemo(() => {
-    const entries = Object.values(d.data?.chatsMeta || {});
+    const entries = Object.values(d.data?.chatsMeta || {}).filter(
+      (c) => c.chatId !== "web_console@local"
+    );
     return entries.sort((a, b) =>
       (b.lastMessageAt || b.updatedAt || "").localeCompare(a.lastMessageAt || a.updatedAt || "")
     );
@@ -131,17 +134,34 @@ export function CommandCenter({ initialAuthenticated, initialEmail = null }: Com
             <OverviewTab
               data={d.data}
               allChatsCount={allChats.length}
-              thinking={d.thinking}
-              webReplies={d.webReplies}
               firingId={d.firingId}
-              onAskIra={d.handleAskIra}
-              onDismissReply={d.dismissWebReply}
-              onClearReplies={d.clearWebReplies}
               onOpenChat={handleJumpToChat}
               onNavigate={setSection}
               onFireReminder={d.handleFireReminder}
               onToggleTask={(id) => d.patchDashboard("toggle_task", { id })}
               onSettleExpense={(id) => d.patchDashboard("settle_expense", { id })}
+            />
+          ) : null}
+
+          {section === "ira" ? (
+            <IraChatTab
+              messages={d.iraMessages}
+              loading={d.iraChatLoading}
+              thinking={d.thinking}
+              isConnected={isConnected}
+              modelName={d.data?.config?.groqModel}
+              onSendMessage={d.handleAskIra}
+              onClearChat={() =>
+                setDialogConfig({
+                  mode: "confirm",
+                  title: "Clear private chat with Ira?",
+                  description:
+                    "Removes all messages in your web console thread with Ira. Your WhatsApp chats, memories, and reminders remain untouched.",
+                  confirmLabel: "Clear Chat",
+                  danger: true,
+                  onConfirm: d.clearIraChat,
+                })
+              }
             />
           ) : null}
 

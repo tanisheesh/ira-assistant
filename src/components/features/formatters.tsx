@@ -71,7 +71,8 @@ function renderWhatsAppInline(line: string): React.ReactNode[] {
 }
 
 export function renderMessageBody(text: string): React.ReactNode {
-  const lines = text.split("\n");
+  const normalized = text.replace(/\*\*([^*\n]+?)\*\*/g, "*$1*");
+  const lines = normalized.split("\n");
   return (
     <div className="space-y-1">
       {lines.map((line, i) => {

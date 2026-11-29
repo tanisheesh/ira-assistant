@@ -1,7 +1,15 @@
 "use client";
 
 import React from "react";
-import { Activity, Bell, Brain, MessageSquare, RefreshCw, Settings2 } from "lucide-react";
+import {
+  Activity,
+  Bell,
+  Brain,
+  MessageCircle,
+  MessageSquare,
+  RefreshCw,
+  Settings2,
+} from "lucide-react";
 import { DashboardState, NavSection } from "./dashboard-types";
 import { formatUptime } from "./formatters";
 
@@ -19,6 +27,7 @@ interface SidebarNavProps {
 
 const SECTION_TITLE: Record<NavSection, string> = {
   overview: "Overview",
+  ira: "Ask Ira",
   chats: "Chats",
   reminders: "Reminders & Tasks",
   memory: "Memory Vault",
@@ -39,24 +48,34 @@ export function SidebarNav({
   const navItems: Array<{
     id: NavSection;
     label: string;
+    mobileLabel: string;
     icon: React.ComponentType<{ className?: string }>;
     badge?: number;
   }> = [
-    { id: "overview", label: "Overview", icon: Activity },
-    { id: "chats", label: "Chats", icon: MessageSquare, badge: allChatsCount || undefined },
+    { id: "overview", label: "Overview", mobileLabel: "Home", icon: Activity },
+    { id: "ira", label: "Ask Ira", mobileLabel: "Ira", icon: MessageCircle },
+    {
+      id: "chats",
+      label: "Chats",
+      mobileLabel: "Chats",
+      icon: MessageSquare,
+      badge: allChatsCount || undefined,
+    },
     {
       id: "reminders",
       label: "Reminders",
+      mobileLabel: "Tasks",
       icon: Bell,
       badge: pendingRemindersCount || undefined,
     },
     {
       id: "memory",
       label: "Memory",
+      mobileLabel: "Memory",
       icon: Brain,
       badge: data?.memories?.length || undefined,
     },
-    { id: "setup", label: "Settings", icon: Settings2 },
+    { id: "setup", label: "Settings", mobileLabel: "Setup", icon: Settings2 },
   ];
 
   const statusDot = thinking
@@ -156,10 +175,10 @@ export function SidebarNav({
         </button>
       </aside>
 
-      {/* Mobile Bottom 5-Tab Bar */}
+      {/* Mobile Bottom 6-Tab Bar */}
       <nav
         aria-label="Mobile navigation"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-[#0D0D10]/95 backdrop-blur-xl border-t border-white/[0.08] px-1.5 pt-1 pb-[max(0.375rem,env(safe-area-inset-bottom))] grid grid-cols-5"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-[#0D0D10]/95 backdrop-blur-xl border-t border-white/[0.08] px-1 pt-1 pb-[max(0.375rem,env(safe-area-inset-bottom))] grid grid-cols-6"
       >
         {navItems.map((item) => {
           const Icon = item.icon;
@@ -169,9 +188,10 @@ export function SidebarNav({
             <button
               key={item.id}
               type="button"
+              aria-label={item.label}
               aria-current={active ? "page" : undefined}
               onClick={() => setSection(item.id)}
-              className={`relative flex flex-col items-center justify-center gap-1 min-h-[48px] px-1 rounded-md text-[10px] font-medium transition-colors cursor-pointer ${
+              className={`relative flex flex-col items-center justify-center gap-1 min-h-[48px] px-0.5 rounded-md text-[10px] font-medium transition-colors cursor-pointer ${
                 active ? "text-[#E8925A]" : "text-[#8B8A84] active:text-[#F5F4F0]"
               }`}
             >
@@ -192,7 +212,7 @@ export function SidebarNav({
                   </span>
                 ) : null}
               </span>
-              <span className="truncate max-w-full leading-none">{item.label}</span>
+              <span className="truncate max-w-full leading-none">{item.mobileLabel}</span>
             </button>
           );
         })}
