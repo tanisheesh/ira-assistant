@@ -128,4 +128,16 @@ test.describe("smoke, layout, SEO, and accessibility", () => {
     await emailInput.fill("owner@example.com");
     await expect(emailInput).toHaveValue("owner@example.com");
   });
+
+  test("narrow 320px mobile viewport renders without horizontal overflow", async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    for (const route of ROUTES) {
+      await page.goto(route, { waitUntil: "domcontentloaded" });
+      await expect(page.locator("main")).toBeVisible();
+      const hasOverflow = await page.evaluate(
+        () => document.documentElement.scrollWidth > window.innerWidth
+      );
+      expect(hasOverflow, `Expected zero overflow at 320px on ${route}`).toBe(false);
+    }
+  });
 });
