@@ -91,13 +91,13 @@ export function RemindersTab({
                 value={newRemTask}
                 onChange={(e) => setNewRemTask(e.target.value)}
                 placeholder="New reminder..."
-                className="sm:col-span-7 h-9 rounded-md bg-[#141417] border border-white/[0.1] px-3 text-xs text-[#F5F4F0] placeholder:text-[#8B8A84] focus:border-[#E8925A]"
+                className="sm:col-span-7 h-10 sm:h-9 rounded-md bg-[#141417] border border-white/[0.1] px-3 text-base sm:text-xs text-[#F5F4F0] placeholder:text-[#8B8A84] focus:border-[#E8925A]"
               />
               <select
                 aria-label="Target WhatsApp chat"
                 value={newRemChatId}
                 onChange={(e) => setNewRemChatId(e.target.value)}
-                className="sm:col-span-5 h-9 rounded-md bg-[#141417] border border-white/[0.1] px-2.5 text-xs text-[#F5F4F0]"
+                className="sm:col-span-5 h-10 sm:h-9 rounded-md bg-[#141417] border border-white/[0.1] px-2.5 text-base sm:text-xs text-[#F5F4F0]"
               >
                 <option value="">Deliver to: Personal Self-Chat</option>
                 {chats.slice(0, 60).map((c) => (
@@ -108,13 +108,13 @@ export function RemindersTab({
                 ))}
               </select>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+            <div className="grid grid-cols-12 gap-2">
               <input
                 aria-label="Reminder date and time"
                 type="datetime-local"
                 value={newRemTime}
                 onChange={(e) => setNewRemTime(e.target.value)}
-                className="sm:col-span-6 h-9 rounded-md bg-[#141417] border border-white/[0.1] px-2.5 text-xs text-[#F5F4F0] focus:border-[#E8925A]"
+                className="col-span-12 sm:col-span-6 h-10 sm:h-9 rounded-md bg-[#141417] border border-white/[0.1] px-2.5 text-base sm:text-xs text-[#F5F4F0] focus:border-[#E8925A]"
               />
               <select
                 aria-label="Reminder recurrence"
@@ -122,7 +122,7 @@ export function RemindersTab({
                 onChange={(e) =>
                   setNewRemRec(e.target.value as "none" | "daily" | "weekdays" | "weekly")
                 }
-                className="sm:col-span-3 h-9 rounded-md bg-[#141417] border border-white/[0.1] px-2 text-xs text-[#F5F4F0]"
+                className="col-span-5 sm:col-span-3 h-10 sm:h-9 rounded-md bg-[#141417] border border-white/[0.1] px-2.5 text-base sm:text-xs text-[#F5F4F0]"
               >
                 <option value="none">Once</option>
                 <option value="daily">Daily</option>
@@ -131,9 +131,9 @@ export function RemindersTab({
               </select>
               <button
                 type="submit"
-                className="sm:col-span-3 h-9 rounded-md bg-[#F5F4F0] hover:bg-[#E8925A] text-[#09090B] font-semibold text-xs px-3 flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                className="col-span-7 sm:col-span-3 h-10 sm:h-9 rounded-md bg-[#F5F4F0] hover:bg-[#E8925A] text-[#09090B] font-semibold text-xs px-3 flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
               >
-                <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add Reminder
+                <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> Add Reminder
               </button>
             </div>
           </form>
@@ -187,20 +187,22 @@ export function RemindersTab({
                       </span>
                     ) : null}
                     {r.targetChatName ? (
-                      <span className="text-[#8B8A84]">→ {r.targetChatName}</span>
+                      <span className="text-[#8B8A84] break-words">→ {r.targetChatName}</span>
                     ) : null}
                   </div>
-                  <div className="text-sm font-medium text-[#F5F4F0]">{r.taskDescription}</div>
-                  <p className="text-xs text-[#8B8A84]">{r.reminderMessage}</p>
+                  <div className="text-sm font-medium text-[#F5F4F0] break-words">
+                    {r.taskDescription}
+                  </div>
+                  <p className="text-xs text-[#8B8A84] break-words">{r.reminderMessage}</p>
                 </div>
 
                 {r.status === "pending" ? (
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
                       aria-label={`Edit ${r.taskDescription}`}
                       onClick={() => onEditReminder(r.id, r.taskDescription)}
-                      className="rounded-md border border-white/[0.1] text-[#B4B2AC] hover:text-white p-1.5 transition-colors cursor-pointer"
+                      className="h-9 w-9 sm:h-8 sm:w-8 rounded-md border border-white/[0.1] text-[#B4B2AC] hover:text-white inline-flex items-center justify-center transition-colors cursor-pointer"
                     >
                       <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
@@ -208,14 +210,14 @@ export function RemindersTab({
                       type="button"
                       disabled={firingId === r.id}
                       onClick={() => void onFireReminder(r.id)}
-                      className="rounded-md bg-[#F5F4F0] hover:bg-[#E8925A] text-[#09090B] text-xs font-semibold px-2.5 py-1.5 transition-colors cursor-pointer"
+                      className="h-9 sm:h-8 rounded-md bg-[#F5F4F0] hover:bg-[#E8925A] text-[#09090B] text-xs font-semibold px-3.5 sm:px-3 transition-colors cursor-pointer whitespace-nowrap"
                     >
                       {firingId === r.id ? "..." : "Send"}
                     </button>
                     <button
                       type="button"
                       onClick={() => void onCancelReminder(r.id)}
-                      className="rounded-md border border-white/[0.1] text-[#8B8A84] hover:text-rose-300 text-xs px-2.5 py-1.5 transition-colors cursor-pointer"
+                      className="h-9 sm:h-8 rounded-md border border-white/[0.1] text-[#8B8A84] hover:text-rose-300 text-xs px-3 transition-colors cursor-pointer whitespace-nowrap"
                     >
                       Cancel
                     </button>
@@ -229,7 +231,7 @@ export function RemindersTab({
 
       {/* Right: Master Task List + Open Splits */}
       <div className="xl:col-span-5 bg-[#0B0B0E] border-t xl:border-t-0 border-white/[0.08] divide-y divide-white/[0.08]">
-        <section className="p-5 space-y-3">
+        <section className="p-4 sm:p-5 space-y-3">
           <h2 className="font-mono text-[11px] uppercase tracking-wider tabular-nums text-[#8B8A84]">
             Master Task List ({pendingTasks.length} open)
           </h2>
@@ -245,11 +247,11 @@ export function RemindersTab({
               value={newTaskTitle}
               onChange={(e) => setNewTaskTitle(e.target.value)}
               placeholder="Add task..."
-              className="flex-1 bg-transparent text-xs text-[#F5F4F0] placeholder:text-[#8B8A84] focus:outline-none"
+              className="flex-1 min-w-0 bg-transparent text-base sm:text-xs text-[#F5F4F0] placeholder:text-[#8B8A84] py-0.5 focus:outline-none"
             />
             <button
               type="submit"
-              className="rounded bg-[#F5F4F0] hover:bg-[#E8925A] text-[#09090B] font-semibold text-xs px-2.5 py-1 flex items-center gap-1 transition-colors cursor-pointer"
+              className="h-8 rounded bg-[#F5F4F0] hover:bg-[#E8925A] text-[#09090B] font-semibold text-xs px-3 flex items-center gap-1 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
             >
               <Plus className="h-3 w-3" aria-hidden="true" /> Add
             </button>
@@ -313,7 +315,7 @@ export function RemindersTab({
           )}
         </section>
 
-        <section className="p-5 space-y-3">
+        <section className="p-4 sm:p-5 space-y-3">
           <h2 className="font-mono text-[11px] uppercase tracking-wider tabular-nums text-[#8B8A84]">
             Open Splits &amp; Expenses ({openExpenses.length})
           </h2>

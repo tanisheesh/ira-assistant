@@ -124,44 +124,46 @@ export function ChatsTab({
                 setChatQuery(e.target.value);
                 setChatLimit(35);
               }}
-              placeholder="Search contacts, groups, relationships, or dossiers..."
-              className="flex-1 bg-transparent text-xs text-[#F5F4F0] placeholder:text-[#8B8A84] py-0.5 focus:outline-none"
+              placeholder="Search contacts, groups, or dossiers..."
+              className="flex-1 min-w-0 bg-transparent text-base sm:text-xs text-[#F5F4F0] placeholder:text-[#8B8A84] py-0.5 focus:outline-none"
             />
           </div>
 
-          <div className="flex items-center gap-1.5 flex-wrap">
-            {(
-              [
-                ["all", "All"],
-                ["groups", "Groups"],
-                ["dms", "DMs"],
-              ] as const
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => {
-                  setChatTypeFilter(id);
-                  setChatLimit(35);
-                }}
-                className={`h-8 px-3 rounded-md text-xs font-medium cursor-pointer transition-colors ${
-                  chatTypeFilter === id
-                    ? "bg-[#F5F4F0] text-[#09090B]"
-                    : "text-[#8B8A84] hover:text-[#F5F4F0] border border-white/[0.08]"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
+          <div className="flex items-center justify-between sm:justify-start gap-2 flex-wrap">
+            <div className="flex items-center gap-1.5">
+              {(
+                [
+                  ["all", "All"],
+                  ["groups", "Groups"],
+                  ["dms", "DMs"],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => {
+                    setChatTypeFilter(id);
+                    setChatLimit(35);
+                  }}
+                  className={`h-9 sm:h-8 px-3 rounded-md text-xs font-medium cursor-pointer transition-colors whitespace-nowrap ${
+                    chatTypeFilter === id
+                      ? "bg-[#F5F4F0] text-[#09090B]"
+                      : "text-[#8B8A84] hover:text-[#F5F4F0] border border-white/[0.08]"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
 
             <button
               type="button"
               disabled={contactsSyncing}
               onClick={onSyncContacts}
-              className="h-8 px-3 rounded-md text-xs font-mono border border-[#E8925A]/35 bg-[#E8925A]/10 text-[#E8925A] hover:bg-[#E8925A]/20 flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-40"
+              className="h-9 sm:h-8 px-3 rounded-md text-xs font-mono border border-[#E8925A]/35 bg-[#E8925A]/10 text-[#E8925A] hover:bg-[#E8925A]/20 flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-40 whitespace-nowrap shrink-0"
             >
               <RefreshCw
-                className={`h-3 w-3 ${contactsSyncing ? "animate-spin" : ""}`}
+                className={`h-3 w-3 shrink-0 ${contactsSyncing ? "animate-spin" : ""}`}
                 aria-hidden="true"
               />
               <span>{contactsSyncing ? "Syncing..." : "Sync Contacts"}</span>
@@ -189,13 +191,13 @@ export function ChatsTab({
             return (
               <div key={chat.chatId} className={isExpanded ? "bg-[#0E0E11]" : ""}>
                 {/* Row Summary */}
-                <div className="px-4 sm:px-6 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-white/[0.02] transition-colors">
+                <div className="px-4 sm:px-6 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 hover:bg-white/[0.02] transition-colors">
                   <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex items-center gap-2 flex-wrap">
+                    <div className="flex items-center gap-1.5 min-w-0">
                       <button
                         type="button"
                         onClick={() => handleToggleRow(chat)}
-                        className="text-sm font-medium text-[#F5F4F0] hover:text-[#E8925A] inline-flex items-center gap-1.5 transition-colors cursor-pointer text-left"
+                        className="text-sm font-medium text-[#F5F4F0] hover:text-[#E8925A] inline-flex items-center gap-1.5 transition-colors cursor-pointer text-left min-w-0 max-w-full"
                       >
                         <span className="truncate">{chat.name}</span>
                         {isExpanded ? (
@@ -211,25 +213,25 @@ export function ChatsTab({
                           aria-label={`Rename ${chat.name}`}
                           title="Rename contact"
                           onClick={() => onRenameChat(chat.chatId, chat.name)}
-                          className="p-1 rounded text-[#8B8A84] hover:text-[#E8925A] cursor-pointer"
+                          className="p-1.5 -m-0.5 rounded text-[#8B8A84] hover:text-[#E8925A] cursor-pointer shrink-0"
                         >
                           <Pencil className="h-3 w-3" aria-hidden="true" />
                         </button>
                       ) : null}
+                    </div>
 
-                      <span className="font-mono text-[10px] text-[#8B8A84]">
-                        {chat.isGroup ? "Group" : "DM"}
-                      </span>
+                    <div className="flex items-center gap-x-2 gap-y-0.5 flex-wrap font-mono text-[10px]">
+                      <span className="text-[#8B8A84]">{chat.isGroup ? "Group" : "DM"}</span>
                       {chat.messageCount ? (
-                        <span className="font-mono text-[10px] tabular-nums text-[#8B8A84]">
-                          · {chat.messageCount.toLocaleString()} msgs
+                        <span className="tabular-nums text-[#8B8A84]">
+                          {chat.messageCount.toLocaleString()} msgs
                         </span>
                       ) : null}
                       {chat.historySummary ? (
-                        <span className="font-mono text-[10px] text-emerald-400">· Dossier</span>
+                        <span className="text-emerald-400">Dossier</span>
                       ) : null}
                       {chat.relationshipHint ? (
-                        <span className="font-mono text-[10px] text-[#E8925A]">· Context</span>
+                        <span className="text-[#E8925A]">Context</span>
                       ) : null}
                     </div>
 
@@ -245,12 +247,15 @@ export function ChatsTab({
                     ) : null}
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0 self-start sm:self-center">
+                  <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0 w-full sm:w-auto pt-1 sm:pt-0">
+                    <span className="sm:hidden font-mono text-[10px] uppercase tracking-wider text-[#8B8A84]">
+                      Reply Tone
+                    </span>
                     <select
                       aria-label={`Tone for ${chat.name}`}
                       value={chat.tone}
                       onChange={(e) => onSetTone(chat.chatId, e.target.value)}
-                      className="h-8 rounded-md bg-[#141417] border border-white/[0.1] px-2.5 text-xs text-[#F5F4F0]"
+                      className="h-9 sm:h-8 rounded-md bg-[#141417] border border-white/[0.1] px-2.5 text-sm sm:text-xs text-[#F5F4F0]"
                     >
                       <option value="auto">Auto tone</option>
                       <option value="casual">Casual Hinglish</option>
@@ -261,35 +266,50 @@ export function ChatsTab({
 
                 {/* Inline Expandable Context Editor (Closeable with ×, clicking row, or Esc!) */}
                 {isExpanded ? (
-                  <div className="px-4 sm:px-6 pb-5 pt-1 border-t border-white/[0.06] space-y-4">
-                    <div className="flex items-center justify-between pt-2">
-                      <span className="font-mono text-[10px] uppercase tracking-wider text-[#E8925A]">
-                        Ira Context &amp; Dossier
-                      </span>
-                      <div className="flex items-center gap-2">
+                  <div className="px-4 sm:px-6 pb-5 pt-2.5 border-t border-white/[0.06] space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-[10px] uppercase tracking-wider text-[#E8925A] whitespace-nowrap">
+                          Ira Context &amp; Dossier
+                        </span>
+                        <button
+                          type="button"
+                          aria-label="Close chat details"
+                          title="Close (Esc)"
+                          onClick={() => {
+                            setShowMessagesPeek(false);
+                            onCloseExpanded();
+                          }}
+                          className="sm:hidden h-8 w-8 rounded-md border border-white/[0.1] text-[#8B8A84] hover:text-white hover:bg-white/[0.06] inline-flex items-center justify-center cursor-pointer shrink-0"
+                        >
+                          <X className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
                           onClick={() => setShowMessagesPeek((v) => !v)}
-                          className="h-7 px-2.5 rounded-md border border-white/[0.1] bg-[#141417] hover:bg-[#1C1C20] text-[11px] font-mono text-[#B4B2AC] hover:text-white inline-flex items-center gap-1.5 cursor-pointer"
+                          className="h-9 sm:h-7 px-3 sm:px-2.5 rounded-md border border-white/[0.1] bg-[#141417] hover:bg-[#1C1C20] text-[11px] font-mono text-[#B4B2AC] hover:text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                         >
-                          <MessageSquare className="h-3 w-3" aria-hidden="true" />
+                          <MessageSquare className="h-3 w-3 shrink-0" aria-hidden="true" />
                           <span>
-                            {showMessagesPeek ? "Hide messages" : `Peek msgs (${messages.length})`}
+                            {showMessagesPeek ? "Hide msgs" : `Peek msgs (${messages.length})`}
                           </span>
                         </button>
                         <button
                           type="button"
                           onClick={() => onPurgeChat(chat.chatId, chat.name)}
-                          className="h-7 px-2.5 rounded-md border border-rose-500/25 bg-rose-500/[0.08] hover:bg-rose-500/20 text-[11px] font-mono text-rose-300 inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                          className="h-9 sm:h-7 px-3 sm:px-2.5 rounded-md border border-rose-500/25 bg-rose-500/[0.08] hover:bg-rose-500/20 text-[11px] font-mono text-rose-300 inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
                         >
-                          <Trash2 className="h-3 w-3" aria-hidden="true" />
+                          <Trash2 className="h-3 w-3 shrink-0" aria-hidden="true" />
                           <span>Wipe trace</span>
                         </button>
                         <button
                           type="button"
                           disabled={saving}
                           onClick={() => void handleSave()}
-                          className="h-7 px-3 rounded-md bg-[#F5F4F0] hover:bg-[#E8925A] text-[#09090B] text-xs font-semibold cursor-pointer transition-colors disabled:opacity-40"
+                          className="h-9 sm:h-7 px-3.5 sm:px-3 rounded-md bg-[#F5F4F0] hover:bg-[#E8925A] text-[#09090B] text-xs font-semibold cursor-pointer transition-colors disabled:opacity-40 whitespace-nowrap"
                         >
                           {saving ? "Saving..." : "Save"}
                         </button>
@@ -301,7 +321,7 @@ export function ChatsTab({
                             setShowMessagesPeek(false);
                             onCloseExpanded();
                           }}
-                          className="h-7 w-7 rounded-md border border-white/[0.1] text-[#8B8A84] hover:text-white hover:bg-white/[0.06] inline-flex items-center justify-center cursor-pointer"
+                          className="hidden sm:inline-flex h-7 w-7 rounded-md border border-white/[0.1] text-[#8B8A84] hover:text-white hover:bg-white/[0.06] items-center justify-center cursor-pointer shrink-0"
                         >
                           <X className="h-3.5 w-3.5" aria-hidden="true" />
                         </button>
@@ -322,7 +342,7 @@ export function ChatsTab({
                           value={relationshipDraft}
                           onChange={(e) => onChangeRelationship(e.target.value)}
                           placeholder="e.g. Younger brother (use tu/chhote) or Senior founder (call Arjun Bhaiya)"
-                          className="w-full h-9 rounded-md bg-[#141417] border border-white/[0.1] px-3 text-xs text-[#F5F4F0] placeholder:text-[#8B8A84] focus:border-[#E8925A]"
+                          className="w-full h-10 sm:h-9 rounded-md bg-[#141417] border border-white/[0.1] px-3 text-base sm:text-xs text-[#F5F4F0] placeholder:text-[#8B8A84] focus:border-[#E8925A]"
                         />
                       </div>
 
@@ -335,17 +355,17 @@ export function ChatsTab({
                         </label>
                         <textarea
                           id={`dossier-${chat.chatId}`}
-                          rows={2}
+                          rows={4}
                           value={dossierDraft}
                           onChange={(e) => onChangeDossier(e.target.value)}
                           placeholder="Background context Ira remembers about this chat..."
-                          className="w-full rounded-md bg-[#141417] border border-white/[0.1] p-2.5 text-xs text-[#F5F4F0] placeholder:text-[#8B8A84] leading-relaxed focus:border-[#E8925A]"
+                          className="w-full rounded-md bg-[#141417] border border-white/[0.1] p-2.5 text-base sm:text-xs text-[#F5F4F0] placeholder:text-[#8B8A84] leading-relaxed focus:border-[#E8925A]"
                         />
                       </div>
                     </div>
 
                     {showMessagesPeek ? (
-                      <div className="rounded-md border border-white/[0.08] bg-[#09090B] p-3.5 space-y-2">
+                      <div className="rounded-md border border-white/[0.08] bg-[#09090B] p-3 sm:p-3.5 space-y-2">
                         <div className="font-mono text-[10px] uppercase tracking-wider text-[#8B8A84]">
                           Last {Math.min(messages.length, 15)} synced messages (read-only debug)
                         </div>
@@ -354,23 +374,30 @@ export function ChatsTab({
                         ) : messages.length === 0 ? (
                           <p className="text-xs text-[#8B8A84] py-2">No cached messages yet.</p>
                         ) : (
-                          <div className="space-y-1.5">
+                          <div className="divide-y divide-white/[0.05] sm:divide-y-0 sm:space-y-1.5">
                             {messages.slice(-15).map((m, idx) => (
-                              <div key={idx} className="text-xs flex items-baseline gap-2">
-                                <span className="font-mono text-[10px] tabular-nums text-[#8B8A84] shrink-0">
-                                  {new Date(m.timestamp).toLocaleTimeString([], {
-                                    hour: "2-digit",
-                                    minute: "2-digit",
-                                  })}
+                              <div
+                                key={idx}
+                                className="py-1.5 sm:py-0 text-xs flex flex-col sm:flex-row sm:items-baseline gap-0.5 sm:gap-2"
+                              >
+                                <div className="flex items-baseline gap-2 min-w-0 shrink-0">
+                                  <span className="font-mono text-[10px] tabular-nums text-[#8B8A84] shrink-0">
+                                    {new Date(m.timestamp).toLocaleTimeString([], {
+                                      hour: "2-digit",
+                                      minute: "2-digit",
+                                    })}
+                                  </span>
+                                  <span
+                                    className={`font-medium truncate max-w-[200px] ${
+                                      m.fromMe ? "text-[#E8925A]" : "text-emerald-400"
+                                    }`}
+                                  >
+                                    {m.fromMe ? "You" : m.senderName}:
+                                  </span>
+                                </div>
+                                <span className="text-[#B4B2AC] break-words min-w-0 flex-1 leading-relaxed">
+                                  {m.text}
                                 </span>
-                                <span
-                                  className={`font-medium shrink-0 ${
-                                    m.fromMe ? "text-[#E8925A]" : "text-emerald-400"
-                                  }`}
-                                >
-                                  {m.fromMe ? "You" : m.senderName}:
-                                </span>
-                                <span className="text-[#B4B2AC] break-words">{m.text}</span>
                               </div>
                             ))}
                           </div>

@@ -85,29 +85,37 @@ export function MemoryTab({
                 : "Sync WhatsApp chat history or import a .txt export."}
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
             <button
               type="button"
               disabled={compacting}
               onClick={onCompactMemories}
-              className="h-8 rounded-md border border-white/[0.1] bg-[#141417] hover:border-[#E8925A]/50 text-[#F5F4F0] text-xs px-3 transition-colors cursor-pointer disabled:opacity-40"
+              className="h-9 sm:h-8 rounded-md border border-white/[0.1] bg-[#141417] hover:border-[#E8925A]/50 text-[#F5F4F0] text-xs px-2 sm:px-3 transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap truncate"
             >
-              {compacting ? "Compacting..." : "Compact Duplicates"}
+              {compacting ? (
+                "Working..."
+              ) : (
+                <>
+                  <span className="sm:hidden">Compact</span>
+                  <span className="hidden sm:inline">Compact Duplicates</span>
+                </>
+              )}
             </button>
             <button
               type="button"
               disabled={syncBusy}
               onClick={onStartFullHistorySync}
-              className="h-8 rounded-md bg-[#F5F4F0] hover:bg-[#E8925A] disabled:opacity-40 text-[#09090B] font-semibold text-xs px-3 flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="h-9 sm:h-8 rounded-md bg-[#F5F4F0] hover:bg-[#E8925A] disabled:opacity-40 text-[#09090B] font-semibold text-xs px-2 sm:px-3 flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
             >
               <RefreshCw
-                className={`h-3 w-3 ${syncBusy ? "animate-spin" : ""}`}
+                className={`h-3 w-3 shrink-0 ${syncBusy ? "animate-spin" : ""}`}
                 aria-hidden="true"
               />
-              <span>Re-sync A-to-Z</span>
+              <span className="sm:hidden">Re-sync</span>
+              <span className="hidden sm:inline">Re-sync A-to-Z</span>
             </button>
-            <label className="h-8 rounded-md border border-white/[0.1] bg-[#141417] text-[#F5F4F0] text-xs px-3 flex items-center gap-1.5 cursor-pointer hover:bg-[#1C1C20]">
-              <Upload className="h-3 w-3 text-[#E8925A]" aria-hidden="true" />
+            <label className="h-9 sm:h-8 rounded-md border border-white/[0.1] bg-[#141417] text-[#F5F4F0] text-xs px-2 sm:px-3 flex items-center justify-center gap-1.5 cursor-pointer hover:bg-[#1C1C20] whitespace-nowrap">
+              <Upload className="h-3 w-3 text-[#E8925A] shrink-0" aria-hidden="true" />
               <span>{txtUploading ? "..." : "Import .txt"}</span>
               <input
                 type="file"
@@ -130,7 +138,7 @@ export function MemoryTab({
           </p>
         ) : null}
 
-        <form onSubmit={handleSubmit} className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+        <form onSubmit={handleSubmit} className="grid grid-cols-12 gap-2">
           <select
             aria-label="Memory category"
             value={memCategory}
@@ -139,7 +147,7 @@ export function MemoryTab({
                 e.target.value as "owner_profile" | "people" | "chat_specific" | "general_notes"
               )
             }
-            className="sm:col-span-2 h-9 rounded-md bg-[#141417] border border-white/[0.1] px-2.5 text-xs text-[#F5F4F0]"
+            className="col-span-5 sm:col-span-2 h-10 sm:h-9 rounded-md bg-[#141417] border border-white/[0.1] px-2.5 text-base sm:text-xs text-[#F5F4F0]"
           >
             <option value="owner_profile">Owner</option>
             <option value="people">People</option>
@@ -152,7 +160,7 @@ export function MemoryTab({
             value={memKey}
             onChange={(e) => setMemKey(e.target.value)}
             placeholder="Label"
-            className="sm:col-span-3 h-9 rounded-md bg-[#141417] border border-white/[0.1] px-3 text-xs text-[#F5F4F0] placeholder:text-[#8B8A84] focus:border-[#E8925A]"
+            className="col-span-7 sm:col-span-3 h-10 sm:h-9 rounded-md bg-[#141417] border border-white/[0.1] px-3 text-base sm:text-xs text-[#F5F4F0] placeholder:text-[#8B8A84] focus:border-[#E8925A]"
           />
           <input
             aria-label="Fact to remember"
@@ -160,13 +168,13 @@ export function MemoryTab({
             value={memContent}
             onChange={(e) => setMemContent(e.target.value)}
             placeholder="Fact to remember..."
-            className="sm:col-span-5 h-9 rounded-md bg-[#141417] border border-white/[0.1] px-3 text-xs text-[#F5F4F0] placeholder:text-[#8B8A84] focus:border-[#E8925A]"
+            className="col-span-8 sm:col-span-5 h-10 sm:h-9 rounded-md bg-[#141417] border border-white/[0.1] px-3 text-base sm:text-xs text-[#F5F4F0] placeholder:text-[#8B8A84] focus:border-[#E8925A]"
           />
           <button
             type="submit"
-            className="sm:col-span-2 h-9 rounded-md bg-[#F5F4F0] hover:bg-[#E8925A] text-[#09090B] font-semibold text-xs px-3 flex items-center justify-center gap-1 transition-colors cursor-pointer"
+            className="col-span-4 sm:col-span-2 h-10 sm:h-9 rounded-md bg-[#F5F4F0] hover:bg-[#E8925A] text-[#09090B] font-semibold text-xs px-3 flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
           >
-            <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Save
+            <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> Save
           </button>
         </form>
 
@@ -186,10 +194,10 @@ export function MemoryTab({
                 setMemLimit(35);
               }}
               placeholder={`Search ${memories.length} memories...`}
-              className="flex-1 bg-transparent text-xs text-[#F5F4F0] placeholder:text-[#8B8A84] focus:outline-none"
+              className="flex-1 min-w-0 bg-transparent text-base sm:text-xs text-[#F5F4F0] placeholder:text-[#8B8A84] py-0.5 focus:outline-none"
             />
           </div>
-          <div className="flex items-center gap-1 flex-wrap">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar -mx-4 px-4 sm:mx-0 sm:px-0 py-0.5">
             {[
               ["all", "All"],
               ["owner_profile", "Owner"],
@@ -204,7 +212,7 @@ export function MemoryTab({
                   setMemFilter(val);
                   setMemLimit(35);
                 }}
-                className={`px-2.5 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                className={`h-8 px-3 rounded-md text-xs font-medium transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
                   memFilter === val
                     ? "bg-[#F5F4F0] text-[#09090B]"
                     : "text-[#8B8A84] hover:text-[#F5F4F0] border border-white/[0.07]"
@@ -247,7 +255,7 @@ export function MemoryTab({
                 type="button"
                 aria-label={`Delete memory ${m.key}`}
                 onClick={() => void onDeleteMemory(m.id)}
-                className="p-1.5 text-[#8B8A84] hover:text-rose-400 shrink-0 cursor-pointer"
+                className="p-2 -mr-1 text-[#8B8A84] hover:text-rose-400 shrink-0 cursor-pointer"
               >
                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
               </button>

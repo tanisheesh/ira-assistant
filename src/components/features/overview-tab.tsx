@@ -53,6 +53,8 @@ export function OverviewTab({
 }: OverviewTabProps) {
   const [promptInput, setPromptInput] = useState("");
   const [feedMode, setFeedMode] = useState<"reader" | "commands">("reader");
+  const [streamLimit, setStreamLimit] = useState(12);
+  const [logsLimit, setLogsLimit] = useState(12);
 
   useEffect(() => {
     if (webReplies.length === 0) return;
@@ -102,29 +104,29 @@ export function OverviewTab({
               type="text"
               value={promptInput}
               onChange={(e) => setPromptInput(e.target.value)}
-              placeholder="Ask Ira privately — check PRs, list reminders, summarize, or draft..."
-              className="flex-1 min-w-0 bg-transparent text-sm text-[#F5F4F0] placeholder:text-[#8B8A84] py-1 focus:outline-none"
+              placeholder="Ask Ira anything..."
+              className="flex-1 min-w-0 bg-transparent text-base sm:text-sm text-[#F5F4F0] placeholder:text-[#8B8A84] py-1 focus:outline-none"
             />
             <button
               type="submit"
               disabled={thinking || !promptInput.trim()}
-              className="h-7 rounded-md bg-[#F5F4F0] hover:bg-[#E8925A] text-[#09090B] font-semibold text-xs px-3 flex items-center gap-1.5 disabled:opacity-35 transition-colors cursor-pointer shrink-0"
+              className="h-9 sm:h-8 rounded-md bg-[#F5F4F0] hover:bg-[#E8925A] text-[#09090B] font-semibold text-xs px-3.5 sm:px-3 flex items-center gap-1.5 disabled:opacity-35 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
             >
               <Send className="h-3 w-3" aria-hidden="true" />
               <span>{thinking ? "..." : "Run"}</span>
             </button>
           </form>
 
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="font-mono text-[10px] text-[#8B8A84] mr-1">Quick:</span>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar -mx-4 px-4 sm:mx-0 sm:px-0 sm:flex-wrap py-0.5 min-w-0">
+              <span className="font-mono text-[10px] text-[#8B8A84] mr-0.5 shrink-0">Quick:</span>
               {QUICK_COMMANDS.map((cmd) => (
                 <button
                   key={cmd}
                   type="button"
                   disabled={thinking}
                   onClick={() => void onAskIra(cmd)}
-                  className="font-mono text-[10px] text-[#B4B2AC] hover:text-white bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.07] px-2 py-0.5 rounded transition-colors cursor-pointer disabled:opacity-40"
+                  className="font-mono text-[11px] sm:text-[10px] text-[#B4B2AC] hover:text-white bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.07] px-2.5 py-1 sm:px-2 sm:py-0.5 rounded transition-colors cursor-pointer disabled:opacity-40 shrink-0 whitespace-nowrap"
                 >
                   /{cmd}
                 </button>
@@ -135,7 +137,7 @@ export function OverviewTab({
               <button
                 type="button"
                 onClick={onClearReplies}
-                className="font-mono text-[10px] text-[#8B8A84] hover:text-[#F5F4F0] cursor-pointer"
+                className="font-mono text-[10px] text-[#8B8A84] hover:text-[#F5F4F0] cursor-pointer shrink-0 whitespace-nowrap"
               >
                 Clear output
               </button>
@@ -210,7 +212,7 @@ export function OverviewTab({
                 description="Incoming group and DM messages stream here in real time."
               />
             ) : (
-              data.liveFeed.slice(0, 30).map((item) => (
+              data.liveFeed.slice(0, streamLimit).map((item) => (
                 <button
                   key={item.id}
                   type="button"
@@ -231,7 +233,7 @@ export function OverviewTab({
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-1.5 min-w-0 text-xs">
                         <span
-                          className={`font-medium shrink-0 ${
+                          className={`font-medium truncate max-w-[52%] ${
                             item.fromMe ? "text-[#E8925A]" : "text-[#F5F4F0]"
                           }`}
                         >
@@ -243,7 +245,7 @@ export function OverviewTab({
                             <span className="text-[#B4B2AC] truncate">{item.chatName}</span>
                           </>
                         ) : (
-                          <span className="font-mono text-[10px] text-[#8B8A84]">DM</span>
+                          <span className="font-mono text-[10px] text-[#8B8A84] shrink-0">DM</span>
                         )}
                       </div>
                       <span className="font-mono text-[10px] tabular-nums text-[#8B8A84] shrink-0">
@@ -267,23 +269,23 @@ export function OverviewTab({
               codeHint="ira remind @name at 2pm..."
             />
           ) : (
-            data.logs.slice(0, 25).map((log) => (
+            data.logs.slice(0, logsLimit).map((log) => (
               <div key={log.id} className="px-4 sm:px-6 py-3.5 space-y-1.5">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <div className="flex items-center gap-2 text-xs">
-                    <span className="font-mono text-[10px] uppercase tracking-wider text-[#E8925A]">
+                  <div className="flex items-center gap-2 text-xs min-w-0 max-w-full">
+                    <span className="font-mono text-[10px] uppercase tracking-wider text-[#E8925A] shrink-0">
                       {log.type.replace("_", " ")}
                     </span>
-                    <span className="text-white/20">·</span>
+                    <span className="text-white/20 shrink-0">·</span>
                     <button
                       type="button"
                       onClick={() => onOpenChat(log.chatId)}
-                      className="font-medium text-[#F5F4F0] hover:text-[#E8925A] transition-colors cursor-pointer"
+                      className="font-medium text-[#F5F4F0] hover:text-[#E8925A] transition-colors cursor-pointer truncate min-w-0"
                     >
                       {log.chatName || log.chatId}
                     </button>
                   </div>
-                  <span className="font-mono text-[10px] tabular-nums text-[#8B8A84]">
+                  <span className="font-mono text-[10px] tabular-nums text-[#8B8A84] break-all">
                     {log.modelUsed ? `${log.modelUsed} · ` : ""}
                     {log.latencyMs ? `${log.latencyMs}ms · ` : ""}
                     {new Date(log.timestamp).toLocaleTimeString([], {
@@ -293,7 +295,7 @@ export function OverviewTab({
                   </span>
                 </div>
                 {log.input ? (
-                  <p className="text-xs text-[#8B8A84]">&ldquo;{log.input}&rdquo;</p>
+                  <p className="text-xs text-[#8B8A84] break-words">&ldquo;{log.input}&rdquo;</p>
                 ) : null}
                 <div className="text-[13px] text-[#F5F4F0] pl-3 border-l border-white/[0.12]">
                   {renderMessageBody(log.output)}
@@ -302,6 +304,30 @@ export function OverviewTab({
             ))
           )}
         </div>
+
+        {feedMode === "reader" && (data?.liveFeed?.length || 0) > streamLimit ? (
+          <div className="px-4 sm:px-6 py-3 border-t border-white/[0.08]">
+            <button
+              type="button"
+              onClick={() => setStreamLimit((n) => n + 20)}
+              className="w-full h-9 rounded-md border border-white/[0.08] bg-[#141417] hover:border-[#E8925A]/50 text-xs font-mono tabular-nums text-[#B4B2AC] cursor-pointer"
+            >
+              Show more ({(data?.liveFeed?.length || 0) - streamLimit} remaining)
+            </button>
+          </div>
+        ) : null}
+
+        {feedMode === "commands" && (data?.logs?.length || 0) > logsLimit ? (
+          <div className="px-4 sm:px-6 py-3 border-t border-white/[0.08]">
+            <button
+              type="button"
+              onClick={() => setLogsLimit((n) => n + 20)}
+              className="w-full h-9 rounded-md border border-white/[0.08] bg-[#141417] hover:border-[#E8925A]/50 text-xs font-mono tabular-nums text-[#B4B2AC] cursor-pointer"
+            >
+              Show more ({(data?.logs?.length || 0) - logsLimit} remaining)
+            </button>
+          </div>
+        ) : null}
       </div>
 
       {/* Right Live Telemetry & Action Rail */}
@@ -310,12 +336,12 @@ export function OverviewTab({
         className="xl:col-span-4 bg-[#0B0B0E] border-t xl:border-t-0 border-white/[0.08] divide-y divide-white/[0.08]"
       >
         {/* System Pulse */}
-        <section className="p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="font-mono text-[11px] uppercase tracking-wider text-[#8B8A84]">
+        <section className="p-4 sm:p-5 space-y-4">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <h2 className="font-mono text-[11px] uppercase tracking-wider text-[#8B8A84] shrink-0">
               System Pulse
             </h2>
-            <span className="font-mono text-[10px] text-[#E8925A]">
+            <span className="font-mono text-[10px] text-[#E8925A] truncate max-w-full">
               {data?.config?.groqModel || "claude-haiku-4.5"}
             </span>
           </div>
@@ -326,9 +352,9 @@ export function OverviewTab({
               ["Chats", String(allChatsCount)],
               ["Memories", String(data?.memories?.length || 0)],
             ].map(([label, val]) => (
-              <div key={label} className="px-3 py-2.5">
-                <div className="font-mono text-[10px] text-[#8B8A84]">{label}</div>
-                <div className="text-sm font-semibold tabular-nums text-[#F5F4F0] mt-0.5">
+              <div key={label} className="px-2.5 sm:px-3 py-2.5 min-w-0">
+                <div className="font-mono text-[10px] text-[#8B8A84] truncate">{label}</div>
+                <div className="text-sm font-semibold tabular-nums text-[#F5F4F0] mt-0.5 truncate">
                   {val}
                 </div>
               </div>
@@ -368,7 +394,7 @@ export function OverviewTab({
         </section>
 
         {/* Up Next Reminders */}
-        <section className="p-5 space-y-3">
+        <section className="p-4 sm:p-5 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="font-mono text-[11px] uppercase tracking-wider tabular-nums text-[#8B8A84]">
               Up Next ({pendingReminders.length})
@@ -376,7 +402,7 @@ export function OverviewTab({
             <button
               type="button"
               onClick={() => onNavigate("reminders")}
-              className="font-mono text-[10px] text-[#B4B2AC] hover:text-[#E8925A] inline-flex items-center gap-0.5 cursor-pointer"
+              className="font-mono text-[11px] sm:text-[10px] text-[#B4B2AC] hover:text-[#E8925A] inline-flex items-center gap-0.5 py-1 cursor-pointer"
             >
               All <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
             </button>
@@ -392,8 +418,8 @@ export function OverviewTab({
                   className="rounded-md border border-white/[0.07] bg-[#141417] p-3 space-y-1.5"
                 >
                   <div className="flex items-center justify-between gap-2 font-mono text-[10px] tabular-nums">
-                    <span className="text-[#E8925A] inline-flex items-center gap-1">
-                      <Clock className="h-2.5 w-2.5" aria-hidden="true" />
+                    <span className="text-[#E8925A] inline-flex items-center gap-1 min-w-0 truncate">
+                      <Clock className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
                       {new Date(r.triggerAt).toLocaleString("en-IN", {
                         hour: "2-digit",
                         minute: "2-digit",
@@ -405,17 +431,17 @@ export function OverviewTab({
                       type="button"
                       disabled={firingId === r.id}
                       onClick={() => void onFireReminder(r.id)}
-                      className="text-[#F5F4F0] hover:text-[#E8925A] font-medium cursor-pointer"
+                      className="text-[#F5F4F0] hover:text-[#E8925A] font-medium px-2 py-1 rounded bg-white/[0.05] hover:bg-white/[0.1] cursor-pointer shrink-0"
                     >
                       {firingId === r.id ? "..." : "Send"}
                     </button>
                   </div>
-                  <p className="text-xs font-medium text-[#F5F4F0] leading-snug">
+                  <p className="text-xs font-medium text-[#F5F4F0] leading-snug break-words">
                     {r.taskDescription}
                   </p>
                   {r.watchForReplyFromJid ? (
                     <span className="inline-flex items-center gap-1 font-mono text-[10px] text-sky-300">
-                      <Target className="h-2.5 w-2.5" aria-hidden="true" />
+                      <Target className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
                       Auto-cancels on {r.watchForReplyFromName || "reply"}
                     </span>
                   ) : null}
@@ -426,7 +452,7 @@ export function OverviewTab({
         </section>
 
         {/* Open Tasks & Splits */}
-        <section className="p-5 space-y-3">
+        <section className="p-4 sm:p-5 space-y-3">
           <div className="flex items-center justify-between">
             <h2 className="font-mono text-[11px] uppercase tracking-wider tabular-nums text-[#8B8A84]">
               Tasks &amp; Splits ({openTasks.length + openExpenses.length})
@@ -434,7 +460,7 @@ export function OverviewTab({
             <button
               type="button"
               onClick={() => onNavigate("reminders")}
-              className="font-mono text-[10px] text-[#B4B2AC] hover:text-[#E8925A] inline-flex items-center gap-0.5 cursor-pointer"
+              className="font-mono text-[11px] sm:text-[10px] text-[#B4B2AC] hover:text-[#E8925A] inline-flex items-center gap-0.5 py-1 cursor-pointer"
             >
               Manage <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
             </button>

@@ -220,14 +220,14 @@ export function PushNotificationsCard({ onNotify }: PushNotificationsCardProps) 
           </p>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
           {subscribed ? (
             <>
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => void handleSendTest()}
-                className="h-8 px-3 rounded-md border border-white/[0.12] bg-[#141417] hover:bg-[#1C1C20] text-[#F5F4F0] text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40"
+                className="flex-1 sm:flex-none h-9 sm:h-8 px-3 rounded-md border border-white/[0.12] bg-[#141417] hover:bg-[#1C1C20] text-[#F5F4F0] text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap"
               >
                 <Send className="h-3.5 w-3.5 text-[#E8925A]" aria-hidden="true" />
                 <span>Test</span>
@@ -236,7 +236,7 @@ export function PushNotificationsCard({ onNotify }: PushNotificationsCardProps) 
                 type="button"
                 disabled={busy}
                 onClick={() => void handleDisable()}
-                className="h-8 px-3 rounded-md border border-white/[0.12] bg-[#141417] hover:bg-rose-500/15 hover:border-rose-500/30 hover:text-rose-200 text-[#B4B2AC] text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40"
+                className="flex-1 sm:flex-none h-9 sm:h-8 px-3 rounded-md border border-white/[0.12] bg-[#141417] hover:bg-rose-500/15 hover:border-rose-500/30 hover:text-rose-200 text-[#B4B2AC] text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap"
               >
                 <BellOff className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Disable</span>
@@ -247,7 +247,7 @@ export function PushNotificationsCard({ onNotify }: PushNotificationsCardProps) 
               type="button"
               disabled={busy || !supported || !configured}
               onClick={() => void handleEnable()}
-              className="h-8 px-3 rounded-md bg-[#F5F4F0] hover:bg-[#E8925A] text-[#09090B] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-35"
+              className="w-full sm:w-auto h-9 sm:h-8 px-3 rounded-md bg-[#F5F4F0] hover:bg-[#E8925A] text-[#09090B] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-35 whitespace-nowrap"
             >
               <Bell className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{busy ? "Enabling..." : "Enable Push"}</span>
