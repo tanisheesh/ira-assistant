@@ -10,6 +10,7 @@ export interface SiteFooterProps {
   privacyHref?: string | null;
   termsHref?: string | null;
   sponsorHref?: string | null;
+  coffeeHref?: string | null;
   className?: string;
 }
 
@@ -34,6 +35,7 @@ export function SiteFooter({
   privacyHref = "/privacy",
   termsHref = "/terms",
   sponsorHref = "https://github.com/sponsors/tanisheesh",
+  coffeeHref = "https://buymeacoffee.com/tanisheesh",
   className = "",
 }: SiteFooterProps) {
   const [health, setHealth] = useState<HealthState>("checking");
@@ -167,6 +169,17 @@ export function SiteFooter({
                   ♥
                 </span>
                 <span>Sponsor</span>
+              </a>
+            </>
+          ) : null}
+
+          {coffeeHref ? (
+            <>
+              <span aria-hidden="true" className="text-white/20">
+                ·
+              </span>
+              <a href={coffeeHref} target="_blank" rel="noopener noreferrer" className={linkClass}>
+                Buy Me a Coffee
               </a>
             </>
           ) : null}

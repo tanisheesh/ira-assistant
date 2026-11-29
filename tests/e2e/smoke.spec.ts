@@ -104,6 +104,7 @@ test.describe("smoke, layout, SEO, and accessibility", () => {
     await expect(footer).toContainText(String(new Date().getFullYear()));
     await expect(footer.locator('a[href^="https://tanisheesh.in"]')).toBeVisible();
     await expect(footer.locator('a[href^="https://github.com/sponsors/tanisheesh"]')).toBeVisible();
+    await expect(footer.locator('a[href^="https://buymeacoffee.com/tanisheesh"]')).toBeVisible();
     await expect(footer.locator('a[href="/privacy"]')).toBeVisible();
     await expect(footer.locator('a[href="/terms"]')).toBeVisible();
     await expect(footer.locator('a[href="/api-docs"]')).toBeVisible();
