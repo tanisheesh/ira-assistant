@@ -89,7 +89,15 @@ test.describe("smoke, layout, SEO, and accessibility", () => {
     expect(docsRes.status()).toBe(200);
     expect(await docsRes.text()).toContain("@scalar/api-reference");
 
-    for (const assetPath of ["/icon.svg", "/manifest.webmanifest", "/opengraph-image"]) {
+    for (const assetPath of [
+      "/icon.svg",
+      "/icon-192.png",
+      "/icon-512.png",
+      "/sw.js",
+      "/.well-known/assetlinks.json",
+      "/manifest.webmanifest",
+      "/opengraph-image",
+    ]) {
       const assetRes = await request.get(assetPath);
       expect(assetRes.status(), `Expected 200 for ${assetPath}`).toBe(200);
     }
