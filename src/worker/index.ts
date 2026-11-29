@@ -891,9 +891,19 @@ async function startWhatsAppWorker() {
           timestampISO: msgTimestampIso,
         });
 
-        const quotedSenderName = details.quotedSenderJid
-          ? resolveContactName(details.quotedSenderJid)
+        const normQuotedSender = details.quotedSenderJid
+          ? normalizeJid(details.quotedSenderJid)
           : undefined;
+        const isQuotedFromOwner = Boolean(
+          normQuotedSender &&
+          ((ownerJid && normQuotedSender === ownerJid) ||
+            (ownerLid && normQuotedSender === ownerLid))
+        );
+        const quotedSenderName = isQuotedFromOwner
+          ? ownerName
+          : details.quotedSenderJid
+            ? resolveContactName(details.quotedSenderJid)
+            : undefined;
 
         // Run Ira Brain
         const result = await processIncomingMessage(
@@ -913,6 +923,7 @@ async function startWhatsAppWorker() {
             quotedText: details.quotedText,
             quotedSenderJid: details.quotedSenderJid,
             quotedSenderName,
+            quotedStanzaId: details.quotedStanzaId,
             ownerJid,
             ownerLid,
             voiceTranscript,
@@ -973,12 +984,30 @@ async function startWhatsAppWorker() {
           console.log(
             `⚡ [${assistantName} Reply in ${result.latencyMs}ms via ${result.modelUsed || "ai"}] -> "${chatName}" (${result.actionTaken})`
           );
+
+          // Multi-topic anchor: if owner swipe-quoted a specific message, reply directly to THAT message!
+          let anchorQuoteMsg: WAMessage | undefined;
+          if (result.replyToQuotedTarget && details.quotedStanzaId && details.quotedMsg) {
+            anchorQuoteMsg = {
+              key: {
+                remoteJid: chatId,
+                id: details.quotedStanzaId,
+                fromMe: isQuotedFromOwner,
+                ...(isGroup && details.quotedSenderJid
+                  ? { participant: details.quotedSenderJid }
+                  : {}),
+              },
+              message: details.quotedMsg,
+            } as WAMessage;
+          } else if (result.shouldQuoteOriginal) {
+            anchorQuoteMsg = msg;
+          }
+
           await sendSafeWhatsAppMessage({
             chatId,
             text: result.replyText,
             mentions: result.mentions,
-            // Bug #9 Fix: Quote the triggering message in busy groups so replies stay anchored!
-            quotedMsg: result.shouldQuoteOriginal ? msg : undefined,
+            quotedMsg: anchorQuoteMsg,
             bypassPauseCheck:
               result.actionTaken === "pause_assistant" || result.actionTaken === "resume_assistant",
           });
