@@ -9,13 +9,41 @@ export interface ExtractedMessageDetails {
   imageMimeType?: string;
   mentionedJids: string[];
   quotedText?: string;
+  /** Marker for a quoted message without text ("[sent a sticker]", "[shared a location]"…). */
+  quotedMediaMarker?: string;
   quotedSenderJid?: string;
   quotedMsg?: proto.IMessage | null;
   quotedHasAudio: boolean;
   quotedHasImage: boolean;
   quotedImageMime?: string;
   quotedStanzaId?: string;
+  /** Set when this message is an EDIT of an earlier message (id of the edited message). */
+  editOfMessageId?: string;
 }
+
+const MESSAGE_EDIT_TYPE = 14;
+
+/** Message kinds that can carry `contextInfo` (quote + mentions), in priority order. */
+const CONTEXT_INFO_SOURCES = [
+  "extendedTextMessage",
+  "imageMessage",
+  "videoMessage",
+  "documentMessage",
+  "audioMessage",
+  "stickerMessage",
+  "pollCreationMessage",
+  "pollCreationMessageV2",
+  "pollCreationMessageV3",
+  "locationMessage",
+  "liveLocationMessage",
+  "contactMessage",
+  "contactsArrayMessage",
+  "buttonsResponseMessage",
+  "listResponseMessage",
+  "templateButtonReplyMessage",
+] as const;
+
+type ContextCarrier = { contextInfo?: proto.IContextInfo | null } | null | undefined;
 
 export function isIgnoredChatJid(chatId?: string | null): boolean {
   if (!chatId) return true;
@@ -81,9 +109,20 @@ export function isHistoricalCatchupMessage(params: {
   return true;
 }
 
+/** Id of the message being edited, for both edit encodings WhatsApp uses. */
+export function getEditedMessageId(message?: proto.IMessage | null): string | undefined {
+  if (!message) return undefined;
+  const wrapped = message.editedMessage?.message?.protocolMessage;
+  const direct = message.protocolMessage;
+  for (const pm of [wrapped, direct]) {
+    if (pm && pm.type === MESSAGE_EDIT_TYPE && pm.key?.id) return pm.key.id;
+  }
+  return undefined;
+}
+
 /**
  * Recursively unwraps nested WhatsApp protobuf containers (`deviceSentMessage`,
- * `ephemeralMessage`, `viewOnceMessage*`, `documentWithCaptionMessage`, `editedMessage`)
+ * `ephemeralMessage`, `viewOnceMessage*`, `documentWithCaptionMessage`, edits)
  * so messages sent from WhatsApp Web / Desktop / Disappearing chats never drop silently!
  */
 export function unwrapMessageContent(
@@ -91,6 +130,10 @@ export function unwrapMessageContent(
 ): proto.IMessage | null | undefined {
   let current = message;
   for (let depth = 0; depth < 6 && current; depth++) {
+    const directEdit =
+      current.protocolMessage?.type === MESSAGE_EDIT_TYPE
+        ? current.protocolMessage.editedMessage
+        : undefined;
     const next =
       current.deviceSentMessage?.message ||
       current.ephemeralMessage?.message ||
@@ -99,6 +142,7 @@ export function unwrapMessageContent(
       current.viewOnceMessageV2Extension?.message ||
       current.documentWithCaptionMessage?.message ||
       current.editedMessage?.message?.protocolMessage?.editedMessage ||
+      directEdit ||
       current.associatedChildMessage?.message;
     if (!next) break;
     current = next;
@@ -106,7 +150,51 @@ export function unwrapMessageContent(
   return current;
 }
 
+/** Human-readable placeholder for a message that has no text of its own. */
+export function describeMediaMarker(m?: proto.IMessage | null): string | undefined {
+  if (!m) return undefined;
+  if (m.audioMessage) return "[sent a voice note]";
+  if (m.imageMessage) return "[sent a photo]";
+  if (m.videoMessage) return "[sent a video]";
+  if (m.documentMessage) return `[sent file: ${m.documentMessage.fileName || "document"}]`;
+  if (m.stickerMessage) return "[sent a sticker]";
+  const poll = m.pollCreationMessage || m.pollCreationMessageV2 || m.pollCreationMessageV3;
+  if (poll) return `[created poll: ${poll.name || "poll"}]`;
+  if (m.locationMessage || m.liveLocationMessage) {
+    const loc = m.locationMessage;
+    return `[shared a location${loc?.name ? `: ${loc.name}` : loc?.address ? `: ${loc.address}` : ""}]`;
+  }
+  if (m.contactMessage) return `[shared contact: ${m.contactMessage.displayName || "contact"}]`;
+  if (m.contactsArrayMessage) return "[shared contacts]";
+  return undefined;
+}
+
+function textOf(m?: proto.IMessage | null): string | undefined {
+  if (!m) return undefined;
+  return (
+    m.conversation ||
+    m.extendedTextMessage?.text ||
+    m.imageMessage?.caption ||
+    m.videoMessage?.caption ||
+    m.documentMessage?.caption ||
+    m.buttonsResponseMessage?.selectedDisplayText ||
+    m.listResponseMessage?.title ||
+    m.templateButtonReplyMessage?.selectedDisplayText ||
+    undefined
+  );
+}
+
+function findContextInfo(m: proto.IMessage): proto.IContextInfo | undefined {
+  const record = m as unknown as Record<string, ContextCarrier>;
+  for (const key of CONTEXT_INFO_SOURCES) {
+    const info = record[key]?.contextInfo;
+    if (info) return info;
+  }
+  return undefined;
+}
+
 export function extractMessageDetails(message?: proto.IMessage | null): ExtractedMessageDetails {
+  const editOfMessageId = getEditedMessageId(message);
   const unwrapped = unwrapMessageContent(message);
   if (!unwrapped) {
     return {
@@ -116,73 +204,31 @@ export function extractMessageDetails(message?: proto.IMessage | null): Extracte
       mentionedJids: [],
       quotedHasAudio: false,
       quotedHasImage: false,
+      editOfMessageId,
     };
   }
 
-  const text =
-    unwrapped.conversation ||
-    unwrapped.extendedTextMessage?.text ||
-    unwrapped.imageMessage?.caption ||
-    unwrapped.videoMessage?.caption ||
-    unwrapped.documentMessage?.caption ||
-    "";
-
-  const hasAudio = Boolean(unwrapped.audioMessage);
-  const audioMimeType = unwrapped.audioMessage?.mimetype || "audio/ogg";
-  const hasImage = Boolean(unwrapped.imageMessage);
-  const imageMimeType = unwrapped.imageMessage?.mimetype || "image/jpeg";
-
-  let mediaMarker: string | undefined;
-  if (!text) {
-    if (hasAudio) mediaMarker = "[sent a voice note]";
-    else if (hasImage) mediaMarker = "[sent a photo]";
-    else if (unwrapped.videoMessage) mediaMarker = "[sent a video]";
-    else if (unwrapped.documentMessage) {
-      mediaMarker = `[sent file: ${unwrapped.documentMessage.fileName || "document"}]`;
-    } else if (unwrapped.stickerMessage) mediaMarker = "[sent a sticker]";
-    else if (unwrapped.pollCreationMessage) {
-      mediaMarker = `[created poll: ${unwrapped.pollCreationMessage.name || "poll"}]`;
-    }
-  }
-
-  const contextInfo =
-    unwrapped.extendedTextMessage?.contextInfo ||
-    unwrapped.imageMessage?.contextInfo ||
-    unwrapped.videoMessage?.contextInfo ||
-    unwrapped.documentMessage?.contextInfo ||
-    unwrapped.audioMessage?.contextInfo;
-
-  const mentionedJids = (contextInfo?.mentionedJid || []).filter(Boolean);
-
+  const text = textOf(unwrapped) || "";
+  const contextInfo = findContextInfo(unwrapped);
   const quotedMsg = unwrapMessageContent(contextInfo?.quotedMessage) || null;
-  const quotedText =
-    quotedMsg?.conversation ||
-    quotedMsg?.extendedTextMessage?.text ||
-    quotedMsg?.imageMessage?.caption ||
-    quotedMsg?.videoMessage?.caption ||
-    quotedMsg?.documentMessage?.caption ||
-    undefined;
-
-  const quotedSenderJid = contextInfo?.participant || undefined;
-  const quotedHasAudio = Boolean(quotedMsg?.audioMessage);
-  const quotedHasImage = Boolean(quotedMsg?.imageMessage);
-  const quotedImageMime = quotedMsg?.imageMessage?.mimetype || "image/jpeg";
-  const quotedStanzaId = contextInfo?.stanzaId || undefined;
+  const quotedText = textOf(quotedMsg);
 
   return {
     text,
-    mediaMarker,
-    hasAudio,
-    audioMimeType,
-    hasImage,
-    imageMimeType,
-    mentionedJids,
+    mediaMarker: text ? undefined : describeMediaMarker(unwrapped),
+    hasAudio: Boolean(unwrapped.audioMessage),
+    audioMimeType: unwrapped.audioMessage?.mimetype || "audio/ogg",
+    hasImage: Boolean(unwrapped.imageMessage),
+    imageMimeType: unwrapped.imageMessage?.mimetype || "image/jpeg",
+    mentionedJids: (contextInfo?.mentionedJid || []).filter(Boolean),
     quotedText,
-    quotedSenderJid,
+    quotedMediaMarker: quotedMsg && !quotedText ? describeMediaMarker(quotedMsg) : undefined,
+    quotedSenderJid: contextInfo?.participant || undefined,
     quotedMsg,
-    quotedHasAudio,
-    quotedHasImage,
-    quotedImageMime,
-    quotedStanzaId,
+    quotedHasAudio: Boolean(quotedMsg?.audioMessage),
+    quotedHasImage: Boolean(quotedMsg?.imageMessage),
+    quotedImageMime: quotedMsg?.imageMessage?.mimetype || "image/jpeg",
+    quotedStanzaId: contextInfo?.stanzaId || undefined,
+    editOfMessageId,
   };
 }

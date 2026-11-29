@@ -19,7 +19,8 @@ export const MAX_LIVE_FEED = 50;
 export type HistoryOp =
   | { type: "upsert"; entry: ChatHistoryEntry; at: number }
   | { type: "remove"; ids: string[]; at: number }
-  | { type: "rekey"; from: string; to: string; at: number };
+  | { type: "rekey"; from: string; to: string; at: number }
+  | { type: "editText"; id: string; text: string; at: number };
 
 export interface MetaPatch {
   set: Partial<Omit<ChatMeta, "chatId" | "updatedAt">>;
@@ -35,7 +36,8 @@ export type FeedOp =
   | { type: "add"; item: LiveFeedItem; at: number }
   | { type: "removeIds"; ids: string[]; at: number }
   | { type: "removeChats"; chatIds: string[]; at: number }
-  | { type: "renameChat"; chatId: string; chatName: string; at: number };
+  | { type: "renameChat"; chatId: string; chatName: string; at: number }
+  | { type: "editText"; id: string; text: string; at: number };
 
 function legacySignature(e: ChatHistoryEntry): string {
   return `${e.timestamp.slice(0, 19)}|${e.senderJid}|${e.text.slice(0, 80)}`;
@@ -82,6 +84,11 @@ export function applyHistoryOps(
         const id = list[i].messageId;
         if (id && ids.has(id)) list.splice(i, 1);
       }
+      continue;
+    }
+
+    if (op.type === "editText") {
+      for (const e of list) if (e.messageId === op.id) e.text = op.text;
       continue;
     }
 
@@ -183,6 +190,8 @@ export function applyFeedOps(
     } else if (op.type === "removeChats") {
       const ids = new Set(op.chatIds);
       list = list.filter((i) => !ids.has(i.chatId));
+    } else if (op.type === "editText") {
+      list = list.map((i) => (i.id === op.id ? { ...i, text: op.text } : i));
     } else {
       list = list.map((i) => (i.chatId === op.chatId ? { ...i, chatName: op.chatName } : i));
     }

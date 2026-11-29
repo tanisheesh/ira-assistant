@@ -1,5 +1,6 @@
 import { findContactJidByName, resolveSavedDisplayName } from "./contacts";
 import { MentionedUser } from "./types";
+import { WAKE_PREFIX_PATTERN } from "./wake-words";
 
 export function getAssistantName(): string {
   return process.env.ASSISTANT_NAME || "Ira";
@@ -328,7 +329,7 @@ export function detectWakeInvocation(
 
   // 1. Direct prefix invocation ("Ira ...", "Hey Ira ...", "@Ira ...", "Sun Ira ...")
   const prefixRegex = new RegExp(
-    `^(?:(?:hey|hi|hello|yo|oi|ok|okay|sun|suno|bro|bhai|arey|abey)\\s+)?[@/]?${escaped}(?:\\b|[,:!\\-])[,:!\\-\\s]*(.*)$`,
+    `^(?:(?:${WAKE_PREFIX_PATTERN})\\s+)?[@/]?${escaped}(?:\\b|[,:!\\-])[,:!\\-\\s]*(.*)$`,
     "is"
   );
   const prefixMatch = trimmed.match(prefixRegex);

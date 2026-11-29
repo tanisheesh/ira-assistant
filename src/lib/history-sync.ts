@@ -30,6 +30,8 @@ export interface HistoricalMessageRecord {
   fromMe: boolean;
   text: string;
   timestampISO: string;
+  quotedMessageId?: string;
+  quotedPreview?: string;
 }
 
 interface PendingDigestJob {
@@ -97,6 +99,8 @@ export async function ingestHistoricalBatch(params: {
       text: r.text,
       timestamp: r.timestampISO,
       fromMe: r.fromMe,
+      ...(r.quotedMessageId ? { quotedMessageId: r.quotedMessageId } : {}),
+      ...(r.quotedPreview ? { quotedPreview: r.quotedPreview } : {}),
     }));
 
     // 1. Merge seamlessly into per-chat recent context buffer (last 60 chronological messages)

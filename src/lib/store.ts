@@ -38,6 +38,7 @@ export {
 export {
   appendChatHistory,
   deleteMessagesFromChatStore,
+  editChatHistoryEntry,
   getChatHistory,
   mergeHistoricalChatMessages,
   rekeyChatHistoryEntry,

@@ -59,6 +59,8 @@ export interface BrainToolContext {
 export interface BrainToolResult {
   replyBody: string;
   scheduledReminder?: ScheduledReminder;
+  /** Grounded data block (already wrapped as untrusted) for the writer to answer from. */
+  toolContextBlock?: string;
 }
 
 type ToolHandler = (ctx: BrainToolContext) => Promise<BrainToolResult>;

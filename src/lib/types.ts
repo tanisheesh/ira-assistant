@@ -27,6 +27,10 @@ export interface IncomingWhatsAppMessage {
   quotedSenderName?: string;
   /** WhatsApp stanza ID of the quoted message (enables multi-topic quote-chain tracing & reply anchoring) */
   quotedStanzaId?: string;
+  /** Marker for a quoted message without text, e.g. "[sent a sticker]" */
+  quotedMediaMarker?: string;
+  /** True when the quoted message was sent by the owner (from history or contextInfo) */
+  quotedFromMe?: boolean;
   /** Owner's own WhatsApp JID (`@s.whatsapp.net`) */
   ownerJid?: string;
   /** Owner's own WhatsApp LID (`@lid`) — fixes Self-Chat detection on modern MD */
@@ -38,6 +42,8 @@ export interface IncomingWhatsAppMessage {
   /** Optional base64 image (from message or quoted image) for Vision Q&A */
   imageBase64?: string;
   imageMimeType?: string;
+  /** Whether `imageBase64` is the owner's own photo or a photo they swipe-quoted */
+  imageSource?: "own" | "quoted";
   /** True when message came from offline/reconnect catch-up (`append`) rather than live `notify` */
   isHistoricalCatchup?: boolean;
 }
@@ -320,4 +326,15 @@ export interface IraProcessResult {
   anchorMessageId?: string;
   /** True when every LLM provider failed and nothing was sent to a third-party chat */
   llmUnavailable?: boolean;
+  /** Focused-topic message to visually quote when it is not the swiped message itself */
+  anchor?: {
+    messageId: string;
+    fromMe: boolean;
+    senderJid: string;
+    text: string;
+    /** Anchor is one of the last 2 messages — quoting it would add no clarity */
+    isRecent: boolean;
+  };
+  /** Whether the swipe-quoted message was the owner's own (resolved from history) */
+  quotedFromMe?: boolean;
 }

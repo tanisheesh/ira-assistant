@@ -58,6 +58,19 @@ export async function rekeyChatHistoryEntry(
   });
 }
 
+/** Applies a WhatsApp message edit to the stored entry + live feed (no re-trigger). */
+export async function editChatHistoryEntry(
+  chatId: string,
+  messageId: string,
+  text: string
+): Promise<void> {
+  if (!messageId || !text) return;
+  assertChatId(chatId);
+  const at = opTimestamp();
+  await submitChatOps(chatId, { history: [{ type: "editText", id: messageId, text, at }] });
+  await submitFeedOps([{ type: "editText", id: messageId, text: text.slice(0, 260), at }]);
+}
+
 export async function removeChatHistoryEntries(
   chatId: string,
   ids: string[],

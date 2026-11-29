@@ -30,7 +30,7 @@ import {
   MentionedUser,
   PersonaProfile,
 } from "../types";
-import { buildReplyHistoryId } from "./context-loader";
+import { buildReplyHistoryId } from "./persist-reply";
 
 export interface FastCommandContext {
   msg: IncomingWhatsAppMessage;

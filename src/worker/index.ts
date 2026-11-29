@@ -5,7 +5,6 @@ import makeWASocket, {
   fetchLatestBaileysVersion,
   jidNormalizedUser,
   makeCacheableSignalKeyStore,
-  WAMessage,
   WAMessageStubType,
 } from "@whiskeysockets/baileys";
 import pino from "pino";
@@ -64,6 +63,7 @@ import {
   addMissedPing,
   countChatMeta,
   deleteMessagesFromChatStore,
+  editChatHistoryEntry,
   flushDirtyChatHistories,
   getAssistantSettings,
   getChatMeta,
@@ -92,6 +92,7 @@ import {
   syncPhonebookFromWhatsApp,
 } from "./group-sync";
 import { createWorkerHttpServer } from "./http-bridge";
+import { buildReplyAnchorQuote } from "./reply-anchor";
 import { createSafeSender } from "./send-dispatcher";
 import { extractLiveMediaAttachments } from "./media-handler";
 import {
@@ -515,6 +516,9 @@ async function startWhatsAppWorker() {
           fromMe,
           text: humanizeTextMentions(bodyText),
           timestampISO: tsIso,
+          quotedMessageId: details.quotedStanzaId,
+          quotedPreview:
+            (details.quotedText || details.quotedMediaMarker || "").slice(0, 120) || undefined,
         });
       }
 
@@ -744,6 +748,18 @@ async function startWhatsAppWorker() {
         if (!markMessageProcessed(msgId)) continue;
         if (details.text && isAssistantOwnOutput(details.text)) continue;
 
+        // WhatsApp edit: update the stored message text, never re-trigger the brain.
+        if (details.editOfMessageId) {
+          if (details.text.trim()) {
+            await editChatHistoryEntry(
+              chatId,
+              details.editOfMessageId,
+              humanizeTextMentions(details.text)
+            );
+          }
+          continue;
+        }
+
         const fromMe = Boolean(msg.key.fromMe);
         const isGroup = chatId.endsWith("@g.us");
 
@@ -873,7 +889,7 @@ async function startWhatsAppWorker() {
         }
 
         // 🎙️ Voice Note Transcription (Groq Whisper FREE) & 📸 Image/Screenshot Vision
-        const { voiceTranscript, quotedVoiceTranscript, imageBase64, imageMimeType } =
+        const { voiceTranscript, quotedVoiceTranscript, imageBase64, imageMimeType, imageSource } =
           await extractLiveMediaAttachments({
             msg,
             msgId,
@@ -941,12 +957,15 @@ async function startWhatsAppWorker() {
             quotedSenderJid: details.quotedSenderJid,
             quotedSenderName,
             quotedStanzaId: details.quotedStanzaId,
+            quotedMediaMarker: details.quotedMediaMarker,
+            quotedFromMe: details.quotedSenderJid ? isQuotedFromOwner : undefined,
             ownerJid,
             ownerLid,
             voiceTranscript,
             quotedVoiceTranscript,
             imageBase64,
             imageMimeType,
+            imageSource,
             isHistoricalCatchup,
           },
           { mode: "whatsapp-socket" }
@@ -1002,23 +1021,19 @@ async function startWhatsAppWorker() {
             `⚡ [${assistantName} Reply in ${result.latencyMs}ms via ${result.modelUsed || "ai"}] -> "${chatName}" (${result.actionTaken})`
           );
 
-          // Multi-topic anchor: if owner swipe-quoted a specific message, reply directly to THAT message!
-          let anchorQuoteMsg: WAMessage | undefined;
-          if (result.replyToQuotedTarget && details.quotedStanzaId && details.quotedMsg) {
-            anchorQuoteMsg = {
-              key: {
-                remoteJid: chatId,
-                id: details.quotedStanzaId,
-                fromMe: isQuotedFromOwner,
-                ...(isGroup && details.quotedSenderJid
-                  ? { participant: details.quotedSenderJid }
-                  : {}),
-              },
-              message: details.quotedMsg,
-            } as WAMessage;
-          } else if (result.shouldQuoteOriginal) {
-            anchorQuoteMsg = msg;
-          }
+          // Multi-topic anchor: quote the swiped message, else the focused topic's message.
+          const anchorQuoteMsg = buildReplyAnchorQuote({
+            result,
+            chatId,
+            isGroup,
+            triggerMessage: msg,
+            swipe: {
+              stanzaId: details.quotedStanzaId,
+              quotedMsg: details.quotedMsg,
+              quotedSenderJid: details.quotedSenderJid,
+              quotedFromOwner: isQuotedFromOwner,
+            },
+          });
 
           await sendSafeWhatsAppMessage({
             chatId,
