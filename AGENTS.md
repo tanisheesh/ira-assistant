@@ -47,7 +47,7 @@ Follow these rules strictly on every file you create or modify in **Ira** (`ira-
 - **Banned clichés:** No generic purple/indigo/pink linear gradients, neon glow shadows, rainbow badge walls, cookie-cutter 3-column feature grids, emoji-prefixed headings, hype copy, hardcoded fake stats, or `window.alert()` / `window.confirm()`.
 - **Design discipline:** Dark-only obsidian palette (`#09090B` canvas, `#141417` cards, `#E8925A` warm copper accent, `1px` subtle borders), consistent `lucide-react` icons, `tabular-nums` on telemetry counters, and single native page scroll.
 - **Mandatory 4 states:** Every async view must handle **Loading** (`DashboardSkeleton`), **Empty** (`EmptyState`), **Error** (`ErrorBanner`), and **Populated**.
-- **Hosted shell & SEO:** Keep `<SiteFooter />` (`© <currentYear> | Tanish Poddar — crafted with ❤`, live `/api/health` status, `API Docs`, `Privacy`, `Terms`, `♥ Sponsor`), real HTTP `404` (`src/app/not-found.tsx`), `src/app/error.tsx`, `/privacy`, `/terms`, `robots.ts` (allowing Googlebot + AI crawlers), `sitemap.ts`, `/llms.txt`, `/indexnow-key.txt`, and grounded JSON-LD without fake ratings.
+- **Hosted shell & SEO:** Keep `<SiteFooter />` (`© <currentYear> | Tanish Poddar — crafted with ❤`, live `/api/health` status, `API Docs`, `Privacy`, `Terms`, `♥ Sponsor`, `Buy Me a Coffee`), real HTTP `404` (`src/app/not-found.tsx`), `src/app/error.tsx`, `/privacy`, `/terms`, `robots.ts` (allowing Googlebot + AI crawlers), `sitemap.ts`, `/llms.txt`, `/indexnow-key.txt`, and grounded JSON-LD without fake ratings.
 - **Accessibility & responsiveness:** Semantic HTML, visible `focus-visible` rings, WCAG 2.1 AA contrast, zero horizontal overflow at `375px` and `1280px`.
 
 ---

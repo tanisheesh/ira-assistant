@@ -5,10 +5,9 @@
 
 ---
 
-## Prerequisites & Versions
+## Prerequisites
 
-- **Node.js `22.x` or `24.x`**
-- **pnpm `12.x`** (`corepack enable` or `npm i -g pnpm`)
+- **Node.js** + **pnpm** (`corepack enable` or `npm i -g pnpm`)
 - An **Upstash Redis** free database (optional locally — Ira falls back to in-memory/local `.data/` storage when Redis env vars are unset)
 - A **Groq API key** (free tier) and optional **OpenRouter API key** (Claude Haiku 4.5 replies & vision)
 

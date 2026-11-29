@@ -10,8 +10,8 @@ For local development, see [SETUP.md](SETUP.md).
 
 | Component | Host / Service | Region & Runtime | Configured Limits / Quotas |
 |---|---|---|---|
-| Web Command Center & API | Vercel (`ira-assistant`) | `bom1` (Mumbai) · Node 22/24 · Next.js 15 | `30s` API maxDuration · sourcemaps protected · docs-only builds ignored |
-| 24/7 WhatsApp Worker | Render (`ira-assistant-worker`) | Singapore · Node 24 (`node --import tsx src/worker/index.ts`) | 1 active instance (`ira:worker:lock:v2` `25s` TTL) · kept warm by QStash |
+| Web Command Center & API | Vercel (`ira-assistant`) | `bom1` (Mumbai) · Node.js · Next.js | `30s` API maxDuration · sourcemaps protected · docs-only builds ignored |
+| 24/7 WhatsApp Worker | Render (`ira-assistant-worker`) | Singapore · Node.js (`node --import tsx src/worker/index.ts`) | 1 active instance (`ira:worker:lock:v2` `25s` TTL) · kept warm by QStash |
 | State, Locks & Auth Keys | Upstash Redis | `ap-south-1` (Mumbai) | 500K commands/mo · `6s` REST abort timeout |
 | Keep-Alive & Reminder Cron | Upstash QStash | Managed HTTP scheduler | `*/10 * * * *` `GET https://ira-assistant-worker.onrender.com/health` |
 | DNS & TLS | GoDaddy → Vercel | `ira.tanisheesh.in` | CNAME + automatic Vercel SSL + HSTS preload |

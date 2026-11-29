@@ -2,18 +2,18 @@
 
 ---
 
-## 1. Stack & Runtime Versions
+## 1. Stack & Runtime
 
-| Layer | Technology & Exact Version | Runtime / Region / Notes |
+| Layer | Technology | Runtime / Region / Notes |
 |---|---|---|
-| Web Framework | Next.js 15.5 (`App Router`) · TypeScript 5.8 · React 19 | Node 22/24 · Vercel `bom1` (Mumbai) |
-| UI & Styling | Tailwind CSS 4 · `lucide-react` 0.475 · Wix Madefor Display + DM Mono | Dark-only obsidian tokens (`#09090B` / `#E8925A`), WCAG AA |
-| WhatsApp Runtime | `@whiskeysockets/baileys` 6.7 · `tsx` 4.19 · `pino` 9.6 | Dedicated Render Web Service (`singapore`) · `1` instance |
-| Auth & Validation | Owner Email OTP (`nodemailer` 10.6) · HMAC-SHA256 cookies · Zod 4.6 | Fail-closed `BRIDGE_SECRET` (`crypto.timingSafeEqual`) |
+| Framework | Next.js (App Router) · TypeScript · React | Node.js · Vercel `bom1` (Mumbai) |
+| UI & Styling | Tailwind CSS · `lucide-react` · Wix Madefor Display + DM Mono | Dark-only obsidian tokens (`#09090B` / `#E8925A`), WCAG AA |
+| WhatsApp Runtime | `@whiskeysockets/baileys` · `tsx` · `pino` | Dedicated Render Web Service (`singapore`) · `1` instance |
+| Auth & Validation | Owner Email OTP (`nodemailer`) · HMAC-SHA256 cookies · Zod | Fail-closed `BRIDGE_SECRET` (`crypto.timingSafeEqual`) |
 | Persistence & Locks | Upstash Redis REST (Hash + KV + `SET NX EX` locks + `SCAN`) | Mumbai (`ap-south-1`), `6,000ms` per-request abort timeout |
 | Cloud Scheduling | Upstash QStash (`*/10 * * * *` keep-alive + reminder callbacks) | Backup delivery alongside 5s worker reminder ticker |
-| AI & Multimodal | OpenRouter (`anthropic/claude-haiku-4.5`) · Groq (`openai/gpt-oss-20b`, `120b`, `whisper-large-v3-turbo`) | Split-brain routing + Redis `45/day` paid call cap |
-| Testing & Security | Vitest 5.1 · Playwright 1.59 · `@axe-core/playwright` · CodeQL · Gitleaks | 68 unit/integration + 14 E2E/a11y checks in CI |
+| AI & Multimodal | OpenRouter (Claude Haiku 4.5) · Groq (`gpt-oss-20b` / `120b`, Whisper) | Split-brain routing + Redis `45/day` paid call cap |
+| Testing & Security | Vitest · Playwright · `@axe-core/playwright` · CodeQL · Gitleaks | 68 unit/integration + 14 E2E/a11y checks in CI |
 
 ---
 
