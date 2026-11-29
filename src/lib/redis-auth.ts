@@ -3,6 +3,7 @@ import {
   AuthenticationCreds,
   AuthenticationState,
   BufferJSON,
+  CacheStore,
   initAuthCreds,
   proto,
   SignalDataTypeMap,
@@ -13,21 +14,68 @@ import { isRedisConfigured, redisCommand } from "./store";
 const REDIS_AUTH_PREFIX = "ira:wa_auth:v2:";
 
 /**
- * Hybrid Redis + MultiFile Auth State for Baileys (Ira).
- *
- * Guarantees Zero Session Loss across container restarts/redeploys:
- * - L1 RAM Map serves Signal Protocol keys in <1ms (zero blocking I/O).
- * - Writes persist to Upstash Redis using `BufferJSON` so containers on
- *   Render / HuggingFace Spaces / Oracle VPS auto-reconnect in ~3s without
- *   EVER asking you to rescan the WhatsApp QR code!
+ * Lightweight bounded TTL CacheStore for Baileys `msgRetryCounterCache` so
+ * Signal retry receipts self-heal decryption hiccups without unbounded RAM growth.
  */
-export async function useHybridAuthState(
-  folder = path.join(process.cwd(), "auth_info_ira")
-): Promise<{
+export function createBoundedCacheStore(maxEntries = 1000, ttlMs = 15 * 60_000): CacheStore {
+  const store = new Map<string, { value: unknown; expiresAt: number }>();
+
+  const prune = () => {
+    const now = Date.now();
+    for (const [k, entry] of store.entries()) {
+      if (entry.expiresAt <= now) store.delete(k);
+    }
+    while (store.size > maxEntries) {
+      const oldest = store.keys().next().value;
+      if (oldest === undefined) break;
+      store.delete(oldest);
+    }
+  };
+
+  return {
+    get<T>(key: string): T | undefined {
+      const entry = store.get(key);
+      if (!entry) return undefined;
+      if (entry.expiresAt <= Date.now()) {
+        store.delete(key);
+        return undefined;
+      }
+      return entry.value as T;
+    },
+    set<T>(key: string, value: T): void {
+      store.set(key, { value, expiresAt: Date.now() + ttlMs });
+      if (store.size > maxEntries) prune();
+    },
+    del(key: string): void {
+      store.delete(key);
+    },
+    flushAll(): void {
+      store.clear();
+    },
+  };
+}
+
+export interface HybridAuthHandle {
   state: AuthenticationState;
   saveCreds: () => Promise<void>;
   clearSession: () => Promise<void>;
-}> {
+  /** Waits until all in-flight Redis Signal key writes have committed (prevents Bad MAC on SIGTERM). */
+  flushAuthWrites: () => Promise<void>;
+  /** Evicts ONLY `session-<prefix>*` keys (keeps creds intact -> zero QR rescan!). */
+  evictSessionByPrefix: (bareIdPrefix: string) => Promise<number>;
+}
+
+/**
+ * Hybrid Redis + MultiFile Auth State for Baileys (Ira).
+ *
+ * Guarantees Zero Session Loss & Signal Ratchet Integrity across redeploys:
+ * - L1 RAM Map serves Signal Protocol keys in <1ms.
+ * - Per-key serialized write queue prevents out-of-order Upstash HTTP updates.
+ * - `flushAuthWrites()` commits all pending Signal ratchet updates before SIGTERM exit.
+ */
+export async function useHybridAuthState(
+  folder = path.join(process.cwd(), "auth_info_ira")
+): Promise<HybridAuthHandle> {
   if (!isRedisConfigured()) {
     const local = await useMultiFileAuthState(folder);
     return {
@@ -38,15 +86,37 @@ export async function useHybridAuthState(
           fs.rmSync(folder, { recursive: true, force: true });
         }
       },
+      flushAuthWrites: async () => {},
+      evictSessionByPrefix: async () => 0,
     };
   }
 
   const memCache = new Map<string, unknown>();
+  const keyWriteChains = new Map<string, Promise<void>>();
+  const pendingWrites = new Set<Promise<void>>();
+
+  const enqueueKeyOp = (key: string, op: () => Promise<void>): Promise<void> => {
+    const prev = keyWriteChains.get(key) || Promise.resolve();
+    const next = prev
+      .catch(() => undefined)
+      .then(op)
+      .finally(() => {
+        if (keyWriteChains.get(key) === next) {
+          keyWriteChains.delete(key);
+        }
+        pendingWrites.delete(next);
+      });
+    keyWriteChains.set(key, next);
+    pendingWrites.add(next);
+    return next;
+  };
 
   const writeData = async (key: string, data: unknown) => {
     memCache.set(key, data);
     const serialized = JSON.stringify(data, BufferJSON.replacer);
-    await redisCommand(["SET", `${REDIS_AUTH_PREFIX}${key}`, serialized]);
+    await enqueueKeyOp(key, async () => {
+      await redisCommand(["SET", `${REDIS_AUTH_PREFIX}${key}`, serialized]);
+    });
   };
 
   const readData = async <T = unknown>(key: string): Promise<T | null> => {
@@ -66,7 +136,32 @@ export async function useHybridAuthState(
 
   const removeData = async (key: string) => {
     memCache.delete(key);
-    await redisCommand(["DEL", `${REDIS_AUTH_PREFIX}${key}`]);
+    await enqueueKeyOp(key, async () => {
+      await redisCommand(["DEL", `${REDIS_AUTH_PREFIX}${key}`]);
+    });
+  };
+
+  const scanAuthKeys = async (pattern: string): Promise<string[]> => {
+    const matchedKeys: string[] = [];
+    let cursor = "0";
+    let guard = 0;
+    do {
+      const scanRes = await redisCommand<[string, string[]]>([
+        "SCAN",
+        cursor,
+        "MATCH",
+        pattern,
+        "COUNT",
+        200,
+      ]);
+      if (!Array.isArray(scanRes) || scanRes.length < 2) break;
+      cursor = String(scanRes[0] ?? "0");
+      if (Array.isArray(scanRes[1])) {
+        matchedKeys.push(...scanRes[1]);
+      }
+      guard++;
+    } while (cursor !== "0" && guard < 100);
+    return matchedKeys;
   };
 
   const creds: AuthenticationCreds =
@@ -89,9 +184,7 @@ export async function useHybridAuthState(
                   value as unknown as { [k: string]: unknown }
                 ) as unknown as SignalDataTypeMap[T];
               }
-              if (value) {
-                data[id] = value;
-              }
+              if (value) data[id] = value;
             })
           );
           return data;
@@ -115,28 +208,29 @@ export async function useHybridAuthState(
     saveCreds: async () => {
       await writeData("creds", creds);
     },
+    flushAuthWrites: async () => {
+      for (let pass = 0; pass < 3 && pendingWrites.size > 0; pass++) {
+        await Promise.allSettled(Array.from(pendingWrites));
+      }
+    },
+    evictSessionByPrefix: async (bareIdPrefix: string) => {
+      const clean = bareIdPrefix.replace(/[^0-9a-zA-Z._-]/g, "");
+      if (!clean) return 0;
+      const keyPrefix = `session-${clean}`;
+      for (const k of Array.from(memCache.keys())) {
+        if (k.startsWith(keyPrefix)) memCache.delete(k);
+      }
+      const matched = await scanAuthKeys(`${REDIS_AUTH_PREFIX}${keyPrefix}*`);
+      if (matched.length > 0) {
+        for (let i = 0; i < matched.length; i += 50) {
+          await redisCommand(["DEL", ...matched.slice(i, i + 50)]);
+        }
+      }
+      return matched.length;
+    },
     clearSession: async () => {
       memCache.clear();
-      const matchedKeys: string[] = [];
-      let cursor = "0";
-      let guard = 0;
-      do {
-        const scanRes = await redisCommand<[string, string[]]>([
-          "SCAN",
-          cursor,
-          "MATCH",
-          `${REDIS_AUTH_PREFIX}*`,
-          "COUNT",
-          200,
-        ]);
-        if (!Array.isArray(scanRes) || scanRes.length < 2) break;
-        cursor = String(scanRes[0] ?? "0");
-        if (Array.isArray(scanRes[1])) {
-          matchedKeys.push(...scanRes[1]);
-        }
-        guard++;
-      } while (cursor !== "0" && guard < 100);
-
+      const matchedKeys = await scanAuthKeys(`${REDIS_AUTH_PREFIX}*`);
       if (matchedKeys.length > 0) {
         for (let i = 0; i < matchedKeys.length; i += 50) {
           await redisCommand(["DEL", ...matchedKeys.slice(i, i + 50)]);

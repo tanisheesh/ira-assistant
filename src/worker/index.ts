@@ -4,6 +4,7 @@ import makeWASocket, {
   DisconnectReason,
   fetchLatestBaileysVersion,
   jidNormalizedUser,
+  makeCacheableSignalKeyStore,
   WAMessage,
   WAMessageStubType,
 } from "@whiskeysockets/baileys";
@@ -55,7 +56,7 @@ import {
   isAssistantOwnOutput,
   normalizeJid,
 } from "../lib/mentions";
-import { useHybridAuthState } from "../lib/redis-auth";
+import { createBoundedCacheStore, useHybridAuthState } from "../lib/redis-auth";
 import {
   cancelFollowUpIfReplied,
   checkAndSendFocusExpiryDigest,
@@ -111,6 +112,13 @@ const instanceId = `${os.hostname()}-${process.pid}-${Math.random().toString(36)
 
 let activeSocket: ReturnType<typeof makeWASocket> | null = null;
 let activeClearSession: (() => Promise<void>) | null = null;
+let activeFlushAuthWrites: (() => Promise<void>) | null = null;
+let activeEvictSession: ((bareIdPrefix: string) => Promise<number>) | null = null;
+const msgRetryCounterCache = createBoundedCacheStore(1000, 15 * 60_000);
+const decryptFailureTracker = new Map<
+  string,
+  { count: number; firstAt: number; lastHealedAt: number }
+>();
 let isRelinkingFullSync = false;
 let reconnectAttempts = 0;
 let totalReconnects = 0;
@@ -306,15 +314,22 @@ async function startWhatsAppWorker() {
     antiBan: getAntiBanMetrics(),
   });
 
-  const { state, saveCreds, clearSession } = await useHybridAuthState();
+  const { state, saveCreds, clearSession, flushAuthWrites, evictSessionByPrefix } =
+    await useHybridAuthState();
   activeClearSession = clearSession;
+  activeFlushAuthWrites = flushAuthWrites;
+  activeEvictSession = evictSessionByPrefix;
   const { version } = await fetchLatestBaileysVersion();
 
   const isInitialPairing = !Boolean(state.creds.me?.id);
   const sock = makeWASocket({
     version,
     logger,
-    auth: state,
+    auth: {
+      creds: state.creds,
+      keys: makeCacheableSignalKeyStore(state.keys, logger),
+    },
+    msgRetryCounterCache,
     printQRInTerminal: false,
     browser: getAuthenticBrowserTuple(),
     // Anti-Ban Shield: only request full A-to-Z history during initial QR pairing, not routine reconnects!
@@ -719,6 +734,38 @@ async function startWhatsAppWorker() {
 
         if (wasMessageSentByIra(msgId)) continue;
         if (!markMessageProcessed(msgId)) continue;
+
+        // Self-heal Signal Bad MAC / MessageCounterError decrypt failures (CIPHERTEXT stub)
+        if (msg.messageStubType === WAMessageStubType.CIPHERTEXT && activeEvictSession) {
+          const rawSender = msg.key.fromMe
+            ? ownerLid || ownerJid || ""
+            : msg.key.participant || msg.key.remoteJid || "";
+          const bareSender = getBareIdFromJid(rawSender);
+          if (bareSender) {
+            const now = Date.now();
+            const entry = decryptFailureTracker.get(bareSender) || {
+              count: 0,
+              firstAt: now,
+              lastHealedAt: 0,
+            };
+            if (now - entry.firstAt > 120_000) {
+              entry.count = 0;
+              entry.firstAt = now;
+            }
+            entry.count++;
+            if (entry.count >= 2 && now - entry.lastHealedAt > 300_000) {
+              entry.lastHealedAt = now;
+              entry.count = 0;
+              const evicted = await activeEvictSession(bareSender);
+              appLogger.warn("IraWorker", "Auto-evicted corrupted Signal session after Bad MAC", {
+                bareSender: sanitizeLogValue(bareSender, 32),
+                evicted,
+              });
+            }
+            decryptFailureTracker.set(bareSender, entry);
+          }
+          continue;
+        }
 
         const details = extractMessageDetails(msg.message);
         const hasAnyContent = Boolean(
@@ -1268,7 +1315,10 @@ async function gracefulShutdown(signal: string) {
       }
       activeSocket = null;
     }
-    await sleep(600);
+    await sleep(350);
+    if (activeFlushAuthWrites) {
+      await activeFlushAuthWrites();
+    }
     await flushDirtyChatHistories();
     await flushContactBook();
     await releaseWorkerLock(instanceId);
