@@ -121,6 +121,7 @@ const decryptFailureTracker = new Map<
 >();
 let isRelinkingFullSync = false;
 let isManuallyDisconnected = false;
+let pendingPostPairingHistorySync = false;
 let reconnectAttempts = 0;
 let totalReconnects = 0;
 let hasWorkerLock = false;
@@ -327,8 +328,9 @@ async function startWhatsAppWorker() {
   const syncStartedMs = currentHistSync.startedAt ? Date.parse(currentHistSync.startedAt) : 0;
   const isFreshRelinkWindow =
     (currentHistSync.phase === "awaiting_qr" || currentHistSync.phase === "receiving") &&
-    (!syncStartedMs || Date.now() - syncStartedMs < 15 * 60_000);
-  const shouldAllowHistorySync = isInitialPairing || isFreshRelinkWindow;
+    (!syncStartedMs || Date.now() - syncStartedMs < 60 * 60_000);
+  const shouldAllowHistorySync =
+    isInitialPairing || pendingPostPairingHistorySync || isFreshRelinkWindow;
 
   const sock = makeWASocket({
     version,
@@ -598,6 +600,9 @@ async function startWhatsAppWorker() {
         console.log(
           `📚 [A-to-Z History] type=${syncType ?? "?"} progress=${progress ?? "?"}% -> ${stats.messagesIngested} msgs across ${stats.chatsTouched} chats`
         );
+        if (isLatest) {
+          pendingPostPairingHistorySync = false;
+        }
       }
     }
   );
@@ -607,17 +612,25 @@ async function startWhatsAppWorker() {
     const { connection, lastDisconnect, qr } = update;
 
     if (qr) {
+      pendingPostPairingHistorySync = true;
       console.log("\n📱 Scan this QR Code from your WhatsApp (Linked Devices):\n");
       qrcodeTerminal.generate(qr, { small: true });
 
       try {
         const qrDataUrl = await QRCode.toDataURL(qr, { width: 300, margin: 2 });
-        await updateWorkerStatus({
-          state: "qr_ready",
-          qrDataUrl,
-          uptimeSeconds: Math.floor((Date.now() - workerStartTime) / 1000),
-          antiBan: getAntiBanMetrics(),
-        });
+        await Promise.all([
+          updateWorkerStatus({
+            state: "qr_ready",
+            qrDataUrl,
+            uptimeSeconds: Math.floor((Date.now() - workerStartTime) / 1000),
+            antiBan: getAntiBanMetrics(),
+          }),
+          updateHistorySyncState({
+            phase: "awaiting_qr",
+            startedAt: new Date().toISOString(),
+            completedAt: null,
+          }),
+        ]);
         void sendOwnerPushNotification({
           title: "Ira needs WhatsApp QR scan",
           body: "Open Ira Command Center to relink your WhatsApp session.",
@@ -632,6 +645,11 @@ async function startWhatsAppWorker() {
     if (connection === "open") {
       reconnectAttempts = 0;
       connectedAtMs = Date.now();
+      if (pendingPostPairingHistorySync) {
+        setTimeout(() => {
+          pendingPostPairingHistorySync = false;
+        }, 4 * 60_000);
+      }
       const ownerJid = sock.user?.id ? jidNormalizedUser(sock.user.id) : null;
       const ownerLid = sock.user?.lid ? jidNormalizedUser(sock.user.lid) : null;
       const ownerName = sock.user?.name || getOwnerName();
