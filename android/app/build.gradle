@@ -1,0 +1,59 @@
+plugins {
+    id 'com.android.application'
+}
+
+def keystorePropsFile = rootProject.file("keystore.properties")
+def keystoreProps = new Properties()
+if (keystorePropsFile.exists()) {
+    keystoreProps.load(new FileInputStream(keystorePropsFile))
+}
+
+android {
+    namespace 'in.tanisheesh.ira'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "in.tanisheesh.ira"
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName "2.0.0"
+
+        resValue "string", "app_name", "Ira"
+        resValue "string", "launch_url", "https://ira.tanisheesh.in/"
+        resValue "string", "host_name", "ira.tanisheesh.in"
+        resValue "string", "provider_authority", "in.tanisheesh.ira.fileprovider"
+        resValue "string", "asset_statements", '[{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"web","site":"https://ira.tanisheesh.in"}}]'
+    }
+
+    signingConfigs {
+        release {
+            if (keystorePropsFile.exists()) {
+                storeFile rootProject.file(keystoreProps['storeFile'])
+                storePassword keystoreProps['storePassword']
+                keyAlias keystoreProps['keyAlias']
+                keyPassword keystoreProps['keyPassword']
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (keystorePropsFile.exists()) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0'
+}
