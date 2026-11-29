@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Clock, Download, LogOut, Pause, Play } from "lucide-react";
+import { Clock, Download, LogOut, Pause, Play, QrCode, Unplug } from "lucide-react";
 import { DashboardState } from "./dashboard-types";
 import { PushNotificationsCard } from "./push-notifications-card";
 
@@ -9,6 +9,7 @@ interface SetupTabProps {
   data: DashboardState | null;
   ownerEmail: string | null;
   isPaused: boolean;
+  syncBusy: boolean;
   voiceDraft: string;
   voiceDirty: boolean;
   onChangeVoiceDraft: (val: string) => void;
@@ -20,6 +21,8 @@ interface SetupTabProps {
   onToggleFocus: () => Promise<void>;
   onToggleMorningBrief: () => Promise<void>;
   onUpdateMorningBriefTime: (hour: number, minute: number) => Promise<void>;
+  onRelinkWhatsApp: () => void;
+  onDisconnectWhatsApp: () => void;
   onExportBackup: () => Promise<void>;
   onNotify: (msg: string) => void;
   onLogout: () => Promise<void>;
@@ -29,6 +32,7 @@ export function SetupTab({
   data,
   ownerEmail,
   isPaused,
+  syncBusy,
   voiceDraft,
   voiceDirty,
   onChangeVoiceDraft,
@@ -40,6 +44,8 @@ export function SetupTab({
   onToggleFocus,
   onToggleMorningBrief,
   onUpdateMorningBriefTime,
+  onRelinkWhatsApp,
+  onDisconnectWhatsApp,
   onExportBackup,
   onNotify,
   onLogout,
@@ -325,9 +331,57 @@ export function SetupTab({
           </div>
         </section>
 
-        {/* Data Backup & Account Sign Out */}
+        {/* WhatsApp Session & Account Sign Out */}
         <section className="p-4 sm:p-6 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-3">
+            <div className="min-w-0">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-medium text-[#F5F4F0]">WhatsApp Session</span>
+                <span
+                  className={`font-mono text-[10px] uppercase tracking-wider ${
+                    data?.workerStatus?.state === "connected"
+                      ? "text-emerald-400"
+                      : data?.workerStatus?.state === "qr_ready"
+                        ? "text-[#E8925A]"
+                        : "text-[#8B8A84]"
+                  }`}
+                >
+                  {data?.workerStatus?.state === "connected"
+                    ? "Connected"
+                    : data?.workerStatus?.state === "qr_ready"
+                      ? "Awaiting QR"
+                      : "Disconnected"}
+                </span>
+              </div>
+              <p className="text-xs text-[#8B8A84] mt-0.5 break-words">
+                {data?.workerStatus?.state === "connected"
+                  ? `Linked as ${data.workerStatus.ownerName || "Owner"} (${data.workerStatus.ownerJid?.split("@")[0] || "online"}). Disconnect anytime or scan a fresh QR.`
+                  : "WhatsApp is not linked. Click Relink / New QR to pair via Linked Devices."}
+              </p>
+            </div>
+            <div className="grid grid-cols-2 sm:flex items-center gap-2">
+              <button
+                type="button"
+                disabled={syncBusy}
+                onClick={onRelinkWhatsApp}
+                className="h-9 sm:h-8 px-3 rounded-md border border-white/[0.12] bg-[#141417] hover:bg-[#1C1C20] text-[#F5F4F0] text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap"
+              >
+                <QrCode className="h-3.5 w-3.5 text-[#E8925A]" aria-hidden="true" />
+                <span>Relink / New QR</span>
+              </button>
+              <button
+                type="button"
+                disabled={syncBusy || data?.workerStatus?.state === "disconnected"}
+                onClick={onDisconnectWhatsApp}
+                className="h-9 sm:h-8 px-3 rounded-md border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-35 whitespace-nowrap"
+              >
+                <Unplug className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Disconnect WA</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="pt-4 border-t border-white/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="text-sm font-medium text-[#F5F4F0]">Export Ira Backup</div>
               <p className="text-xs text-[#8B8A84] mt-0.5">
@@ -347,7 +401,7 @@ export function SetupTab({
           <div className="pt-4 border-t border-white/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="font-mono text-[10px] uppercase tracking-wider text-[#8B8A84]">
-                Signed-in Owner
+                Dashboard Owner Session
               </div>
               <div className="text-sm font-medium text-[#F5F4F0] truncate mt-0.5">
                 {ownerEmail || "Authorized Owner"}
@@ -359,7 +413,7 @@ export function SetupTab({
               className="w-full sm:w-auto h-9 sm:h-8 px-3 rounded-md border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
             >
               <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Sign out</span>
+              <span>Sign out web</span>
             </button>
           </div>
         </section>

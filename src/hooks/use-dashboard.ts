@@ -40,6 +40,7 @@ export function useDashboard(initial?: {
   const [contactsSyncing, setContactsSyncing] = useState(false);
   const [contactsNotice, setContactsNotice] = useState<string | null>(null);
   const [compacting, setCompacting] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
   const [drawerChatId, setDrawerChatId] = useState<string | null>(null);
   const [drawerMessages, setDrawerMessages] = useState<DrawerMessage[]>([]);
@@ -241,14 +242,50 @@ export function useDashboard(initial?: {
         body: JSON.stringify({ type: "start_full_history_sync" }),
       });
       const json = (await res.json()) as { message?: string };
-      setSyncNotice(json.message || "Fresh QR requested — it will appear at the top in ~5s.");
+      const notice = json.message || "Fresh QR requested — it will appear at the top in ~5s.";
+      setSyncNotice(notice);
+      showToast(notice);
       await fetchDashboard();
     } catch {
       setSyncNotice("Could not reach worker. Try again.");
+      showToast("Could not reach worker");
     } finally {
       setSyncBusy(false);
     }
-  }, [fetchDashboard]);
+  }, [fetchDashboard, showToast]);
+
+  const executeDisconnectWhatsApp = useCallback(async () => {
+    setSyncBusy(true);
+    try {
+      const res = await fetch("/api/dashboard", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ type: "disconnect_whatsapp" }),
+      });
+      const json = (await res.json()) as { ok?: boolean; message?: string; error?: string };
+      showToast(
+        json.ok
+          ? json.message || "WhatsApp disconnected"
+          : json.error || "Could not disconnect WhatsApp"
+      );
+      await fetchDashboard();
+    } catch {
+      showToast("Could not reach WhatsApp worker");
+    } finally {
+      setSyncBusy(false);
+    }
+  }, [fetchDashboard, showToast]);
+
+  const handleManualRefresh = useCallback(async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      await fetchDashboard();
+      showToast("Synced with Ira");
+    } finally {
+      setRefreshing(false);
+    }
+  }, [fetchDashboard, refreshing, showToast]);
 
   const handleUploadTxtExport = useCallback(
     async (file: File) => {
@@ -303,16 +340,16 @@ export function useDashboard(initial?: {
         chatsHealed?: number;
         error?: string;
       };
-      setContactsNotice(
-        json.ok
-          ? `Synced ${json.savedPhonebookNames} saved contacts · healed ${json.chatsHealed} chats.`
-          : json.error || "Contact sync failed."
-      );
+      const notice = json.ok
+        ? `Synced ${json.savedPhonebookNames} saved contacts · healed ${json.chatsHealed} chats.`
+        : json.error || "Contact sync failed.";
+      setContactsNotice(notice);
+      showToast(notice);
       await fetchDashboard();
     } finally {
       setContactsSyncing(false);
     }
-  }, [contactsSyncing, fetchDashboard]);
+  }, [contactsSyncing, fetchDashboard, showToast]);
 
   const handleCompactMemories = useCallback(async () => {
     if (compacting) return;
@@ -415,6 +452,8 @@ export function useDashboard(initial?: {
     data,
     fetchError,
     fetchDashboard,
+    refreshing,
+    handleManualRefresh,
     patchDashboard,
     handleLogout,
     voiceDraft,
@@ -431,6 +470,7 @@ export function useDashboard(initial?: {
     syncBusy,
     syncNotice,
     executeFullHistorySync,
+    executeDisconnectWhatsApp,
     txtUploading,
     handleUploadTxtExport,
     contactsSyncing,

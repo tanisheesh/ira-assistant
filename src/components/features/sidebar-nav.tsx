@@ -207,6 +207,7 @@ interface WorkspaceHeaderProps {
   isConnected: boolean;
   totalMessagesRead: number;
   allChatsCount: number;
+  refreshing?: boolean;
   onRefresh: () => void;
 }
 
@@ -216,6 +217,7 @@ export function WorkspaceHeader({
   isConnected,
   totalMessagesRead,
   allChatsCount,
+  refreshing = false,
   onRefresh,
 }: WorkspaceHeaderProps) {
   const statusDotColor = isPaused ? "bg-rose-400" : isConnected ? "bg-emerald-400" : "bg-amber-400";
@@ -252,12 +254,16 @@ export function WorkspaceHeader({
 
       <button
         type="button"
+        disabled={refreshing}
         aria-label="Refresh dashboard"
         onClick={onRefresh}
-        className="h-9 w-9 sm:h-8 sm:w-auto sm:px-3 rounded-md border border-white/[0.08] bg-[#141417] hover:bg-[#1C1C20] text-[#B4B2AC] hover:text-white text-[11px] font-mono inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
+        className="h-9 w-9 sm:h-8 sm:w-auto sm:px-3 rounded-md border border-white/[0.08] bg-[#141417] hover:bg-[#1C1C20] disabled:opacity-60 text-[#B4B2AC] hover:text-white text-[11px] font-mono inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
       >
-        <RefreshCw className="h-3.5 w-3.5 sm:h-3 sm:w-3" aria-hidden="true" />
-        <span className="hidden sm:inline">Sync</span>
+        <RefreshCw
+          className={`h-3.5 w-3.5 sm:h-3 sm:w-3 ${refreshing ? "animate-spin text-[#E8925A]" : ""}`}
+          aria-hidden="true"
+        />
+        <span className="hidden sm:inline">{refreshing ? "Syncing..." : "Sync"}</span>
       </button>
     </header>
   );

@@ -4,9 +4,10 @@ import "./globals.css";
 
 const wixMadefor = Wix_Madefor_Display({
   subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800"],
+  weight: ["400", "500", "600", "700"],
   variable: "--font-wix",
   display: "swap",
+  preload: false,
 });
 
 const dmMono = DM_Mono({
@@ -14,6 +15,7 @@ const dmMono = DM_Mono({
   weight: ["400", "500"],
   variable: "--font-dm-mono",
   display: "swap",
+  preload: false,
 });
 
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") || "https://ira.tanisheesh.in";

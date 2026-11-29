@@ -92,7 +92,8 @@ export function CommandCenter({ initialAuthenticated, initialEmail = null }: Com
           isConnected={isConnected}
           totalMessagesRead={d.data?.workerStatus?.totalMessagesRead ?? 0}
           allChatsCount={allChats.length}
-          onRefresh={() => void d.fetchDashboard()}
+          refreshing={d.refreshing}
+          onRefresh={() => void d.handleManualRefresh()}
         />
 
         {d.fetchError ? (
@@ -261,6 +262,7 @@ export function CommandCenter({ initialAuthenticated, initialEmail = null }: Com
               data={d.data}
               ownerEmail={d.ownerEmail}
               isPaused={isPaused}
+              syncBusy={d.syncBusy}
               voiceDraft={d.voiceDraft}
               voiceDirty={d.voiceDirty}
               onChangeVoiceDraft={(val) => {
@@ -304,6 +306,27 @@ export function CommandCenter({ initialAuthenticated, initialEmail = null }: Com
                 });
                 d.showToast("Morning brief schedule updated");
               }}
+              onRelinkWhatsApp={() =>
+                setDialogConfig({
+                  mode: "confirm",
+                  title: "Relink WhatsApp with a fresh QR?",
+                  description:
+                    "This logs out the current WhatsApp socket and generates a fresh QR code at the top of Ira so you can pair cleanly and re-sync history.",
+                  confirmLabel: "Generate Fresh QR",
+                  onConfirm: d.executeFullHistorySync,
+                })
+              }
+              onDisconnectWhatsApp={() =>
+                setDialogConfig({
+                  mode: "confirm",
+                  title: "Disconnect WhatsApp from Ira?",
+                  description:
+                    "Logs out Ira from WhatsApp Linked Devices and clears stored Signal keys. Your Dashboard memories/reminders stay safe, and you can relink with QR anytime.",
+                  confirmLabel: "Disconnect WhatsApp",
+                  danger: true,
+                  onConfirm: d.executeDisconnectWhatsApp,
+                })
+              }
               onExportBackup={d.handleExportBackup}
               onNotify={d.showToast}
               onLogout={d.handleLogout}
