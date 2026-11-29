@@ -1,77 +1,18 @@
 import { getAssistantName, isAssistantOwnOutput } from "../mentions";
 import { ChatHistoryEntry } from "../types";
+export { extractSpeakerTargetBurst } from "./transcript";
 
-const STOP_WORDS = new Set([
-  "this",
-  "that",
-  "with",
-  "from",
-  "have",
-  "your",
-  "just",
-  "what",
-  "when",
-  "where",
-  "will",
-  "would",
-  "could",
-  "about",
-  "there",
-  "their",
-  "they",
-  "them",
-  "been",
-  "were",
-  "here",
-  "also",
-  "very",
-  "only",
-  "into",
-  "more",
-  "some",
-  "than",
-  "then",
-  "main",
-  "mein",
-  "nahi",
-  "nhi",
-  "haan",
-  "kuch",
-  "abhi",
-  "raha",
-  "rahi",
-  "rahe",
-  "liye",
-  "toh",
-  "karo",
-  "karna",
-  "hota",
-  "hoti",
-  "wala",
-  "wali",
-  "bhi",
-  "hai",
-  "hain",
-  "kya",
-  "kaise",
-  "kyun",
-  "apna",
-  "apni",
-  "tumhara",
-  "tumhari",
-  "mera",
-  "meri",
-  "uska",
-  "uski",
-  "tanish",
-  "ira",
-]);
+const STOP_WORDS = new Set(
+  "this that with from have your just what when where will would could about there their they them been were here also very only into more some than then main mein nahi nhi haan kuch abhi raha rahi rahe liye toh karo karna hota hoti wala wali bhi hai hain kya kaise kyun apna apni tumhara tumhari mera meri uska uski tanish ira".split(
+    " "
+  )
+);
 
 const ROBOT_CLICHE_RX =
   /\b(ai\s+(sidekick|brain|assistant)|low[- ]?battery|offline\s+mode|upgrade\s+ki\s+zarurat|top[- ]?class\s+humor|repeat\s+mode|full[- ]?time\s+on\s+duty|digital\s+sidekick)\b/i;
 
 const PRACTICAL_SIGNAL_RX =
-  /(https?:\/\/|github|\bpr\b|#\d+|deploy|merge|bug|error|code|api|server|room\s*no|address|location|venue|phone|number|link|pdf|file|bhej[aeo]|bheji|bhejna|send|sent|bottle|call|pick[- ]?up|schedule|meeting|exam|deadline|syllabus|notes|fees|₹|\brs\.?\b|summarize|summary|tl;?dr|explain|kahan|kab|kitna|konse|kaunse|kisko)/i;
+  /(https?:\/\/|github|\bpr\b|#\d+|deploy|merge|bug|error|code|api|server|room\s*no|address|location|venue|phone|number|link|pdf|file|bhej[aeo]?|bheji|bhejna|send|sent|bottle|call|pick[- ]?up|schedule|meeting|exam|deadline|syllabus|notes|fees|₹|\brs\.?\b|rupee|paise|split|owe|hisaab|summarize|summary|tl;?dr|explain|kahan|kab|kitna|konse|kaunse|konsa|kaunsa|kisko|tech\s*stack|stack|llm|model|guardrail|architecture|memory|redis|upstash|baileys|claude|groq|whisper|how\s+(?:were|are|do|does|did|to)|tell\s+(?:me|him|her|us|how|what|about)|kaise\s+(?:ban|kaam|kar|hota)|bata(?:o|na|de|do)?\b|what\s+(?:is|are|did|was)\b)/i;
 
 const EMOJI_RX = /\p{Extended_Pictographic}/gu;
 
@@ -108,6 +49,19 @@ export function isBareWakeText(text: string, assistantName = getAssistantName())
   ).test(text.trim());
 }
 
+/** True for pure emoji reactions or minimal acknowledgements ("😂😂", "💀", "ok", "haha", "bc"). */
+export function isReactionOnlyText(text: string): boolean {
+  const stripped = text
+    .replace(EMOJI_RX, "")
+    .replace(/[\uFE0F\u200D\p{P}\p{S}\s]+/gu, " ")
+    .trim()
+    .toLowerCase();
+  if (!stripped) return true;
+  return /^(ok|okay|kk|hmm+|hm|haha+|hehe+|lol|lmao|rofl|nice|yup|yep|nah|bc|mc|bro|bhai|fr|real|true|same|damn|ded|dead|bruh)$/.test(
+    stripped
+  );
+}
+
 function stripSignature(text: string): string {
   return text.replace(/\n*>\s*Message from[^\n]*/gi, "").trim();
 }
@@ -131,10 +85,6 @@ function extractContentWords(text: string): string[] {
     .filter((w) => w.length >= 4 && !STOP_WORDS.has(w));
 }
 
-/**
- * Scans Ira's last 5 replies in the current chat to extract reused openers,
- * emojis, and overused words/metaphors so the next reply stays genuinely fresh.
- */
 export function extractRecentAssistantRepetition(
   recentChat: ChatHistoryEntry[],
   assistantName = getAssistantName()
@@ -146,26 +96,17 @@ export function extractRecentAssistantRepetition(
     .filter(Boolean);
 
   const usedOpeners: string[] = [];
-  const emojiCounts = new Map<string, number>();
   const wordCounts = new Map<string, number>();
 
   for (const reply of iraReplies) {
     const opener = extractOpenerWord(reply);
-    if (opener && !usedOpeners.includes(opener)) {
-      usedOpeners.push(opener);
-    }
-    for (const em of new Set(extractEmojis(reply))) {
-      emojiCounts.set(em, (emojiCounts.get(em) || 0) + 1);
-    }
+    if (opener && !usedOpeners.includes(opener)) usedOpeners.push(opener);
     for (const w of new Set(extractContentWords(reply))) {
       wordCounts.set(w, (wordCounts.get(w) || 0) + 1);
     }
   }
 
-  // Flag any emoji from the last 3 replies
   const recentEmojis = Array.from(new Set(iraReplies.slice(-3).flatMap((r) => extractEmojis(r))));
-
-  // Flag any content word repeated >=2 times OR from the very last reply
   const lastReplyWords = new Set(
     iraReplies.length > 0 ? extractContentWords(iraReplies[iraReplies.length - 1]) : []
   );
@@ -186,77 +127,19 @@ export function extractRecentAssistantRepetition(
   };
 }
 
-/**
- * Zero-cost (<1ms) classifier deciding whether a conversational turn needs
- * full practical memory/dossiers (~1,500 tokens) or lean banter focus (~550 tokens).
- */
 export function classifyConversationMode(params: {
   command: string;
   targetText?: string;
   hasQuotedVoice?: boolean;
   isSelfChat?: boolean;
+  hasOpenQuestions?: boolean;
 }): ConversationMode {
-  if (params.isSelfChat || params.hasQuotedVoice) return "practical";
+  if (params.isSelfChat || params.hasQuotedVoice || params.hasOpenQuestions) return "practical";
   const combined = `${params.command || ""} ${params.targetText || ""}`.trim();
   if (PRACTICAL_SIGNAL_RX.test(combined)) return "practical";
   return "banter";
 }
 
-/**
- * When Tanish sends bare unquoted "ira", collects the other person's last
- * consecutive burst (up to 3 messages sent within 90 seconds) instead of 1 line.
- */
-export function extractSpeakerTargetBurst(
-  recentChat: ChatHistoryEntry[],
-  assistantName = getAssistantName()
-): ChatHistoryEntry[] {
-  // Only inspect messages AFTER Ira's latest reply so we never jump back to stale, already-answered messages!
-  let lastIraIdx = -1;
-  for (let i = recentChat.length - 1; i >= 0; i--) {
-    if (isIraHistoryEntry(recentChat[i], assistantName)) {
-      lastIraIdx = i;
-      break;
-    }
-  }
-  const afterLastIra = lastIraIdx >= 0 ? recentChat.slice(lastIraIdx + 1) : recentChat;
-
-  const nonIra = afterLastIra.filter(
-    (m) => !isIraHistoryEntry(m, assistantName) && !isBareWakeText(m.text, assistantName)
-  );
-  let lastIdx = -1;
-  for (let i = nonIra.length - 1; i >= 0; i--) {
-    if (!nonIra[i].fromMe && nonIra[i].text.trim().length > 0) {
-      lastIdx = i;
-      break;
-    }
-  }
-  if (lastIdx === -1) return [];
-
-  const anchor = nonIra[lastIdx];
-  const anchorMs = Date.parse(anchor.timestamp) || 0;
-  const burst: ChatHistoryEntry[] = [anchor];
-
-  for (let i = lastIdx - 1; i >= 0 && burst.length < 3; i--) {
-    const candidate = nonIra[i];
-    if (candidate.fromMe) break;
-    if (candidate.senderJid !== anchor.senderJid && candidate.senderName !== anchor.senderName) {
-      break;
-    }
-    const candMs = Date.parse(candidate.timestamp) || 0;
-    if (anchorMs > 0 && candMs > 0 && anchorMs - candMs > 90_000) {
-      break;
-    }
-    burst.unshift(candidate);
-  }
-
-  return burst;
-}
-
-/**
- * Deterministic (<1ms, zero API cost) post-generation quality gate.
- * Catches repetition, robot clichés, broken pronoun mixes, sibling "bhaiya" slips,
- * and AI punctuation tells before a message ever hits WhatsApp.
- */
 export function inspectDraftQuality(params: {
   draft: string;
   mode: ConversationMode;
@@ -269,16 +152,16 @@ export function inspectDraftQuality(params: {
   let cleaned = params.draft.replace(/^["']|["']$/g, "").trim();
   const issues: string[] = [];
 
-  // Auto-clean formal em-dashes in casual banter to natural spacing
   if (params.mode === "banter") {
     cleaned = cleaned.replace(/\s*—\s*/g, " - ").replace(/\s*–\s*/g, " - ");
   }
 
   const targetLower = (params.targetText || "").toLowerCase();
   const askedIdentity =
-    /\b(what are you|who are you|bot|ai|full\s*form|kya hai tu|kaun hai)\b/i.test(targetLower);
+    /\b(what are you|who are you|bot|ai|full\s*form|kya hai tu|kaun hai|tech\s*stack|llm|guardrail|how\s+were\s+you\s+made)\b/i.test(
+      targetLower
+    );
 
-  // 1. Robot self-announcement clichés (only flag terms NOT directly echoed from the target message)
   if (!askedIdentity) {
     const match = cleaned.match(ROBOT_CLICHE_RX);
     if (match && !targetLower.includes(match[0].toLowerCase())) {
@@ -286,7 +169,6 @@ export function inspectDraftQuality(params: {
     }
   }
 
-  // 2. Same opener word as Ira's immediately preceding reply
   const lastIraReply = params.repetition.recentReplies[params.repetition.recentReplies.length - 1];
   const draftOpener = extractOpenerWord(cleaned);
   const lastOpener = lastIraReply ? extractOpenerWord(lastIraReply) : null;
@@ -299,14 +181,12 @@ export function inspectDraftQuality(params: {
     issues.push(`Repeats the exact same opener "${draftOpener}" as your previous reply`);
   }
 
-  // 3. Reused emoji from Ira's immediately preceding reply
   const draftEmojis = extractEmojis(cleaned);
   const lastEmojis = lastIraReply ? extractEmojis(lastIraReply) : [];
   if (draftEmojis.some((e) => lastEmojis.includes(e))) {
     issues.push(`Reuses the exact same emoji (${lastEmojis.join("")}) from your previous reply`);
   }
 
-  // 4. High content-word overlap with recent Ira replies (echo-chamber guard)
   if (params.mode === "banter" && params.repetition.overusedStems.length > 0) {
     const draftWords = Array.from(new Set(extractContentWords(cleaned)));
     const repeated = draftWords.filter((w) => params.repetition.overusedStems.includes(w));
@@ -318,7 +198,6 @@ export function inspectDraftQuality(params: {
     }
   }
 
-  // 5. Broken pronoun clash: "bhai/bro" + "aap/aapko/aapki" in same short DM reply
   if (
     !params.isGroup &&
     /\b(bhai|bro)\b/i.test(cleaned) &&
@@ -327,7 +206,6 @@ export function inspectDraftQuality(params: {
     issues.push('Mixes casual "bhai" with formal "aap/aapko" in the same sentence');
   }
 
-  // 6. Calling Tanish "bhaiya" when chatting with a younger sibling or peer
   const chatLower = (params.chatName || "").toLowerCase();
   const isSiblingChat = /chh?ota\s*bhai|brother|sis|behen|did/i.test(chatLower);
   if (isSiblingChat && /\bbhaiya\b/i.test(cleaned)) {
@@ -336,7 +214,6 @@ export function inspectDraftQuality(params: {
     );
   }
 
-  // 7. Awkward leaning-into NSFW / double-meaning / body-count jokes
   if (
     /\b(body\s*count|hookup|dating|gf|girlfriend|setting)\b/i.test(targetLower) &&
     /\b(add\s+kar|record|score|points|plus\s*one|\+1|bada\s+dungi|badha)\b/i.test(cleaned)
@@ -346,7 +223,24 @@ export function inspectDraftQuality(params: {
     );
   }
 
-  // 8. Too wordy for casual WhatsApp banter
+  if (
+    !params.isGroup &&
+    /\b(bhej\s+du\s+\w+\s+ko|se\s+pooch\s+lu\s+pehle|pehle\s+confirm\s+karwa)\b/i.test(cleaned)
+  ) {
+    issues.push(
+      "Asks permission as if talking privately inside a shared DM — answer directly in the chat instead"
+    );
+  }
+
+  if (
+    /\b(\d+\s*(?:rs|rupee|bhejne|dene|dena)|60\s+mujhe|upi|gpay|paytm|pais[ea])\b/i.test(
+      targetLower
+    ) &&
+    /\b(bhej\s+du\s+abhi|main\s+bhej\s+dungi|transfer\s+kar\s+dungi)\b/i.test(cleaned)
+  ) {
+    issues.push("Offers to send money/UPI directly, which Ira cannot do");
+  }
+
   const wordCount = cleaned.split(/\s+/).filter(Boolean).length;
   if (params.mode === "banter" && wordCount > 32) {
     issues.push(
@@ -354,9 +248,5 @@ export function inspectDraftQuality(params: {
     );
   }
 
-  return {
-    ok: issues.length === 0,
-    issues,
-    cleanedText: cleaned,
-  };
+  return { ok: issues.length === 0, issues, cleanedText: cleaned };
 }

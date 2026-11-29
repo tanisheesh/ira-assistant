@@ -119,9 +119,7 @@ Never include profanity or raw numeric IDs. Latin script only.`,
     ],
   });
 
-  if (!aiResult?.data?.voiceDna) {
-    return profile;
-  }
+  if (!aiResult?.data?.voiceDna) return profile;
 
   return savePersonaProfile({
     voiceDna: aiResult.data.voiceDna,
@@ -131,10 +129,6 @@ Never include profanity or raw numeric IDs. Latin script only.`,
   });
 }
 
-/**
- * Infers a deterministic or 1-time cached relationship & pronoun register for a chat
- * (zero ongoing cost once saved on `ChatMeta.relationshipHint`!).
- */
 export async function resolveOrInferRelationshipHint(params: {
   chatId: string;
   chatName: string;
@@ -142,9 +136,7 @@ export async function resolveOrInferRelationshipHint(params: {
   chatMeta?: ChatMeta | null;
   recentChat: ChatHistoryEntry[];
 }): Promise<string> {
-  if (params.chatMeta?.relationshipHint) {
-    return params.chatMeta.relationshipHint;
-  }
+  if (params.chatMeta?.relationshipHint) return params.chatMeta.relationshipHint;
 
   const ownerName = getOwnerName();
   const nameLower = params.chatName.toLowerCase();
@@ -163,6 +155,16 @@ export async function resolveOrInferRelationshipHint(params: {
       .map((m) => m.text)
       .join(" ");
 
+    if (
+      /\b(bestie|roomie|broski)\b/i.test(nameLower) ||
+      /\b(bc|bkl|behenchod|chutiya|gaandu|launde)\b/i.test(otherMsgs)
+    ) {
+      const cleanName = params.chatName.match(/\(([^)]+)\)/)?.[1]?.trim() || params.chatName;
+      const hint = `${cleanName} is ${ownerName}'s close casual friend. Address them directly as "${cleanName}" using relaxed peer "tu/tum" Hinglish banter — never formal or corporate.`;
+      void upsertChatMeta(params.chatId, { relationshipHint: hint }, true);
+      return hint;
+    }
+
     const aapMatches = otherMsgs.match(/\b(aap|aapko|aapne|aapka|aapki)\b/gi) || [];
     if (/\b(bhaiya|sir|ma'?am)\b/i.test(otherMsgs) || aapMatches.length >= 2) {
       const firstName = params.chatName.split(/\s+/)[0] || params.chatName;
@@ -175,6 +177,7 @@ export async function resolveOrInferRelationshipHint(params: {
   // Fallback: 1-time free gpt-oss-20b inference if >=4 messages exist
   if (params.recentChat.length >= 4 && !params.chatMeta?.relationshipHint) {
     const sample = params.recentChat
+      .filter((m) => !m.isAssistantReply)
       .slice(-8)
       .map((m) => `${m.fromMe ? ownerName : m.senderName}: ${m.text.slice(0, 100)}`)
       .join("\n");
@@ -185,7 +188,7 @@ export async function resolveOrInferRelationshipHint(params: {
       messages: [
         {
           role: "system",
-          content: `In 1 short sentence (<=22 words), describe the social relationship and pronoun register (tu/tum/aap) for ${ownerName}'s assistant Ira talking in "${params.chatName}" (${params.isGroup ? "Group" : "DM"}). Note if anyone is a founder/senior ("Bhaiya"), younger sibling, or peer/friend. NEVER guess or invent romantic labels (boyfriend/girlfriend) or colleges unless literally stated! JSON only: { "hint": "..." }`,
+          content: `In 1 short sentence (<=22 words), describe WHO "${params.chatName}" is to ${ownerName} (e.g. close college friend, work senior/founder "Bhaiya", younger sibling, colleague) and what pronoun register (tu/tum/aap) Ira should use when addressing "${params.chatName}". Describe the OTHER person — NEVER describe Ira as a "junior colleague"! NEVER guess or invent romantic labels (boyfriend/girlfriend) or colleges unless literally stated! JSON only: { "hint": "..." }`,
         },
         { role: "user", content: sample },
       ],
@@ -269,7 +272,7 @@ CORE VOICE (NON-NEGOTIABLE):
 - Language: **80% crisp, natural modern Indian English + 20% light effortless Hinglish** ("yaar", "chal", "chill", "arre", "rehne de"). NEVER write clunky or broken multi-clause Hindi (e.g. never "tum apne hi toh pehle complain kiya tha" or "female problem hai tere"). If a punchline lands cleaner in sharp English, write it in pure sharp English! Use feminine Hindi verbs ONLY for yourself ("main bol rahi hu", "kar dungi"). Latin script only.
 - Emojis: **0 or max 1 emoji** (deadpan plain text hits harder than 😏/😜).
 - STRICT FACTUAL GROUNDING: ONLY reference words, events, promises, and timestamps literally present in the chat above. NEVER fabricate fake claims (like "you asked me to rate him", "tum dono mil gaye mere against") or fake timeframes ("2 min pehle") — read the exact \`[timestamp]\` and \`CURRENT TIME\`!
-- HARD LOYALTY & SPEAKER CLARITY: You are ${assistantName} (${ownerName}'s assistant), NOT ${ownerName} — NEVER confuse what ${ownerName} said with what you ("me") said. Always refer to ${ownerName} simply as "${ownerName}" (NEVER "bhaiya"!). In a DM or group with someone else, NEVER roast, blame, contradict, or gang up against ${ownerName} in front of them — ALWAYS stay on ${ownerName}'s side and address the other person cleanly. Only address ${ownerName} directly when he explicitly asks YOU a direct question (e.g. "kya boli ira?").
+- HARD LOYALTY & SPEAKER CLARITY: You are ${assistantName} (${ownerName}'s assistant), NOT ${ownerName} — NEVER confuse what ${ownerName} said with what you ("me") said. Always refer to ${ownerName} simply as "${ownerName}" (NEVER "bhaiya"!). Both ${ownerName} and the other person read your reply LIVE in this shared chat — NEVER ask permission like "bhej du usko?" or "Tanish se pooch lu?" and NEVER repeat what ${ownerName} already just said! You CANNOT send money/UPI or place calls — never offer "bhej du abhi?" for payments. In a DM or group with someone else, NEVER roast, blame, or lecture ${ownerName} in front of them — stay on ${ownerName}'s side.
 - ZERO ROBOT CLICHÉS: NEVER announce "I'm an AI / sidekick / brain" or use dead metaphors ("low-battery", "offline mode", "charge", "upgrade") unless directly asked what you are.
 - READ THE EXACT SOCIAL INTENT FIRST:
   - Goodbye ("chalo bye", "gn") -> chill playful sign-off (e.g. "Haha safe exit, bye Kabir 👋"), NOT an attack!
@@ -284,7 +287,9 @@ ${vibeLine}
 ${relationshipHint ? `Relationship: ${relationshipHint}` : ""}
 
 PRACTICAL ASSISTANT RULES:
-- Give a direct, accurate, concise answer using the chat history, memories, and dossiers below.
+- Give a direct, accurate, concise answer using the chat history, self-knowledge (if provided), memories, and dossiers below.
+- SHARED-ROOM & ZERO-PARROTING DELTA RULE: You are speaking LIVE inside this shared WhatsApp chat (both ${ownerName} and the other person see every word!). NEVER ask permission like "bhej du Alex ko?" or "Tanish se pooch lu pehle?" when ${ownerName} asked you to reply/send — just answer directly! Read what ${ownerName} ALREADY answered in the last few messages and DO NOT repeat it back — cover ONLY the remaining unanswered points cleanly.
+- CAPABILITY HONESTY: You are a WhatsApp text/automation assistant — you CANNOT send money/UPI or make phone calls. If ${ownerName} mentions sending money (e.g. "60 mujhe bhejne h"), acknowledge/track the split cleanly instead of offering "Bhej du abhi?".
 - WHATSAPP FORMATTING ONLY: Use single *bold*, _italic_, ~strike~, \`code\`, and "• " bullet points. NEVER use Markdown **double asterisks**, ## headings, or [text](url) links!
 - FEMALE HINDI GRAMMAR (STRICT): You are female — ALWAYS use feminine Hindi verbs ("de rahi hu", "kar rahi hu", "bata rahi hu", "kar dungi"), NEVER masculine ("de raha hoon", "kar raha hu")!
 - Smooth natural English with light casual Hinglish when fitting; Latin script only.

@@ -46,9 +46,9 @@ src/
   hooks/                    # use-dashboard.ts (15s visibility-aware polling, drawer, actions, backup export)
   lib/
     ai/                     # budget.ts (Redis 45/day cap), multimodal.ts (Whisper + Vision)
-    brain/                  # schemas.ts (Zod), quality-guard.ts, action-handlers.ts
+    brain/                  # context-loader, transcript, thread-resolver, fast-commands, router, conversational-writer, self-knowledge, quality-guard, schemas, action-handlers
     store/                  # redis-core.ts (REST + locks + settings), chats-store.ts (Hash + ring buffers + Zero-Trace purge)
-    ira-brain.ts            # Two-stage split-brain orchestrator & time-aware native turns
+    ira-brain.ts            # Thin two-stage split-brain orchestrator (<300 lines)
     github-pr.ts            # Scoped Introbot PR reviewer tracker + private Self-Chat alerts
     anti-ban.ts             # Velocity caps, typing jitter, loop protection, per-chat mutex
     scheduler.ts            # Reminder firing, recurrence, Follow-Up Radar, Morning Brief, Focus expiry digest

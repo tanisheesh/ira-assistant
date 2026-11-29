@@ -25,6 +25,8 @@ export interface IncomingWhatsAppMessage {
   quotedText?: string;
   quotedSenderJid?: string;
   quotedSenderName?: string;
+  /** WhatsApp stanza ID of the quoted message (enables multi-topic quote-chain tracing & reply anchoring) */
+  quotedStanzaId?: string;
   /** Owner's own WhatsApp JID (`@s.whatsapp.net`) */
   ownerJid?: string;
   /** Owner's own WhatsApp LID (`@lid`) — fixes Self-Chat detection on modern MD */
@@ -224,6 +226,12 @@ export interface ChatHistoryEntry {
   fromMe: boolean;
   /** True when this message was generated and sent by Ira (prevents self-attribution confusion!) */
   isAssistantReply?: boolean;
+  /** Stanza ID of the message this entry replied to (enables multi-topic thread tracing) */
+  quotedMessageId?: string;
+  quotedSenderName?: string;
+  quotedPreview?: string;
+  /** ISO timestamp of the owner wake message that triggered this Ira reply (prevents 1s race drops) */
+  triggerTimestamp?: string;
 }
 
 export interface ActivityLog {
@@ -296,6 +304,8 @@ export interface IraProcessResult {
   reminderScheduled?: ScheduledReminder;
   /** True when reply should quote the triggering message in a group */
   shouldQuoteOriginal?: boolean;
+  /** True when reply should anchor directly to the message the owner swipe-quoted (multi-topic clarity) */
+  replyToQuotedTarget?: boolean;
   latencyMs?: number;
   paused?: boolean;
 }

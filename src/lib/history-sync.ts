@@ -216,10 +216,18 @@ export async function digestChatHistoryToDossier(params: {
   let runningSummary = existingMeta?.historySummary || "";
   let totalMemoriesSaved = 0;
 
+  // Filter out Ira's own assistant replies so dossiers describe the real human conversation (never "in a chat with Ira")
+  const humanMessages = params.messages.filter(
+    (m) => !m.isAssistantReply && !/>\s*Message from\s+/i.test(m.text)
+  );
+  if (humanMessages.length === 0) {
+    return { summaryUpdated: false, memoriesSaved: 0 };
+  }
+
   // Process messages in chronological windows of CHUNK_SIZE (~120 msgs per chunk)
   const chunks: ChatHistoryEntry[][] = [];
-  for (let i = 0; i < params.messages.length; i += CHUNK_SIZE) {
-    chunks.push(params.messages.slice(i, i + CHUNK_SIZE));
+  for (let i = 0; i < humanMessages.length; i += CHUNK_SIZE) {
+    chunks.push(humanMessages.slice(i, i + CHUNK_SIZE));
   }
 
   for (const chunk of chunks) {
@@ -259,7 +267,7 @@ Given an optional EXISTING DOSSIER for this chat and a chronological chunk of me
    - Merge old facts from EXISTING DOSSIER with NEW developments so nothing important is lost!
 2. Extract ONLY high-value durable facts into "keyMemories" (max 4 items per chunk; empty array if nothing genuinely durable).
    - Categories: "owner_profile" (about ${ownerName}), "people" (about someone specific), "chat_specific" (group/project facts), "general_notes" (important numbers/links/preferences).
-3. Always write in English / Roman Hinglish (NEVER Devanagari).
+3. Always write in English / Roman Hinglish (NEVER Devanagari). NEVER include raw numeric WhatsApp IDs/LIDs (e.g. "ID 100000000000001") and NEVER write "is in a direct chat with Ira" — Ira is simply the assistant reading this chat!
 
 Respond ONLY with JSON:
 {
