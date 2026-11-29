@@ -44,6 +44,7 @@ export function useDashboard(initial?: {
   const [contactsNotice, setContactsNotice] = useState<string | null>(null);
   const [compacting, setCompacting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [awaitingQr, setAwaitingQr] = useState(false);
 
   const [drawerChatId, setDrawerChatId] = useState<string | null>(null);
   const [drawerMessages, setDrawerMessages] = useState<DrawerMessage[]>([]);
@@ -77,6 +78,9 @@ export function useDashboard(initial?: {
       if (json.ok) {
         setData(json);
         setFetchError(null);
+        if (json.workerStatus?.state === "connected") {
+          setAwaitingQr(false);
+        }
         if (json.ownerEmail) setOwnerEmail(json.ownerEmail);
         setVoiceDraft((prev) => {
           if (voiceDirty) return prev;
@@ -110,18 +114,22 @@ export function useDashboard(initial?: {
     void check();
   }, [hasServerAuth]);
 
+  const workerState = data?.workerStatus?.state;
+  const isFastQrPolling = awaitingQr || workerState === "connecting" || workerState === "qr_ready";
+
   useEffect(() => {
     if (!authenticated) return;
     const initialTimer = setTimeout(() => {
       void fetchDashboard();
     }, 0);
 
-    // Cost-optimized 15s polling that pauses completely while tab is hidden (-95% Redis reads!)
+    // Fast 2s polling while generating/scanning WhatsApp QR; cost-optimized 15s polling otherwise!
+    const pollMs = isFastQrPolling ? 2_000 : 15_000;
     const interval = setInterval(() => {
       if (typeof document === "undefined" || !document.hidden) {
         void fetchDashboard();
       }
-    }, 15_000);
+    }, pollMs);
 
     const onVisibilityChange = () => {
       if (!document.hidden) {
@@ -135,7 +143,7 @@ export function useDashboard(initial?: {
       clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [authenticated, fetchDashboard]);
+  }, [authenticated, fetchDashboard, isFastQrPolling]);
 
   const patchDashboard = useCallback(
     async (type: string, extra: { id?: string; payload?: Record<string, unknown> } = {}) => {
@@ -328,6 +336,7 @@ export function useDashboard(initial?: {
 
   const executeFullHistorySync = useCallback(async () => {
     setSyncBusy(true);
+    setAwaitingQr(true);
     setSyncNotice(null);
     try {
       const res = await fetch("/api/dashboard", {
@@ -336,11 +345,12 @@ export function useDashboard(initial?: {
         body: JSON.stringify({ type: "start_full_history_sync" }),
       });
       const json = (await res.json()) as { message?: string };
-      const notice = json.message || "Fresh QR requested — it will appear at the top in ~5s.";
+      const notice = json.message || "Generating fresh WhatsApp QR code...";
       setSyncNotice(notice);
       showToast(notice);
       await fetchDashboard();
     } catch {
+      setAwaitingQr(false);
       setSyncNotice("Could not reach worker. Try again.");
       showToast("Could not reach worker");
     } finally {
@@ -350,6 +360,7 @@ export function useDashboard(initial?: {
 
   const executeDisconnectWhatsApp = useCallback(async () => {
     setSyncBusy(true);
+    setAwaitingQr(false);
     try {
       const res = await fetch("/api/dashboard", {
         method: "PATCH",
@@ -563,6 +574,7 @@ export function useDashboard(initial?: {
     firingId,
     handleFireReminder,
     syncBusy,
+    awaitingQr,
     syncNotice,
     executeFullHistorySync,
     executeDisconnectWhatsApp,

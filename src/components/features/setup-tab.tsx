@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Clock, Download, LogOut, Pause, Play, QrCode, Unplug } from "lucide-react";
+import { Clock, Download, LogOut, Pause, Play, QrCode, RefreshCw, Unplug } from "lucide-react";
 import { DashboardState } from "./dashboard-types";
 import { PushNotificationsCard } from "./push-notifications-card";
 
@@ -10,6 +10,7 @@ interface SetupTabProps {
   ownerEmail: string | null;
   isPaused: boolean;
   syncBusy: boolean;
+  awaitingQr: boolean;
   voiceDraft: string;
   voiceDirty: boolean;
   onChangeVoiceDraft: (val: string) => void;
@@ -21,8 +22,9 @@ interface SetupTabProps {
   onToggleFocus: () => Promise<void>;
   onToggleMorningBrief: () => Promise<void>;
   onUpdateMorningBriefTime: (hour: number, minute: number) => Promise<void>;
-  onRelinkWhatsApp: () => void;
+  onConnectWhatsApp: () => void;
   onDisconnectWhatsApp: () => void;
+  onCancelPairing: () => void;
   onExportBackup: () => Promise<void>;
   onNotify: (msg: string) => void;
   onLogout: () => Promise<void>;
@@ -33,6 +35,7 @@ export function SetupTab({
   ownerEmail,
   isPaused,
   syncBusy,
+  awaitingQr,
   voiceDraft,
   voiceDirty,
   onChangeVoiceDraft,
@@ -44,8 +47,9 @@ export function SetupTab({
   onToggleFocus,
   onToggleMorningBrief,
   onUpdateMorningBriefTime,
-  onRelinkWhatsApp,
+  onConnectWhatsApp,
   onDisconnectWhatsApp,
+  onCancelPairing,
   onExportBackup,
   onNotify,
   onLogout,
@@ -333,53 +337,103 @@ export function SetupTab({
 
         {/* WhatsApp Session & Account Sign Out */}
         <section className="p-4 sm:p-6 space-y-4">
-          <div className="space-y-3">
-            <div className="min-w-0">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-sm font-medium text-[#F5F4F0]">WhatsApp Session</span>
-                <span
-                  className={`font-mono text-[10px] uppercase tracking-wider ${
-                    data?.workerStatus?.state === "connected"
-                      ? "text-emerald-400"
-                      : data?.workerStatus?.state === "qr_ready"
-                        ? "text-[#E8925A]"
-                        : "text-[#8B8A84]"
-                  }`}
-                >
-                  {data?.workerStatus?.state === "connected"
-                    ? "Connected"
-                    : data?.workerStatus?.state === "qr_ready"
-                      ? "Awaiting QR"
-                      : "Disconnected"}
-                </span>
+          {(() => {
+            const waState = data?.workerStatus?.state;
+            const qrUrl = data?.workerStatus?.qrDataUrl;
+            const isWaConnected = waState === "connected";
+            const isQrReady = !isWaConnected && waState === "qr_ready" && Boolean(qrUrl);
+            const isConnecting =
+              !isWaConnected && !isQrReady && (waState === "connecting" || awaitingQr);
+
+            return (
+              <div className="space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span
+                        aria-hidden="true"
+                        className={`h-2 w-2 rounded-full shrink-0 ${
+                          isWaConnected
+                            ? "bg-emerald-400"
+                            : isQrReady || isConnecting
+                              ? "bg-[#E8925A]"
+                              : "bg-zinc-500"
+                        }`}
+                      />
+                      <span className="text-sm font-medium text-[#F5F4F0]">WhatsApp Session</span>
+                    </div>
+                    <p className="text-xs text-[#8B8A84] mt-0.5 break-words">
+                      {isWaConnected
+                        ? `Connected as ${data?.workerStatus?.ownerName || "Owner"} (${data?.workerStatus?.ownerJid?.split("@")[0] || "online"}).`
+                        : isQrReady
+                          ? "Scan the QR code below in WhatsApp → Linked Devices → Link a Device."
+                          : isConnecting
+                            ? "Generating a fresh WhatsApp QR code..."
+                            : "Not linked. Connect WhatsApp to start syncing chats and replies."}
+                    </p>
+                  </div>
+
+                  {isWaConnected ? (
+                    <button
+                      type="button"
+                      disabled={syncBusy}
+                      onClick={onDisconnectWhatsApp}
+                      className="w-full sm:w-auto h-9 sm:h-8 px-3 rounded-md border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 shrink-0 whitespace-nowrap"
+                    >
+                      <Unplug className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Disconnect</span>
+                    </button>
+                  ) : isQrReady || isConnecting ? (
+                    <button
+                      type="button"
+                      disabled={syncBusy}
+                      onClick={onCancelPairing}
+                      className="w-full sm:w-auto h-9 sm:h-8 px-3 rounded-md border border-white/[0.12] bg-[#141417] hover:bg-[#1C1C20] text-[#B4B2AC] hover:text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 shrink-0 whitespace-nowrap"
+                    >
+                      <span>Cancel</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={syncBusy}
+                      onClick={onConnectWhatsApp}
+                      className="w-full sm:w-auto h-9 sm:h-8 px-3.5 rounded-md bg-[#F5F4F0] hover:bg-[#E8925A] text-[#09090B] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 shrink-0 whitespace-nowrap"
+                    >
+                      <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Connect WhatsApp</span>
+                    </button>
+                  )}
+                </div>
+
+                {isConnecting ? (
+                  <div className="rounded-lg border border-white/[0.08] bg-[#141417] p-4 flex items-center gap-3 text-xs font-mono text-[#B4B2AC]">
+                    <RefreshCw
+                      className="h-4 w-4 text-[#E8925A] animate-spin shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span>Requesting fresh QR code from WhatsApp...</span>
+                  </div>
+                ) : null}
+
+                {isQrReady && qrUrl ? (
+                  <div className="rounded-lg border border-[#E8925A]/35 bg-[#141417] p-4 flex flex-col items-center text-center gap-3">
+                    <div className="bg-white p-3 rounded-lg">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={qrUrl} alt="WhatsApp QR Code" className="w-44 h-44" />
+                    </div>
+                    <div className="space-y-1">
+                      <p className="font-mono text-[10px] uppercase tracking-wider text-[#E8925A]">
+                        Waiting for scan...
+                      </p>
+                      <p className="text-xs text-[#B4B2AC]">
+                        Open WhatsApp → Linked Devices → Link a Device
+                      </p>
+                    </div>
+                  </div>
+                ) : null}
               </div>
-              <p className="text-xs text-[#8B8A84] mt-0.5 break-words">
-                {data?.workerStatus?.state === "connected"
-                  ? `Linked as ${data.workerStatus.ownerName || "Owner"} (${data.workerStatus.ownerJid?.split("@")[0] || "online"}). Disconnect anytime or scan a fresh QR.`
-                  : "WhatsApp is not linked. Click Relink / New QR to pair via Linked Devices."}
-              </p>
-            </div>
-            <div className="grid grid-cols-2 sm:flex items-center gap-2">
-              <button
-                type="button"
-                disabled={syncBusy}
-                onClick={onRelinkWhatsApp}
-                className="h-9 sm:h-8 px-3 rounded-md border border-white/[0.12] bg-[#141417] hover:bg-[#1C1C20] text-[#F5F4F0] text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap"
-              >
-                <QrCode className="h-3.5 w-3.5 text-[#E8925A]" aria-hidden="true" />
-                <span>Relink / New QR</span>
-              </button>
-              <button
-                type="button"
-                disabled={syncBusy || data?.workerStatus?.state === "disconnected"}
-                onClick={onDisconnectWhatsApp}
-                className="h-9 sm:h-8 px-3 rounded-md border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-35 whitespace-nowrap"
-              >
-                <Unplug className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Disconnect WA</span>
-              </button>
-            </div>
-          </div>
+            );
+          })()}
 
           <div className="pt-4 border-t border-white/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="min-w-0">

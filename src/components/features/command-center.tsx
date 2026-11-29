@@ -103,7 +103,8 @@ export function CommandCenter({ initialAuthenticated, initialEmail = null }: Com
           <ErrorBanner message={d.fetchError} onRetry={() => void d.fetchDashboard()} />
         ) : null}
 
-        {!isConnected &&
+        {section !== "setup" &&
+        !isConnected &&
         d.data?.workerStatus?.state === "qr_ready" &&
         d.data.workerStatus.qrDataUrl ? (
           <div className="border-b border-[#E8925A]/30 bg-[#141417] px-4 sm:px-6 py-4 flex flex-col sm:flex-row items-center gap-4 sm:gap-5 shrink-0">
@@ -256,21 +257,10 @@ export function CommandCenter({ initialAuthenticated, initialEmail = null }: Com
             <MemoryTab
               memories={d.data?.memories || []}
               historySync={d.data?.historySync}
-              syncBusy={d.syncBusy}
               compacting={d.compacting}
               txtUploading={d.txtUploading}
               syncNotice={d.syncNotice}
               onCompactMemories={() => void d.handleCompactMemories()}
-              onStartFullHistorySync={() =>
-                setDialogConfig({
-                  mode: "confirm",
-                  title: "Start Full A-to-Z History Sync?",
-                  description:
-                    "This generates a fresh WhatsApp QR code so your phone streams all past chats and saved contact names A-to-Z into Ira.",
-                  confirmLabel: "Generate Fresh QR",
-                  onConfirm: d.executeFullHistorySync,
-                })
-              }
               onUploadTxt={(file) => void d.handleUploadTxtExport(file)}
               onAddMemory={(payload) => d.patchDashboard("add_memory", { payload })}
               onDeleteMemory={(id) => d.patchDashboard("delete_memory", { id })}
@@ -283,6 +273,7 @@ export function CommandCenter({ initialAuthenticated, initialEmail = null }: Com
               ownerEmail={d.ownerEmail}
               isPaused={isPaused}
               syncBusy={d.syncBusy}
+              awaitingQr={d.awaitingQr}
               voiceDraft={d.voiceDraft}
               voiceDirty={d.voiceDirty}
               onChangeVoiceDraft={(val) => {
@@ -326,23 +317,15 @@ export function CommandCenter({ initialAuthenticated, initialEmail = null }: Com
                 });
                 d.showToast("Morning brief schedule updated");
               }}
-              onRelinkWhatsApp={() =>
-                setDialogConfig({
-                  mode: "confirm",
-                  title: "Relink WhatsApp with a fresh QR?",
-                  description:
-                    "This logs out the current WhatsApp socket and generates a fresh QR code at the top of Ira so you can pair cleanly and re-sync history.",
-                  confirmLabel: "Generate Fresh QR",
-                  onConfirm: d.executeFullHistorySync,
-                })
-              }
+              onConnectWhatsApp={() => void d.executeFullHistorySync()}
+              onCancelPairing={() => void d.executeDisconnectWhatsApp()}
               onDisconnectWhatsApp={() =>
                 setDialogConfig({
                   mode: "confirm",
                   title: "Disconnect WhatsApp from Ira?",
                   description:
-                    "Logs out Ira from WhatsApp Linked Devices and clears stored Signal keys. Your Dashboard memories/reminders stay safe, and you can relink with QR anytime.",
-                  confirmLabel: "Disconnect WhatsApp",
+                    "Logs out Ira from WhatsApp Linked Devices and clears stored Signal keys. Your Dashboard memories/reminders stay safe, and you can reconnect with QR anytime.",
+                  confirmLabel: "Disconnect",
                   danger: true,
                   onConfirm: d.executeDisconnectWhatsApp,
                 })

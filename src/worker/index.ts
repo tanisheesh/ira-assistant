@@ -684,8 +684,11 @@ async function startWhatsAppWorker() {
 
       console.warn(`⚠️ WhatsApp closed (status=${statusCode}, attempt=${reconnectAttempts + 1})`);
 
+      const isQrWaitingTimeout =
+        statusCode === DisconnectReason.timedOut && !Boolean(state.creds.me?.id);
+
       await updateWorkerStatus({
-        state: "disconnected",
+        state: isQrWaitingTimeout ? "connecting" : "disconnected",
         qrDataUrl: null,
         uptimeSeconds: Math.floor((Date.now() - workerStartTime) / 1000),
         reconnectCount: totalReconnects,
@@ -710,9 +713,7 @@ async function startWhatsAppWorker() {
         reconnectAttempts = 0;
       }
 
-      const isQrWaitingTimeout =
-        statusCode === DisconnectReason.timedOut && !Boolean(state.creds.me?.id);
-      const delayMs = isQrWaitingTimeout ? 6000 : computeReconnectDelayMs(reconnectAttempts);
+      const delayMs = isQrWaitingTimeout ? 2500 : computeReconnectDelayMs(reconnectAttempts);
       if (!isQrWaitingTimeout) {
         reconnectAttempts++;
         totalReconnects++;
@@ -1305,6 +1306,17 @@ const server = createWorkerHttpServer({
         await activeClearSession();
       }
 
+      await updateWorkerStatus({
+        state: "connecting",
+        qrDataUrl: null,
+        pairingCode: null,
+        uptimeSeconds: Math.floor((Date.now() - workerStartTime) / 1000),
+        reconnectCount: totalReconnects,
+        totalMessagesRead,
+        lastMessageReadAt,
+        antiBan: getAntiBanMetrics(),
+      });
+
       reconnectAttempts = 0;
       backfilledThisSession.clear();
 
@@ -1313,10 +1325,10 @@ const server = createWorkerHttpServer({
         startWhatsAppWorker().catch((err) =>
           appLogger.error("IraWorker", "Relink restart failed", err)
         );
-      }, 2000);
+      }, 400);
 
       return {
-        message: "Session reset for Full A-to-Z History Sync! Fresh QR will appear in ~3s.",
+        message: "Generating fresh WhatsApp QR code...",
       };
     } catch (err) {
       isRelinkingFullSync = false;

@@ -1,19 +1,17 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { Plus, RefreshCw, Search, Trash2, Upload } from "lucide-react";
+import { Plus, Search, Trash2, Upload } from "lucide-react";
 import { EmptyState } from "../ui/empty-state";
 import { DashboardState } from "./dashboard-types";
 
 interface MemoryTabProps {
   memories: DashboardState["memories"];
   historySync?: DashboardState["historySync"];
-  syncBusy: boolean;
   compacting: boolean;
   txtUploading: boolean;
   syncNotice: string | null;
   onCompactMemories: () => void;
-  onStartFullHistorySync: () => void;
   onUploadTxt: (file: File) => void;
   onAddMemory: (payload: {
     category: "owner_profile" | "people" | "chat_specific" | "general_notes";
@@ -26,12 +24,10 @@ interface MemoryTabProps {
 export function MemoryTab({
   memories,
   historySync,
-  syncBusy,
   compacting,
   txtUploading,
   syncNotice,
   onCompactMemories,
-  onStartFullHistorySync,
   onUploadTxt,
   onAddMemory,
   onDeleteMemory,
@@ -85,36 +81,16 @@ export function MemoryTab({
                 : "Sync WhatsApp chat history or import a .txt export."}
             </p>
           </div>
-          <div className="grid grid-cols-3 sm:flex sm:flex-wrap items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
             <button
               type="button"
               disabled={compacting}
               onClick={onCompactMemories}
-              className="h-9 sm:h-8 rounded-md border border-white/[0.1] bg-[#141417] hover:border-[#E8925A]/50 text-[#F5F4F0] text-xs px-2 sm:px-3 transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap truncate"
+              className="h-9 sm:h-8 rounded-md border border-white/[0.1] bg-[#141417] hover:border-[#E8925A]/50 text-[#F5F4F0] text-xs px-3 transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap truncate"
             >
-              {compacting ? (
-                "Working..."
-              ) : (
-                <>
-                  <span className="sm:hidden">Compact</span>
-                  <span className="hidden sm:inline">Compact Duplicates</span>
-                </>
-              )}
+              {compacting ? "Compacting..." : "Compact Duplicates"}
             </button>
-            <button
-              type="button"
-              disabled={syncBusy}
-              onClick={onStartFullHistorySync}
-              className="h-9 sm:h-8 rounded-md bg-[#F5F4F0] hover:bg-[#E8925A] disabled:opacity-40 text-[#09090B] font-semibold text-xs px-2 sm:px-3 flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <RefreshCw
-                className={`h-3 w-3 shrink-0 ${syncBusy ? "animate-spin" : ""}`}
-                aria-hidden="true"
-              />
-              <span className="sm:hidden">Re-sync</span>
-              <span className="hidden sm:inline">Re-sync A-to-Z</span>
-            </button>
-            <label className="h-9 sm:h-8 rounded-md border border-white/[0.1] bg-[#141417] text-[#F5F4F0] text-xs px-2 sm:px-3 flex items-center justify-center gap-1.5 cursor-pointer hover:bg-[#1C1C20] whitespace-nowrap">
+            <label className="h-9 sm:h-8 rounded-md border border-white/[0.1] bg-[#141417] text-[#F5F4F0] text-xs px-3 flex items-center justify-center gap-1.5 cursor-pointer hover:bg-[#1C1C20] whitespace-nowrap">
               <Upload className="h-3 w-3 text-[#E8925A] shrink-0" aria-hidden="true" />
               <span>{txtUploading ? "..." : "Import .txt"}</span>
               <input
