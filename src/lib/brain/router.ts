@@ -140,7 +140,7 @@ Choose a tool action ONLY when ${ownerName} explicitly requests:
 - snooze_reminder / list_reminders (set scope:"all_chats" if asking across all chats or in Self-Chat) / cancel_reminder
 - add_task / list_tasks / complete_task / delete_task
 - add_expense ("note 335 printing bill split with Karan", "Aryan owes me 500") / list_expenses ("hisaab dikhao", "who owes what") / settle_expense ("settle Karan")
-- github_prs ("check open PRs in cluster-admin", "status of PR #266 in blitz")
+- github_prs ("tell me about my open PRs", "check from my GitHub", "check open PRs in cluster-admin", "status of PR #266 in blitz")
 - focus_mode ("focus 2 hours", "I'm in an exam/meeting for 90 mins", "focus off")
 - morning_brief ("morning brief", "daily brief")
 - compact_memories ("compact memory", "clean duplicates")

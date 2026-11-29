@@ -8,7 +8,12 @@ import {
 import { appendAssistantSignature } from "../mentions";
 import { buildPersonaPromptSection, GroupVibe } from "../persona";
 import { dispatchWhatsAppMessage } from "../scheduler";
-import { buildAdminStatusMessage, buildHelpMessage, buildMorningBriefMessage } from "../skills";
+import {
+  buildAdminStatusMessage,
+  buildHelpMessage,
+  buildMorningBriefMessage,
+  fetchGitHubPRStatus,
+} from "../skills";
 import {
   appendActivityLog,
   appendChatHistory,
@@ -234,6 +239,33 @@ export async function tryHandleFastCommand(
       actionTaken: "github_prs",
       logType: "github",
       mentions: prReq.mentionedJids,
+    });
+  }
+
+  // Deterministic GitHub PR status fast-path (prevents LLM router misses & hallucinations!)
+  if (
+    /\b(?:my\s+(?:open\s+)?prs?|open\s+prs?|check\s+(?:my\s+)?(?:github|prs?)|from\s+(?:my\s+)?github|github\s+prs?|pr\s+status|status\s+of\s+pr\b|list\s+(?:my\s+)?prs?)\b/i.test(
+      lowerCmd
+    )
+  ) {
+    if (!isGitHubAllowedInChat(msg.chatId, isSelfChat)) {
+      return finalizeFastReply(ctx, {
+        rawReply:
+          "Introbot GitHub PR checks sirf *INT: Introbot Tech Team* aur tumhare Self-Chat mein enabled hain! 🔒",
+        actionTaken: "github_prs",
+        logType: "github",
+      });
+    }
+    const prNumMatch = cleanHumanCommand.match(/(?:#|\bpr\s+)(\d{1,5})\b/i);
+    const repoMatch = cleanHumanCommand.match(/\bin\s+([a-z0-9_.-]+(?:\/[a-z0-9_.-]+)?)\b/i);
+    const prReport = await fetchGitHubPRStatus({
+      repoQuery: repoMatch?.[1],
+      prNumber: prNumMatch ? Number(prNumMatch[1]) : undefined,
+    });
+    return finalizeFastReply(ctx, {
+      rawReply: prReport,
+      actionTaken: "github_prs",
+      logType: "github",
     });
   }
 
