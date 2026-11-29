@@ -33,6 +33,7 @@ export interface ConversationalWriterParams {
   memoriesBlock: string;
   hasMemories: boolean;
   crossChatBlock: string;
+  livePulseBlock?: string;
   fallbackReply?: string;
   tzContext: ReturnType<typeof getCurrentTimezoneContext>;
 }
@@ -145,6 +146,8 @@ export async function generateConversationalReply(
   const contextSection =
     convMode === "practical"
       ? `CURRENT TIME: ${tzContext.readable} (${tzContext.timezone})\nCHAT: "${resolvedChatName}" (${isGroup ? "Group" : isSelfChat ? "Self-Chat" : "DM"})\n${
+          params.livePulseBlock || ""
+        }${
           chatMeta?.historySummary
             ? `CHAT BACKGROUND:\n${chatMeta.historySummary.slice(0, 500)}\n`
             : ""

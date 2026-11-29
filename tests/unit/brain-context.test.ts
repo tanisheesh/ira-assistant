@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { loadMemoryAndDossierContext } from "@/lib/brain/context-loader";
 import { buildNativeConversationTurns, formatRelativeTimeTag } from "@/lib/ira-brain";
 import { buildPersonaPromptSection, resolveOrInferRelationshipHint } from "@/lib/persona";
 import { ChatHistoryEntry, PersonaProfile } from "@/lib/types";
@@ -100,6 +101,29 @@ describe("Ira brain time-context & anti-hallucination grounding", () => {
       });
       expect(hint).not.toContain("Address him");
       expect(hint).not.toContain("junior register");
+    } finally {
+      if (prevRedis !== undefined) process.env.UPSTASH_REDIS_REST_URL = prevRedis;
+    }
+  });
+
+  it("injects LIVE WHATSAPP PULSE block for private self-chat / web console queries", async () => {
+    const prevRedis = process.env.UPSTASH_REDIS_REST_URL;
+    delete process.env.UPSTASH_REDIS_REST_URL;
+    try {
+      const ctx = await loadMemoryAndDossierContext({
+        chatId: "web_console@local",
+        query: "how is everything going?",
+        mentionedNames: [],
+        recentChat: [],
+        isSelfChat: true,
+        tz: "Asia/Kolkata",
+        nowMs: Date.parse("2026-11-29T15:00:00.000Z"),
+        liveCounts: { pendingReminders: 2, openTasks: 1, openExpenses: 0 },
+      });
+      expect(ctx.livePulseBlock).toContain("LIVE WHATSAPP PULSE RIGHT NOW");
+      expect(ctx.livePulseBlock).toContain(
+        "2 pending reminder(s) · 1 open task(s) · 0 open split(s)"
+      );
     } finally {
       if (prevRedis !== undefined) process.env.UPSTASH_REDIS_REST_URL = prevRedis;
     }

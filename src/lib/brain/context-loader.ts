@@ -15,12 +15,17 @@ import {
   getChatMeta,
   getPersonaProfile,
   listExpenses,
+  listLiveFeed,
   listReminders,
   listTasks,
 } from "../store";
 import { ActivityLog, IncomingWhatsAppMessage } from "../types";
 import { shouldIraRespondInline } from "./router";
-import { formatTranscriptLine, getCurrentTimezoneContext } from "./transcript";
+import {
+  formatRelativeTimeTag,
+  formatTranscriptLine,
+  getCurrentTimezoneContext,
+} from "./transcript";
 
 export function detectIsSelfChat(msg: IncomingWhatsAppMessage, isGroup: boolean): boolean {
   if (isGroup) return false;
@@ -116,8 +121,15 @@ export async function loadMemoryAndDossierContext(params: {
   query: string;
   mentionedNames: string[];
   recentChat: Awaited<ReturnType<typeof getChatHistory>>;
+  isSelfChat?: boolean;
+  tz?: string;
+  nowMs?: number;
+  liveCounts?: { pendingReminders: number; openTasks: number; openExpenses: number };
 }) {
-  const [relevantMemories, crossChatDossiers] = await Promise.all([
+  const tz = params.tz || process.env.TIMEZONE || "Asia/Kolkata";
+  const nowMs = params.nowMs ?? Date.now();
+
+  const [relevantMemories, crossChatDossiers, liveFeed] = await Promise.all([
     retrieveRelevantMemories({
       chatId: params.chatId,
       query: params.query,
@@ -131,15 +143,16 @@ export async function loadMemoryAndDossierContext(params: {
       mentionedNames: params.mentionedNames,
       limit: 4,
     }),
+    params.isSelfChat ? listLiveFeed() : Promise.resolve([]),
   ]);
 
   const memoriesBlock =
     relevantMemories.length > 0
       ? relevantMemories
-          .map(
-            (m) =>
-              `- [${m.category}${m.personName ? ` / ${m.personName}` : ""}] ${m.key}: ${m.content}`
-          )
+          .map((m) => {
+            const age = formatRelativeTimeTag(m.updatedAt || m.createdAt, nowMs, tz);
+            return `- [${m.category}${m.personName ? ` / ${m.personName}` : ""}${age ? ` · ${age}` : ""}] ${m.key}: ${m.content}`;
+          })
           .join("\n")
       : "(None)";
 
@@ -150,10 +163,27 @@ export async function loadMemoryAndDossierContext(params: {
           .join("\n")}`
       : "";
 
+  const liveLines = liveFeed
+    .filter((f) => f.chatId !== "web_console@local")
+    .slice(0, 8)
+    .map((f) => {
+      const tag = formatRelativeTimeTag(f.timestamp, nowMs, tz);
+      return `- [${tag}] ${f.fromMe ? "Owner" : f.senderName} in ${f.chatName}: ${f.text.slice(0, 120)}`;
+    });
+
+  const liveCountsLine = params.liveCounts
+    ? `LIVE COUNTS: ${params.liveCounts.pendingReminders} pending reminder(s) · ${params.liveCounts.openTasks} open task(s) · ${params.liveCounts.openExpenses} open split(s)`
+    : "";
+  const livePulseBlock =
+    params.isSelfChat && (liveLines.length > 0 || liveCountsLine)
+      ? `\nLIVE WHATSAPP PULSE RIGHT NOW (ALWAYS PRIORITIZE THIS OVER OLD MEMORIES OR STALE BRIEFS):\n${liveCountsLine}${liveLines.length > 0 ? `\n${liveLines.join("\n")}` : ""}\n`
+      : "";
+
   return {
     hasMemories: relevantMemories.length > 0,
     memoriesBlock,
     crossChatBlock,
+    livePulseBlock,
   };
 }
 

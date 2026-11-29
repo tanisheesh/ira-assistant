@@ -137,6 +137,16 @@ export async function processIncomingMessage(
       ctx.resolvedChatName,
     mentionedNames: ctx.mentions.map((m) => m.displayName || m.bareId),
     recentChat: ctx.recentChat,
+    isSelfChat,
+    tz: tzContext.timezone,
+    nowMs: tzContext.now.getTime(),
+    liveCounts: isSelfChat
+      ? {
+          pendingReminders: ctx.activeReminders.length,
+          openTasks: ctx.recentTasks.filter((t) => t.status === "pending").length,
+          openExpenses: ctx.openExpenses.length,
+        }
+      : undefined,
   });
 
   // 8. Stage-1 Router + Stage-2 Writer / Tool Action
@@ -190,6 +200,7 @@ export async function processIncomingMessage(
       memoriesBlock: memCtx.memoriesBlock,
       hasMemories: memCtx.hasMemories,
       crossChatBlock: memCtx.crossChatBlock,
+      livePulseBlock: memCtx.livePulseBlock,
       fallbackReply: decision.instantReply,
       tzContext,
     });
