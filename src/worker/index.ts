@@ -120,6 +120,7 @@ const decryptFailureTracker = new Map<
   { count: number; firstAt: number; lastHealedAt: number }
 >();
 let isRelinkingFullSync = false;
+let isManuallyDisconnected = false;
 let reconnectAttempts = 0;
 let totalReconnects = 0;
 let hasWorkerLock = false;
@@ -686,7 +687,7 @@ async function startWhatsAppWorker() {
         antiBan: getAntiBanMetrics(),
       });
 
-      if (isShuttingDown || isRelinkingFullSync) return;
+      if (isShuttingDown || isRelinkingFullSync || isManuallyDisconnected) return;
 
       if (statusCode === DisconnectReason.connectionReplaced) {
         console.warn("🛡️ Connection replaced (440). Pausing 60s...");
@@ -733,9 +734,10 @@ async function startWhatsAppWorker() {
         if (!msgId || isIgnoredChatJid(chatId) || !chatId) continue;
 
         if (wasMessageSentByIra(msgId)) continue;
-        if (!markMessageProcessed(msgId)) continue;
 
-        // Self-heal Signal Bad MAC / MessageCounterError decrypt failures (CIPHERTEXT stub)
+        // Self-heal Signal Bad MAC / MessageCounterError decrypt failures (CIPHERTEXT stub).
+        // CRITICAL: Check CIPHERTEXT & content BEFORE markMessageProcessed(msgId), otherwise
+        // the empty stub permanently blacklists the messageId and drops the decrypted retry!
         if (msg.messageStubType === WAMessageStubType.CIPHERTEXT && activeEvictSession) {
           const rawSender = msg.key.fromMe
             ? ownerLid || ownerJid || ""
@@ -757,7 +759,6 @@ async function startWhatsAppWorker() {
               entry.lastHealedAt = now;
               entry.count = 0;
               let evicted = await activeEvictSession(bareSender);
-              // For owner companion devices, also clear the linked PN/LID counterpart session
               if (msg.key.fromMe && ownerJid && ownerLid) {
                 const otherBare =
                   bareSender === getBareIdFromJid(ownerLid)
@@ -782,6 +783,7 @@ async function startWhatsAppWorker() {
           details.text.trim() || details.mediaMarker || details.hasAudio || details.hasImage
         );
         if (!hasAnyContent) continue;
+        if (!markMessageProcessed(msgId)) continue;
         if (details.text && isAssistantOwnOutput(details.text)) continue;
 
         const fromMe = Boolean(msg.key.fromMe);
@@ -1267,6 +1269,7 @@ const server = createWorkerHttpServer({
     );
   },
   onRelinkFullSync: async () => {
+    isManuallyDisconnected = false;
     isRelinkingFullSync = true;
     try {
       await updateHistorySyncState({
@@ -1312,6 +1315,43 @@ const server = createWorkerHttpServer({
       isRelinkingFullSync = false;
       throw err;
     }
+  },
+  onDisconnectWhatsApp: async () => {
+    isManuallyDisconnected = true;
+    isRelinkingFullSync = false;
+    if (activeSocket) {
+      try {
+        await activeSocket.logout();
+      } catch {
+        try {
+          activeSocket.end(new Error("Owner disconnected WhatsApp"));
+        } catch {
+          // ignore
+        }
+      }
+      activeSocket = null;
+    }
+    if (activeClearSession) {
+      await activeClearSession();
+    }
+    reconnectAttempts = 0;
+    backfilledThisSession.clear();
+    await updateWorkerStatus({
+      state: "disconnected",
+      qrDataUrl: null,
+      pairingCode: null,
+      ownerJid: null,
+      ownerLid: null,
+      ownerName: null,
+      uptimeSeconds: Math.floor((Date.now() - workerStartTime) / 1000),
+      reconnectCount: totalReconnects,
+      totalMessagesRead,
+      lastMessageReadAt,
+      antiBan: getAntiBanMetrics(),
+    });
+    return {
+      message: "WhatsApp disconnected & session cleared. Click 'Link / New QR' whenever ready.",
+    };
   },
   onSendMessage: (payload) => sendSafeWhatsAppMessage(payload),
 });

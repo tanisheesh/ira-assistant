@@ -220,6 +220,7 @@ const OPENAPI_SPEC = {
                       "toggle_focus",
                       "update_morning_brief",
                       "start_full_history_sync",
+                      "disconnect_whatsapp",
                       "import_chat_txt",
                       "sync_contacts",
                       "heal_dossiers",

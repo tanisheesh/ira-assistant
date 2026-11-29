@@ -17,6 +17,7 @@ export interface WorkerBridgeDeps {
   onSyncContacts: () => Promise<Record<string, unknown>>;
   onHealDossiers: () => Promise<Record<string, unknown>>;
   onRelinkFullSync: () => Promise<Record<string, unknown>>;
+  onDisconnectWhatsApp?: () => Promise<Record<string, unknown>>;
   onSendMessage: (payload: {
     chatId: string;
     text: string;
@@ -129,6 +130,16 @@ export function createWorkerHttpServer(deps: WorkerBridgeDeps): http.Server {
 
       if (pathname === "/relink-full-sync") {
         const result = await deps.onRelinkFullSync();
+        sendJson(res, 200, { ok: true, ...result });
+        return;
+      }
+
+      if (pathname === "/disconnect-whatsapp") {
+        if (!deps.onDisconnectWhatsApp) {
+          sendJson(res, 501, { ok: false, error: "Disconnect handler not configured" });
+          return;
+        }
+        const result = await deps.onDisconnectWhatsApp();
         sendJson(res, 200, { ok: true, ...result });
         return;
       }

@@ -9,6 +9,7 @@ async function startTempServer(connected = true) {
     onSyncContacts: async () => ({ savedPhonebookNames: 10 }),
     onHealDossiers: async () => ({ dossiersHealed: 2 }),
     onRelinkFullSync: async () => ({ message: "relinking" }),
+    onDisconnectWhatsApp: async () => ({ message: "disconnected" }),
     onSendMessage: async () => true,
   });
 
@@ -65,6 +66,13 @@ describe("worker HTTP bridge security", () => {
       body: JSON.stringify({ chatId: "123@g.us", text: "Hello!" }),
     });
     expect(goodSend.status).toBe(200);
+
+    const disconnectRes = await fetch(`${baseUrl}/disconnect-whatsapp`, {
+      method: "POST",
+      headers: { "x-bridge-secret": "worker-test-secret-xyz" },
+    });
+    expect(disconnectRes.status).toBe(200);
+    expect(await disconnectRes.json()).toMatchObject({ ok: true, message: "disconnected" });
   });
 
   it("fails closed when BRIDGE_SECRET is unset", async () => {

@@ -295,6 +295,10 @@ const ACTION_HANDLERS: Record<DashboardPatchType, ActionHandler> = {
     return proxyWorkerPost("/relink-full-sync", 10_000);
   },
 
+  async disconnect_whatsapp() {
+    return proxyWorkerPost("/disconnect-whatsapp", 10_000);
+  },
+
   async import_chat_txt({ payload = {} }) {
     const chatName = String(payload.chatName || "Imported Chat");
     const rawText = String(payload.rawText || "");
