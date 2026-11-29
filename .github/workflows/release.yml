@@ -1,14 +1,14 @@
 # ╔══════════════════════════════════════════════════════════════════════╗
 # ║  TANISH'S SETUP TOOLKIT · tanisheesh.in                              ║
-# ║  Tag-triggered GitHub Release notes + automatic Zenodo DOI minting.  ║
+# ║  Tag-triggered Release notes + GHCR Docker + automatic Zenodo DOI.   ║
 # ║  Goes to: <repo>/.github/workflows/release.yml                       ║
 # ╚══════════════════════════════════════════════════════════════════════╝
 #
-# Push a semver tag like `git tag v1.0.0 && git push origin v1.0.0`
-# to create a GitHub Release with auto-generated notes.
-# If `.zenodo.json` exists and `ZENODO_TOKEN` secret is set, this workflow
-# automatically archives the release to Zenodo, mints a permanent DOI, and
-# appends the DOI link to the GitHub Release notes.
+# Push a semver tag like `git tag v1.0.0 && git push origin v1.0.0`:
+# - Creates a GitHub Release with auto-generated notes.
+# - If a root `Dockerfile` exists, builds & publishes `ghcr.io/<owner>/<repo>`.
+# - If `.zenodo.json` exists and `ZENODO_TOKEN` is set, archives the release to
+#   Zenodo, mints a permanent DOI, and appends the DOI to the release notes.
 
 name: Release
 
@@ -19,6 +19,7 @@ on:
 
 permissions:
   contents: write
+  packages: write
 
 jobs:
   release:
@@ -40,6 +41,43 @@ jobs:
           fi
           gh release create "$TAG" --verify-tag --generate-notes $extra
 
+      - name: Set up Docker Buildx
+        if: hashFiles('Dockerfile') != ''
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GitHub Container Registry
+        if: hashFiles('Dockerfile') != ''
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compute lowercase image name
+        if: hashFiles('Dockerfile') != ''
+        env:
+          REPO_FULL: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${REPO_FULL,,}"
+          echo "IMAGE_NAME=${image}" >> "$GITHUB_ENV"
+          if [[ "$TAG" == *-* ]]; then
+            echo "IMAGE_TAGS=${image}:${TAG}" >> "$GITHUB_ENV"
+          else
+            echo "IMAGE_TAGS=${image}:${TAG},${image}:latest" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build and push GHCR container image
+        if: hashFiles('Dockerfile') != ''
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          tags: ${{ env.IMAGE_TAGS }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
       - name: Archive release and mint Zenodo DOI
         if: hashFiles('.zenodo.json') != ''
         env:
@@ -59,12 +97,11 @@ jobs:
           git archive --format=tar.gz --prefix="${repo_name}-${TAG}/" -o "$archive_path" "$TAG"
 
           doi=$(ARCHIVE_PATH="$archive_path" REPO_NAME="$repo_name" python3 - <<'PY'
-          import datetime, json, os, pathlib, urllib.error, urllib.request
+          import datetime, json, os, pathlib, urllib.error, urllib.parse, urllib.request
 
           token = os.environ["ZENODO_TOKEN"].strip()
           tag = os.environ["TAG"].strip()
           repo_full = os.environ["REPO_FULL"].strip()
-          repo_name = os.environ["REPO_NAME"].strip()
           archive_path = pathlib.Path(os.environ["ARCHIVE_PATH"])
           repo_url = f"https://github.com/{repo_full}"
           headers = {"Authorization": f"Bearer {token}"}
@@ -97,7 +134,8 @@ jobs:
 
           if existing_id:
               nv = req("POST", f"https://zenodo.org/api/deposit/depositions/{existing_id}/actions/newversion")
-              dep = req("GET", nv["links"]["latest_draft"])
+              draft_url = nv["links"]["latest_draft"]
+              dep = req("GET", draft_url)
               for f in dep.get("files", []):
                   del_req = urllib.request.Request(f["links"]["self"], headers=headers, method="DELETE")
                   with urllib.request.urlopen(del_req, timeout=30):
@@ -115,24 +153,18 @@ jobs:
               content_type="application/json",
           )
 
-          with archive_path.open("rb") as fh:
-              upload_req = urllib.request.Request(
-                  f"{bucket_url}/{archive_path.name}",
-                  data=fh.read(),
-                  headers={**headers, "Content-Type": "application/octet-stream"},
-                  method="PUT",
-              )
-              with urllib.request.urlopen(upload_req, timeout=120):
-                  pass
+          put_url = f"{bucket_url}/{urllib.parse.quote(archive_path.name)}"
+          req("PUT", put_url, data=archive_path.read_bytes(), content_type="application/octet-stream")
 
           published = req("POST", f"https://zenodo.org/api/deposit/depositions/{dep_id}/actions/publish")
           print(published["doi"])
           PY
           )
 
-          echo "Minted Zenodo DOI: ${doi}"
+          echo "Minted Zenodo DOI: https://doi.org/${doi}"
           current_notes=$(gh release view "$TAG" --json body --jq '.body // ""')
-          gh release edit "$TAG" --notes "$(printf '%s\n\n---\n**Zenodo Archive DOI:** https://doi.org/%s\n' "$current_notes" "$doi")"
+          new_notes="${current_notes}"$'\n\n'"---"$'\n'"**Zenodo DOI:** [https://doi.org/${doi}](https://doi.org/${doi})"
+          gh release edit "$TAG" --notes "$new_notes"
 
 # ──────────────────────────────────────────────────────────────────────────
 #  Tanish Poddar

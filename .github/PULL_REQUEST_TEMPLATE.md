@@ -1,7 +1,9 @@
 <!--
   TANISH'S SETUP TOOLKIT · tanisheesh.in
   PR template. Goes to: <repo>/.github/PULL_REQUEST_TEMPLATE.md
+  Works as-is in any repo, no placeholders to fill.
   Use a plain-English past-tense PR title (no emojis or issue tags).
+  Comments like this one are hidden in the rendered PR.
 -->
 
 ## What & Why
@@ -16,7 +18,7 @@ Closes #
 - [ ] ✨ New feature
 - [ ] 🐛 Bug fix
 - [ ] 🎊 Improvement
-- [ ] ♻️ Refactor (no behaviour change)
+- [ ] ♻️ Refactor (no behavior change)
 - [ ] 🔒 Security hardening
 - [ ] 🧪 Tests
 - [ ] 📚 Docs
@@ -35,8 +37,8 @@ Closes #
 
 ## Security & Quality Checklist
 
-- [ ] Follows `AGENTS.md` (kebab-case, modular files <= 300 lines, reusable components, no AI slop)
-- [ ] Inputs validated at API/action boundaries (Zod) and auth/ownership checked
+- [ ] Follows `AGENTS.md` (kebab-case/snake_case, modular files <= 300 lines, reusable components, no AI slop)
+- [ ] Inputs validated at API/action boundaries (Zod/Pydantic) and auth/ownership checked
 - [ ] No secrets, debug logs, `@ts-ignore`, empty `catch {}`, or unrelated changes
 - [ ] Docs, `.env.example`, and `CHANGELOG.md` updated if needed
 
