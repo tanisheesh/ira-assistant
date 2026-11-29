@@ -32,6 +32,9 @@ const envSchema = z.object({
   TECH_TEAM_CHAT_ID: z.string().trim().default(""),
   GITHUB_REVIEWER_MAP_JSON: z.string().trim().optional(),
   NEXT_PUBLIC_APP_URL: z.string().trim().optional(),
+  NEXT_PUBLIC_VAPID_PUBLIC_KEY: z.string().trim().optional(),
+  VAPID_PRIVATE_KEY: z.string().trim().optional(),
+  VAPID_SUBJECT: z.string().trim().default("mailto:hi@tanisheesh.in"),
   WA_WORKER_URL: z.string().trim().optional(),
   PORT: z.coerce.number().int().positive().default(4000),
 });

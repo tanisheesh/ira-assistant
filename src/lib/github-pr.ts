@@ -1,4 +1,5 @@
 import { logger } from "./logger";
+import { sendOwnerPushNotification } from "./push";
 import {
   appendAssistantSignature,
   getBareIdFromJid,
@@ -700,6 +701,15 @@ export async function checkAndAutoPostNewIntrobotPRs(
               input: `${rev.state} on ${prKey} by ${reviewerName}`,
               output: signedAlert,
             });
+            void sendOwnerPushNotification({
+              title:
+                rev.state === "APPROVED"
+                  ? `PR Approved: ${repoName}#${pr.number}`
+                  : `Changes Requested: ${repoName}#${pr.number}`,
+              body: `${reviewerName} on "${pr.title}"`,
+              tag: `ira-pr-${repoName}-${pr.number}`,
+              url: "/",
+            });
           }
         }
 
@@ -736,6 +746,12 @@ export async function checkAndAutoPostNewIntrobotPRs(
                   chatName: "Self-Chat (CI Alert)",
                   input: `CI failed on ${prKey} (${headSha.slice(0, 7)})`,
                   output: signedCi,
+                });
+                void sendOwnerPushNotification({
+                  title: `CI Failed: ${repoName}#${pr.number}`,
+                  body: `Failing: ${failingNames}${moreSuffix}`,
+                  tag: `ira-ci-${repoName}-${pr.number}`,
+                  url: "/",
                 });
               }
             }

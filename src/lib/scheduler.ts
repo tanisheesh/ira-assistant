@@ -1,5 +1,6 @@
 import { calculateReminderStaggerMs, sleep } from "./anti-ban";
 import { logger } from "./logger";
+import { sendOwnerPushNotification } from "./push";
 import {
   appendAssistantSignature,
   getBareIdFromJid,
@@ -269,6 +270,13 @@ export async function fireReminderById(
     output: humanizeTextMentions(finalMessage, reminder.mentionNames),
   });
 
+  void sendOwnerPushNotification({
+    title: `Reminder sent (${reminder.targetChatName || reminder.chatName || "WhatsApp"})`,
+    body: reminder.taskDescription,
+    tag: `ira-rem-${reminder.id}`,
+    url: "/",
+  });
+
   return { fired: true, reminder };
 }
 
@@ -447,6 +455,15 @@ export async function checkAndSendFocusExpiryDigest(ownerJid: string): Promise<b
       chatName: "Focus Mode Digest",
       input: `Focus timer expired (${missed.length} missed pings)`,
       output: finalMsg,
+    });
+    void sendOwnerPushNotification({
+      title: "Focus Mode ended",
+      body:
+        missed.length === 0
+          ? "Zero missed urgent pings while you were focused."
+          : `${missed.length} missed urgent ping(s) delivered to Self-Chat.`,
+      tag: "ira-focus-expiry",
+      url: "/",
     });
   }
   return ok;

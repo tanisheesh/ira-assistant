@@ -1,0 +1,12 @@
+{
+  "relation": [
+    "delegate_permission/common.handle_all_urls"
+  ],
+  "target": {
+    "sha256_cert_fingerprints": [
+      "16:AC:2B:32:52:00:E3:87:F7:AD:3A:77:A2:8D:67:EA:E9:81:3C:26:00:3A:E9:8C:F7:61:B3:2F:BF:75:AC:2A"
+    ],
+    "namespace": "android_app",
+    "package_name": "in.tanisheesh.ira"
+  }
+}

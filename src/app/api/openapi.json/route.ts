@@ -49,6 +49,7 @@ const OPENAPI_SPEC = {
       description: "Command center state, chat threads, memories, tasks, and controls",
     },
     { name: "Reminders", description: "Scheduled reminder dispatch and QStash callbacks" },
+    { name: "Push", description: "Owner Web Push / Android TWA notification subscriptions" },
     { name: "Webhook", description: "Incoming WhatsApp command ingestion and simulation" },
   ],
   paths: {
@@ -271,6 +272,41 @@ const OPENAPI_SPEC = {
         responses: {
           "200": { description: "Reminder execution result" },
           "400": { description: "Invalid request payload" },
+          "401": { description: "Unauthorized" },
+        },
+      },
+    },
+    "/api/push": {
+      get: {
+        tags: ["Push"],
+        summary: "Inspect Web Push VAPID config and subscribed device count",
+        security: [{ CookieAuth: [] }],
+        responses: {
+          "200": { description: "Push configuration and subscription count" },
+          "401": { description: "Unauthorized" },
+        },
+      },
+      post: {
+        tags: ["Push"],
+        summary: "Subscribe device, unsubscribe device, or send a test notification",
+        security: [{ CookieAuth: [] }],
+        requestBody: {
+          required: true,
+          content: {
+            "application/json": {
+              schema: {
+                type: "object",
+                properties: {
+                  action: { type: "string", enum: ["subscribe", "unsubscribe", "test"] },
+                },
+                required: ["action"],
+              },
+            },
+          },
+        },
+        responses: {
+          "200": { description: "Push action completed" },
+          "400": { description: "Invalid payload" },
           "401": { description: "Unauthorized" },
         },
       },

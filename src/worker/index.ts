@@ -44,6 +44,7 @@ import {
 } from "../lib/history-sync";
 import { processIncomingMessage } from "../lib/ira-brain";
 import { logger as appLogger, sanitizeLogValue } from "../lib/logger";
+import { sendOwnerPushNotification } from "../lib/push";
 import { compactAndCleanMemories, maybeLearnFromPassiveChat } from "../lib/memory";
 import {
   appendAssistantSignature,
@@ -594,6 +595,12 @@ async function startWhatsAppWorker() {
           uptimeSeconds: Math.floor((Date.now() - workerStartTime) / 1000),
           antiBan: getAntiBanMetrics(),
         });
+        void sendOwnerPushNotification({
+          title: "Ira needs WhatsApp QR scan",
+          body: "Open Ira Command Center to relink your WhatsApp session.",
+          tag: "ira-qr-needed",
+          url: "/",
+        });
       } catch {
         // ignore
       }
@@ -823,6 +830,12 @@ async function startWhatsAppWorker() {
                 text: details.text || details.mediaMarker || "(media)",
                 timestamp: msgTimestampIso,
                 isMention: mentionsOwner,
+              });
+              void sendOwnerPushNotification({
+                title: `Focus Ping: ${senderName}`,
+                body: `${isGroup ? `[${chatName}] ` : ""}${(details.text || details.mediaMarker || "(media)").slice(0, 140)}`,
+                tag: `ira-focus-${chatId}`,
+                url: "/",
               });
               // Anti-Ban Safety: ONLY auto-reply to known saved phonebook contacts (never unknown numbers) with 12h cooldown!
               if (!isGroup && focus.autoReplyInDms && resolveSavedDisplayName(chatId)) {
