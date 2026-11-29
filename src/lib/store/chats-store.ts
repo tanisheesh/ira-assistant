@@ -241,6 +241,7 @@ export async function recordContinuousChatRead(params: {
       text: params.text.slice(0, 260),
       timestamp: params.timestampISO,
     });
+    liveFeedRam.sort((a, b) => (Date.parse(b.timestamp) || 0) - (Date.parse(a.timestamp) || 0));
     if (liveFeedRam.length > MAX_LIVE_FEED) liveFeedRam.length = MAX_LIVE_FEED;
     liveFeedDirty = true;
   }

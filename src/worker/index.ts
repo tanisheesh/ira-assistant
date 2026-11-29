@@ -323,6 +323,13 @@ async function startWhatsAppWorker() {
   const { version } = await fetchLatestBaileysVersion();
 
   const isInitialPairing = !Boolean(state.creds.me?.id);
+  const currentHistSync = await getHistorySyncState(false);
+  const syncStartedMs = currentHistSync.startedAt ? Date.parse(currentHistSync.startedAt) : 0;
+  const isFreshRelinkWindow =
+    (currentHistSync.phase === "awaiting_qr" || currentHistSync.phase === "receiving") &&
+    (!syncStartedMs || Date.now() - syncStartedMs < 15 * 60_000);
+  const shouldAllowHistorySync = isInitialPairing || isFreshRelinkWindow;
+
   const sock = makeWASocket({
     version,
     logger,
@@ -333,9 +340,9 @@ async function startWhatsAppWorker() {
     msgRetryCounterCache,
     printQRInTerminal: false,
     browser: getAuthenticBrowserTuple(),
-    // Anti-Ban Shield: only request full A-to-Z history during initial QR pairing, not routine reconnects!
-    syncFullHistory: isInitialPairing,
-    shouldSyncHistoryMessage: () => isInitialPairing,
+    // Anti-Ban Shield: ONLY enable full history sync during initial QR pairing / post-QR 515 restart, NEVER routine reconnects!
+    syncFullHistory: shouldAllowHistorySync,
+    shouldSyncHistoryMessage: () => shouldAllowHistorySync,
     markOnlineOnConnect: false,
     generateHighQualityLinkPreview: false,
   });
@@ -557,8 +564,8 @@ async function startWhatsAppWorker() {
           : resolveContactName(senderJid, hm.pushName) ||
             (senderJid !== "unknown" ? getBareIdFromJid(senderJid) : "Member");
 
-        const rawTs = Number(hm.messageTimestamp || 0);
-        const tsIso = rawTs > 0 ? new Date(rawTs * 1000).toISOString() : new Date().toISOString();
+        const tsMs = parseBaileysTimestampMs(hm.messageTimestamp);
+        const tsIso = new Date(tsMs).toISOString();
 
         const chatName = isGroup
           ? groupMetaCache.get(chatId)?.name || `Group (${chatId.slice(0, 8)})`
@@ -567,7 +574,7 @@ async function startWhatsAppWorker() {
             getBareIdFromJid(chatId);
 
         batch.push({
-          messageId: hm.key?.id || `hist_${rawTs}_${Math.random().toString(36).slice(2, 6)}`,
+          messageId: hm.key?.id || `hist_${tsMs}_${Math.random().toString(36).slice(2, 6)}`,
           chatId,
           chatName,
           isGroup,
