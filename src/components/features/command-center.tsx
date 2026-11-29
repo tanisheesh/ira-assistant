@@ -25,7 +25,7 @@ interface CommandCenterProps {
 export function CommandCenter({ initialAuthenticated, initialEmail = null }: CommandCenterProps) {
   const [section, setSection] = useState<NavSection>("overview");
   const [dialogConfig, setDialogConfig] = useState<ActionDialogConfig | null>(null);
-  const d = useDashboard({ initialAuthenticated, initialEmail });
+  const d = useDashboard({ initialAuthenticated, initialEmail, activeSection: section });
 
   const allChats = useMemo(() => {
     const entries = Object.values(d.data?.chatsMeta || {}).filter(

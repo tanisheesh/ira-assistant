@@ -23,6 +23,7 @@ export interface DrawerMessage {
 export function useDashboard(initial?: {
   initialAuthenticated?: boolean;
   initialEmail?: string | null;
+  activeSection?: string;
 }) {
   const hasServerAuth = initial?.initialAuthenticated !== undefined;
   const [authChecking, setAuthChecking] = useState(!hasServerAuth);
@@ -116,61 +117,7 @@ export function useDashboard(initial?: {
 
   const workerState = data?.workerStatus?.state;
   const isFastQrPolling = awaitingQr || workerState === "connecting" || workerState === "qr_ready";
-
-  useEffect(() => {
-    if (!authenticated) return;
-    const initialTimer = setTimeout(() => {
-      void fetchDashboard();
-    }, 0);
-
-    // Fast 2s polling while generating/scanning WhatsApp QR; cost-optimized 15s polling otherwise!
-    const pollMs = isFastQrPolling ? 2_000 : 15_000;
-    const interval = setInterval(() => {
-      if (typeof document === "undefined" || !document.hidden) {
-        void fetchDashboard();
-      }
-    }, pollMs);
-
-    const onVisibilityChange = () => {
-      if (!document.hidden) {
-        void fetchDashboard();
-      }
-    };
-    document.addEventListener("visibilitychange", onVisibilityChange);
-
-    return () => {
-      clearTimeout(initialTimer);
-      clearInterval(interval);
-      document.removeEventListener("visibilitychange", onVisibilityChange);
-    };
-  }, [authenticated, fetchDashboard, isFastQrPolling]);
-
-  const patchDashboard = useCallback(
-    async (type: string, extra: { id?: string; payload?: Record<string, unknown> } = {}) => {
-      try {
-        const res = await fetch("/api/dashboard", {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ type, ...extra }),
-        });
-        if (!res.ok) {
-          setFetchError("Action failed. Please retry.");
-          return;
-        }
-        await fetchDashboard();
-      } catch {
-        setFetchError("Network error while updating dashboard.");
-      }
-    },
-    [fetchDashboard]
-  );
-
-  const handleLogout = useCallback(async () => {
-    await fetch("/api/auth/logout", { method: "POST" });
-    setAuthenticated(false);
-    setOwnerEmail(null);
-    setData(null);
-  }, []);
+  const isIraTabActive = initial?.activeSection === "ira";
 
   const fetchIraChatHistory = useCallback(async (showSpinner = false) => {
     if (showSpinner) setIraChatLoading(true);
@@ -210,46 +157,68 @@ export function useDashboard(initial?: {
 
   useEffect(() => {
     if (!authenticated) return;
-    let cancelled = false;
-    const load = async () => {
-      try {
-        const res = await fetch("/api/dashboard?chatHistory=web_console%40local", {
-          cache: "no-store",
-        });
-        if (!res.ok || cancelled) return;
-        const json = (await res.json()) as {
-          messages?: Array<{
-            messageId?: string;
-            senderName: string;
-            text: string;
-            timestamp: string;
-            fromMe: boolean;
-            isAssistantReply?: boolean;
-          }>;
-        };
-        if (cancelled) return;
-        setIraMessages(
-          (json.messages || []).map((m, idx) => ({
-            id: m.messageId || `hist_${idx}_${m.timestamp}`,
-            senderName: m.senderName,
-            text: m.text,
-            timestamp: m.timestamp,
-            fromMe: m.fromMe,
-            isAssistantReply:
-              Boolean(m.isAssistantReply) ||
-              /\(ira\)$/i.test(m.senderName.trim()) ||
-              m.text.includes("> Message from"),
-          }))
-        );
-      } catch {
-        // ignore transient network errors
+    const initialTimer = setTimeout(() => {
+      void fetchDashboard();
+      if (isIraTabActive) void fetchIraChatHistory();
+    }, 0);
+
+    // Fast 2s polling while scanning QR; responsive 5s live polling when visible (pauses 100% when tab is hidden!)
+    const pollMs = isFastQrPolling ? 2_000 : 5_000;
+    const interval = setInterval(() => {
+      if (typeof document === "undefined" || !document.hidden) {
+        void fetchDashboard();
+        if (isIraTabActive && !thinking) void fetchIraChatHistory();
+      }
+    }, pollMs);
+
+    const onVisibilityChange = () => {
+      if (!document.hidden) {
+        void fetchDashboard();
+        if (isIraTabActive) void fetchIraChatHistory();
       }
     };
-    void load();
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
     return () => {
-      cancelled = true;
+      clearTimeout(initialTimer);
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [authenticated]);
+  }, [
+    authenticated,
+    fetchDashboard,
+    fetchIraChatHistory,
+    isFastQrPolling,
+    isIraTabActive,
+    thinking,
+  ]);
+
+  const patchDashboard = useCallback(
+    async (type: string, extra: { id?: string; payload?: Record<string, unknown> } = {}) => {
+      try {
+        const res = await fetch("/api/dashboard", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ type, ...extra }),
+        });
+        if (!res.ok) {
+          setFetchError("Action failed. Please retry.");
+          return;
+        }
+        await fetchDashboard();
+      } catch {
+        setFetchError("Network error while updating dashboard.");
+      }
+    },
+    [fetchDashboard]
+  );
+
+  const handleLogout = useCallback(async () => {
+    await fetch("/api/auth/logout", { method: "POST" });
+    setAuthenticated(false);
+    setOwnerEmail(null);
+    setData(null);
+  }, []);
 
   const handleAskIra = useCallback(
     async (prompt: string) => {
@@ -284,10 +253,14 @@ export function useDashboard(initial?: {
           }),
         });
         const json = (await res.json()) as {
+          ok?: boolean;
+          error?: string;
           replyText?: string;
           latencyMs?: number;
         };
-        if (json.replyText) {
+        if (!res.ok) {
+          showToast(json.error || "Ira could not reply right now");
+        } else if (json.replyText) {
           setIraMessages((prev) => [
             ...prev,
             {
@@ -301,12 +274,14 @@ export function useDashboard(initial?: {
             },
           ]);
         }
-        await fetchDashboard();
+        await Promise.all([fetchDashboard(), fetchIraChatHistory()]);
+      } catch {
+        showToast("Connection error while talking to Ira");
       } finally {
         setThinking(false);
       }
     },
-    [data?.config?.ownerName, fetchDashboard, thinking]
+    [data?.config?.ownerName, fetchDashboard, fetchIraChatHistory, showToast, thinking]
   );
 
   const clearIraChat = useCallback(async () => {

@@ -24,6 +24,10 @@ function cleanOwnerDisplayText(text: string): string {
   return stripped || trimmed;
 }
 
+function stripInternalAssistantFooter(text: string): string {
+  return text.replace(/\n*>\s*Message from[^\n]*/gi, "").trim();
+}
+
 export function IraChatTab({
   messages,
   loading,
@@ -137,7 +141,9 @@ export function IraChatTab({
                   className="h-7 w-7 rounded-md object-cover border border-white/10 shrink-0 mt-0.5"
                 />
                 <div className="max-w-[88%] sm:max-w-[80%] rounded-lg rounded-tl-sm border border-white/[0.08] bg-[#141417] px-3.5 py-2.5 space-y-1.5 min-w-0">
-                  <div className="text-[13px] text-[#F5F4F0]">{renderMessageBody(m.text)}</div>
+                  <div className="text-[13px] text-[#F5F4F0]">
+                    {renderMessageBody(stripInternalAssistantFooter(m.text))}
+                  </div>
                   <div className="flex items-center justify-between gap-3 font-mono text-[10px] tabular-nums text-[#8B8A84]">
                     <span>Ira</span>
                     <span>
