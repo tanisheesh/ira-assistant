@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  extractMessageDetails,
   isHistoricalCatchupMessage,
   isIgnoredChatJid,
   parseBaileysTimestampMs,
@@ -69,5 +70,37 @@ describe("worker message extractor & catch-up guards", () => {
     expect(isIgnoredChatJid("status@broadcast")).toBe(true);
     expect(isIgnoredChatJid("12345@newsletter")).toBe(true);
     expect(isIgnoredChatJid("100000000000002@lid")).toBe(false);
+  });
+
+  it("recursively unwraps deviceSentMessage, ephemeralMessage, and quoted ephemeral messages", () => {
+    const details = extractMessageDetails({
+      deviceSentMessage: {
+        destinationJid: "100000000000001@lid",
+        message: {
+          ephemeralMessage: {
+            message: {
+              extendedTextMessage: {
+                text: "Ira",
+                contextInfo: {
+                  stanzaId: "MSG_42",
+                  participant: "100000000000001@lid",
+                  quotedMessage: {
+                    ephemeralMessage: {
+                      message: {
+                        conversation: "isme llm konsa use kiya hai?",
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    expect(details.text).toBe("Ira");
+    expect(details.quotedStanzaId).toBe("MSG_42");
+    expect(details.quotedText).toBe("isme llm konsa use kiya hai?");
   });
 });

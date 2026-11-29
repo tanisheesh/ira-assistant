@@ -756,7 +756,17 @@ async function startWhatsAppWorker() {
             if (entry.count >= 2 && now - entry.lastHealedAt > 300_000) {
               entry.lastHealedAt = now;
               entry.count = 0;
-              const evicted = await activeEvictSession(bareSender);
+              let evicted = await activeEvictSession(bareSender);
+              // For owner companion devices, also clear the linked PN/LID counterpart session
+              if (msg.key.fromMe && ownerJid && ownerLid) {
+                const otherBare =
+                  bareSender === getBareIdFromJid(ownerLid)
+                    ? getBareIdFromJid(ownerJid)
+                    : getBareIdFromJid(ownerLid);
+                if (otherBare && otherBare !== bareSender) {
+                  evicted += await activeEvictSession(otherBare);
+                }
+              }
               appLogger.warn("IraWorker", "Auto-evicted corrupted Signal session after Bad MAC", {
                 bareSender: sanitizeLogValue(bareSender, 32),
                 evicted,
@@ -1176,6 +1186,19 @@ setInterval(async () => {
           });
         }
       }
+
+      // 💓 Refresh live worker uptime & heartbeat in Redis every 60s so Dashboard never freezes at "0m"!
+      const [allMeta, settings] = await Promise.all([getAllChatMeta(), getAssistantSettings()]);
+      await updateWorkerStatus({
+        state: "connected",
+        paused: settings.paused,
+        uptimeSeconds: Math.floor((Date.now() - workerStartTime) / 1000),
+        reconnectCount: totalReconnects,
+        totalMessagesRead,
+        activeChatsCount: Object.keys(allMeta).length,
+        lastMessageReadAt,
+        antiBan: getAntiBanMetrics(settings.paused),
+      });
 
       // 🩺 Socket Watchdog
       if (Date.now() - lastSocketEventAt > 15 * 60_000) {

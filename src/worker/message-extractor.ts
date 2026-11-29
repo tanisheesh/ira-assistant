@@ -81,8 +81,34 @@ export function isHistoricalCatchupMessage(params: {
   return true;
 }
 
+/**
+ * Recursively unwraps nested WhatsApp protobuf containers (`deviceSentMessage`,
+ * `ephemeralMessage`, `viewOnceMessage*`, `documentWithCaptionMessage`, `editedMessage`)
+ * so messages sent from WhatsApp Web / Desktop / Disappearing chats never drop silently!
+ */
+export function unwrapMessageContent(
+  message?: proto.IMessage | null
+): proto.IMessage | null | undefined {
+  let current = message;
+  for (let depth = 0; depth < 6 && current; depth++) {
+    const next =
+      current.deviceSentMessage?.message ||
+      current.ephemeralMessage?.message ||
+      current.viewOnceMessage?.message ||
+      current.viewOnceMessageV2?.message ||
+      current.viewOnceMessageV2Extension?.message ||
+      current.documentWithCaptionMessage?.message ||
+      current.editedMessage?.message?.protocolMessage?.editedMessage ||
+      current.associatedChildMessage?.message;
+    if (!next) break;
+    current = next;
+  }
+  return current;
+}
+
 export function extractMessageDetails(message?: proto.IMessage | null): ExtractedMessageDetails {
-  if (!message) {
+  const unwrapped = unwrapMessageContent(message);
+  if (!unwrapped) {
     return {
       text: "",
       hasAudio: false,
@@ -92,13 +118,6 @@ export function extractMessageDetails(message?: proto.IMessage | null): Extracte
       quotedHasImage: false,
     };
   }
-
-  const unwrapped =
-    message.ephemeralMessage?.message ||
-    message.viewOnceMessage?.message ||
-    message.viewOnceMessageV2?.message ||
-    message.editedMessage?.message?.protocolMessage?.editedMessage ||
-    message;
 
   const text =
     unwrapped.conversation ||
@@ -135,7 +154,7 @@ export function extractMessageDetails(message?: proto.IMessage | null): Extracte
 
   const mentionedJids = (contextInfo?.mentionedJid || []).filter(Boolean);
 
-  const quotedMsg = contextInfo?.quotedMessage || null;
+  const quotedMsg = unwrapMessageContent(contextInfo?.quotedMessage) || null;
   const quotedText =
     quotedMsg?.conversation ||
     quotedMsg?.extendedTextMessage?.text ||
