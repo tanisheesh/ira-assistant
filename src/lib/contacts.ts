@@ -1,6 +1,7 @@
 import { logger } from "./logger";
 import { getBareIdFromJid, normalizeJid } from "./mentions";
 import { isRedisConfigured, redisCommand } from "./store";
+import { updateJsonKey } from "./store/cas";
 
 /**
  * Persistent Unified WhatsApp Contact & LID Book (`ira:contacts:v2`).
@@ -68,12 +69,39 @@ export async function loadContactBook(force = false): Promise<void> {
   }
 }
 
+/**
+ * Merges two contact book snapshots: higher-priority names win (ties go to `local`, the
+ * newest observation), and LID links are unioned so neither process drops the other's data.
+ */
+export function mergeContactBooks(
+  remote: Partial<ContactBookSnapshot>,
+  local: ContactBookSnapshot
+): ContactBookSnapshot {
+  const names: Record<string, NameEntry> = { ...(remote.names || {}) };
+  for (const [key, entry] of Object.entries(local.names)) {
+    const existing = names[key];
+    if (!existing || entry.priority >= existing.priority) names[key] = entry;
+  }
+  return {
+    names,
+    lidToJid: { ...(remote.lidToJid || {}), ...local.lidToJid },
+    jidToLid: { ...(remote.jidToLid || {}), ...local.jidToLid },
+  };
+}
+
 export async function flushContactBook(): Promise<boolean> {
   if (!dirty) return false;
   dirty = false;
   if (!isRedisConfigured()) return false;
   try {
-    await redisCommand(["SET", CONTACTS_REDIS_KEY, JSON.stringify(book)]);
+    const localSnapshot = book;
+    const merged = await updateJsonKey<Partial<ContactBookSnapshot>>(
+      CONTACTS_REDIS_KEY,
+      {},
+      (remote) => mergeContactBooks(remote, localSnapshot)
+    );
+    // Re-apply local edits made while the flush was in flight (they mutate `localSnapshot`).
+    book = mergeContactBooks(merged, localSnapshot);
     return true;
   } catch (err) {
     logger.warn("IraContacts", "Failed to flush contact book", { err: String(err) });

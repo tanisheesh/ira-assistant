@@ -11,19 +11,19 @@ import { buildMorningBriefMessage } from "./skills";
 import {
   acquireReminderFireLock,
   appendActivityLog,
-  clearMissedPings,
   getAssistantSettings,
   getDueReminders,
   getMorningBriefConfig,
-  listMissedPings,
+  getRawFocusMode,
+  listPendingWatchReminders,
   listReminders,
   setFocusMode,
+  takeAllMissedPings,
   updateMorningBriefConfig,
   updateReminder,
   updateReminderStatus,
 } from "./store";
-import { DEFAULT_FOCUS_MODE, readKey, STORE_KEYS } from "./store/redis-core";
-import { FocusModeState, RecurrenceRule, ScheduledReminder } from "./types";
+import { RecurrenceRule, ScheduledReminder } from "./types";
 
 type DirectWhatsAppSender = (payload: {
   chatId: string;
@@ -313,8 +313,7 @@ export async function cancelFollowUpIfReplied(
   senderJid: string,
   senderName?: string
 ): Promise<number> {
-  const pending = await listReminders(chatId, "pending");
-  const watching = pending.filter((r) => r.watchForReplyFromJid);
+  const watching = await listPendingWatchReminders(chatId);
   if (watching.length === 0) return 0;
 
   const normSender = normalizeJid(senderJid);
@@ -422,7 +421,7 @@ export async function checkAndSendMorningBrief(ownerJid?: string | null): Promis
  */
 export async function checkAndSendFocusExpiryDigest(ownerJid: string): Promise<boolean> {
   if (!ownerJid) return false;
-  const rawFocus = await readKey<FocusModeState>(STORE_KEYS.focusMode, DEFAULT_FOCUS_MODE, true, 0);
+  const rawFocus = await getRawFocusMode(true);
   if (!rawFocus.active || !rawFocus.untilISO) return false;
   if (new Date(rawFocus.untilISO).getTime() > Date.now()) return false;
 
@@ -430,8 +429,7 @@ export async function checkAndSendFocusExpiryDigest(ownerJid: string): Promise<b
   if (!lockOk) return false;
 
   await setFocusMode({ active: false, untilISO: null });
-  const missed = await listMissedPings();
-  await clearMissedPings();
+  const missed = await takeAllMissedPings();
 
   const body =
     missed.length === 0

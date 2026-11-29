@@ -1,7 +1,8 @@
 import { callAIJson } from "./ai-client";
 import { logger } from "./logger";
 import { getOwnerName } from "./mentions";
-import { getChatHistory, listAllMemories, replaceAllMemories, upsertMemoryNote } from "./store";
+import { getChatHistory, listAllMemories, transformAllMemories, upsertMemoryNote } from "./store";
+import { KEEP } from "./store/cas";
 import { ChatHistoryEntry, MemoryCategory, MemoryNote } from "./types";
 
 // Semantic synonym groups so "trip" finds "flight", "exam" finds "CT/paper", "boss" finds "founder/senior", etc.
@@ -272,26 +273,13 @@ LATEST MESSAGE:
   return savedCount;
 }
 
-/**
- * 🧠 Memory Hygiene Compactor:
- * Deduplicates near-identical auto-memories, removes low-value noise (empty/generic entries),
- * and keeps all explicit user-saved memories 100% intact!
- */
-export async function compactAndCleanMemories(): Promise<{
-  before: number;
-  after: number;
-  removed: number;
-}> {
-  const all = await listAllMemories();
-  const before = all.length;
-  if (before < 10) return { before, after: before, removed: 0 };
-
+/** Pure dedup/noise filter used by the compactor (explicit memories always survive). */
+export function dedupeMemories(all: MemoryNote[]): MemoryNote[] {
   const seenContent = new Set<string>();
   const seenKeys = new Map<string, MemoryNote>();
   const kept: MemoryNote[] = [];
 
   for (const m of all) {
-    // Always preserve explicit memories saved directly by Tanish
     if (m.source === "explicit") {
       kept.push(m);
       continue;
@@ -309,7 +297,6 @@ export async function compactAndCleanMemories(): Promise<{
 
     const existingSameKey = seenKeys.get(normKey);
     if (existingSameKey) {
-      // Keep the longer/more informative content
       if (m.content.length > existingSameKey.content.length) {
         const idx = kept.indexOf(existingSameKey);
         if (idx !== -1) kept[idx] = m;
@@ -322,14 +309,29 @@ export async function compactAndCleanMemories(): Promise<{
     seenKeys.set(normKey, m);
     kept.push(m);
   }
+  return kept;
+}
 
-  if (kept.length < before) {
-    await replaceAllMemories(kept);
-  }
-
-  return {
-    before,
-    after: kept.length,
-    removed: before - kept.length,
-  };
+/**
+ * 🧠 Memory Hygiene Compactor: atomically deduplicates near-identical auto-memories and
+ * removes low-value noise, keeping every explicit user-saved memory intact.
+ */
+export async function compactAndCleanMemories(): Promise<{
+  before: number;
+  after: number;
+  removed: number;
+}> {
+  let before = 0;
+  let after = 0;
+  await transformAllMemories((all) => {
+    before = all.length;
+    if (before < 10) {
+      after = before;
+      return KEEP;
+    }
+    const kept = dedupeMemories(all);
+    after = kept.length;
+    return kept.length < before ? kept : KEEP;
+  });
+  return { before, after, removed: before - after };
 }

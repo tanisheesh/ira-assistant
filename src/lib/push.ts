@@ -1,6 +1,7 @@
 import { type PushSubscription, sendNotification, setVapidDetails } from "web-push";
 import { logger } from "./logger";
-import { readKey, writeKey } from "./store/redis-core";
+import { KEEP, updateJsonKey } from "./store/cas";
+import { readKey } from "./store/redis-core";
 
 const PUSH_SUBS_KEY = "ira:push:subs:v1";
 const MAX_STORED_DEVICES = 10;
@@ -50,8 +51,6 @@ export async function listPushSubscriptions(
 export async function savePushSubscription(
   sub: Omit<StoredPushSubscription, "createdAt">
 ): Promise<StoredPushSubscription[]> {
-  const existing = await listPushSubscriptions(true);
-  const filtered = existing.filter((s) => s.endpoint !== sub.endpoint);
   const entry: StoredPushSubscription = {
     endpoint: sub.endpoint,
     expirationTime: sub.expirationTime ?? null,
@@ -62,18 +61,18 @@ export async function savePushSubscription(
     userAgent: sub.userAgent?.slice(0, 140),
     createdAt: new Date().toISOString(),
   };
-  const next = [entry, ...filtered].slice(0, MAX_STORED_DEVICES);
-  await writeKey(PUSH_SUBS_KEY, next);
-  return next;
+  return updateJsonKey<StoredPushSubscription[]>(PUSH_SUBS_KEY, [], (existing) =>
+    [entry, ...existing.filter((s) => s.endpoint !== sub.endpoint)].slice(0, MAX_STORED_DEVICES)
+  );
 }
 
 export async function removePushSubscription(endpoint: string): Promise<number> {
-  const existing = await listPushSubscriptions(true);
-  const next = existing.filter((s) => s.endpoint !== endpoint);
-  const removed = existing.length - next.length;
-  if (removed > 0) {
-    await writeKey(PUSH_SUBS_KEY, next);
-  }
+  let removed = 0;
+  await updateJsonKey<StoredPushSubscription[]>(PUSH_SUBS_KEY, [], (existing) => {
+    const next = existing.filter((s) => s.endpoint !== endpoint);
+    removed = existing.length - next.length;
+    return removed > 0 ? next : KEEP;
+  });
   return removed;
 }
 
@@ -142,8 +141,9 @@ export async function sendOwnerPushNotification(
 
   if (expiredEndpoints.length > 0) {
     const expiredSet = new Set(expiredEndpoints);
-    const remaining = subs.filter((s) => !expiredSet.has(s.endpoint));
-    await writeKey(PUSH_SUBS_KEY, remaining);
+    await updateJsonKey<StoredPushSubscription[]>(PUSH_SUBS_KEY, [], (existing) =>
+      existing.filter((s) => !expiredSet.has(s.endpoint))
+    );
   }
 
   return { sent, failed, pruned: expiredEndpoints.length };

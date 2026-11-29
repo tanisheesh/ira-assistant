@@ -12,15 +12,10 @@ import pino from "pino";
 import QRCode from "qrcode";
 import qrcodeTerminal from "qrcode-terminal";
 import {
-  calculateReadingDelayMs,
-  calculateTypingDelayMs,
-  checkAndReserveSendSlot,
   computeReconnectDelayMs,
   getAntiBanMetrics,
   getAuthenticBrowserTuple,
   markMessageProcessed,
-  markMessageSentByIra,
-  runWithChatSendLock,
   setAntiBanPausedLocal,
   setWorkerLockOwnerLabel,
   sleep,
@@ -67,11 +62,9 @@ import {
 import {
   acquireWorkerLock,
   addMissedPing,
-  appendActivityLog,
-  attachMessageIdToLastAssistantReply,
+  countChatMeta,
   deleteMessagesFromChatStore,
   flushDirtyChatHistories,
-  getAllChatMeta,
   getAssistantSettings,
   getChatMeta,
   getFocusMode,
@@ -85,6 +78,7 @@ import {
   releaseWorkerLock,
   renewWorkerLock,
   setLastMemoryCompactAt,
+  setStoreProcessRole,
   updateHistorySyncState,
   updateWorkerStatus,
   upsertChatMeta,
@@ -98,6 +92,7 @@ import {
   syncPhonebookFromWhatsApp,
 } from "./group-sync";
 import { createWorkerHttpServer } from "./http-bridge";
+import { createSafeSender } from "./send-dispatcher";
 import { extractLiveMediaAttachments } from "./media-handler";
 import {
   extractMessageDetails,
@@ -194,75 +189,10 @@ function createBaileysLogger(): pino.Logger {
 
 const logger = createBaileysLogger();
 
-/**
- * Anti-Ban Protected Outgoing WhatsApp Message Dispatcher (with Per-Chat Async Send Mutex + Optional Quoted Reply!)
- */
-async function sendSafeWhatsAppMessage(payload: {
-  chatId: string;
-  text: string;
-  mentions?: string[];
-  quotedMsg?: WAMessage;
-  bypassPauseCheck?: boolean;
-}): Promise<boolean> {
-  return runWithChatSendLock(payload.chatId, async () => {
-    if (!activeSocket) return false;
+// Worker owns the passive-write outbox; every read still goes to Redis.
+setStoreProcessRole("worker");
 
-    const settings = await getAssistantSettings();
-    setAntiBanPausedLocal(payload.bypassPauseCheck ? false : settings.paused);
-
-    const slot = await checkAndReserveSendSlot(payload.chatId);
-    if (!slot.allowed) {
-      appLogger.warn("AntiBan", "Blocked outgoing send", {
-        chatId: sanitizeLogValue(payload.chatId, 80),
-        reason: slot.reason || "rate_limit",
-      });
-      await appendActivityLog({
-        type: "antiban",
-        chatId: payload.chatId,
-        output: `Blocked by Anti-Ban Shield: ${slot.reason}`,
-      });
-      return false;
-    }
-
-    try {
-      await sleep(calculateReadingDelayMs());
-      try {
-        await activeSocket.sendPresenceUpdate("composing", payload.chatId);
-      } catch (presenceErr) {
-        appLogger.warn("IraWorker", "Presence composing update failed", {
-          err: sanitizeLogValue(presenceErr, 80),
-        });
-      }
-      await sleep(calculateTypingDelayMs(payload.text));
-
-      const sent = await activeSocket.sendMessage(
-        payload.chatId,
-        {
-          text: payload.text,
-          mentions: payload.mentions && payload.mentions.length > 0 ? payload.mentions : undefined,
-        },
-        payload.quotedMsg ? { quoted: payload.quotedMsg } : undefined
-      );
-
-      if (sent?.key?.id) {
-        markMessageSentByIra(sent.key.id);
-        void attachMessageIdToLastAssistantReply(payload.chatId, sent.key.id);
-      }
-
-      try {
-        await activeSocket.sendPresenceUpdate("paused", payload.chatId);
-      } catch (presenceErr) {
-        appLogger.warn("IraWorker", "Presence paused update failed", {
-          err: sanitizeLogValue(presenceErr, 80),
-        });
-      }
-      return true;
-    } catch (err) {
-      console.error("[IraWorker] Failed to send message:", err);
-      return false;
-    }
-  });
-}
+const sendSafeWhatsAppMessage = createSafeSender(() => activeSocket);
 
 async function startWhatsAppWorker() {
   if (isShuttingDown) return;
@@ -637,8 +567,10 @@ async function startWhatsAppWorker() {
           tag: "ira-qr-needed",
           url: "/",
         });
-      } catch {
-        // ignore
+      } catch (err) {
+        appLogger.warn("IraWorker", "Failed to publish QR code status", {
+          err: sanitizeLogValue(err, 120),
+        });
       }
     }
 
@@ -677,7 +609,7 @@ async function startWhatsAppWorker() {
       if (prunedEmpty > 0) {
         appLogger.info("IraWorker", "Pruned empty 0-message phantom chats", { count: prunedEmpty });
       }
-      const allMeta = await getAllChatMeta();
+      const activeChatsCount = await countChatMeta();
 
       await updateWorkerStatus({
         state: "connected",
@@ -689,7 +621,7 @@ async function startWhatsAppWorker() {
         uptimeSeconds: Math.floor((Date.now() - workerStartTime) / 1000),
         reconnectCount: totalReconnects,
         totalMessagesRead,
-        activeChatsCount: Object.keys(allMeta).length,
+        activeChatsCount,
         lastMessageReadAt,
         antiBan: getAntiBanMetrics(),
       });
@@ -1151,8 +1083,8 @@ setInterval(async () => {
         activeSocket = null;
       }
     }
-  } catch {
-    // ignore
+  } catch (err) {
+    appLogger.warn("IraWorker", "Lock renewal tick failed", { err: sanitizeLogValue(err, 160) });
   }
 }, 10_000);
 
@@ -1163,7 +1095,7 @@ setInterval(async () => {
     await flushContactBook();
     if (flushed > 0 || statusMetricsDirty) {
       statusMetricsDirty = false;
-      const allMeta = await getAllChatMeta();
+      const activeChatsCount = await countChatMeta();
       if (activeSocket?.user) {
         const settings = await getAssistantSettings();
         await updateWorkerStatus({
@@ -1172,7 +1104,7 @@ setInterval(async () => {
           uptimeSeconds: Math.floor((Date.now() - workerStartTime) / 1000),
           reconnectCount: totalReconnects,
           totalMessagesRead,
-          activeChatsCount: Object.keys(allMeta).length,
+          activeChatsCount,
           lastMessageReadAt,
           antiBan: getAntiBanMetrics(settings.paused),
         });
@@ -1183,8 +1115,8 @@ setInterval(async () => {
         );
       }
     }
-  } catch {
-    // ignore
+  } catch (err) {
+    appLogger.warn("IraWorker", "Outbox flush tick failed", { err: sanitizeLogValue(err, 160) });
   }
 }, 12_000);
 
@@ -1216,14 +1148,17 @@ setInterval(async () => {
       }
 
       // 💓 Refresh live worker uptime & heartbeat in Redis every 60s so Dashboard never freezes at "0m"!
-      const [allMeta, settings] = await Promise.all([getAllChatMeta(), getAssistantSettings()]);
+      const [activeChatsCount, settings] = await Promise.all([
+        countChatMeta(),
+        getAssistantSettings(),
+      ]);
       await updateWorkerStatus({
         state: "connected",
         paused: settings.paused,
         uptimeSeconds: Math.floor((Date.now() - workerStartTime) / 1000),
         reconnectCount: totalReconnects,
         totalMessagesRead,
-        activeChatsCount: Object.keys(allMeta).length,
+        activeChatsCount,
         lastMessageReadAt,
         antiBan: getAntiBanMetrics(settings.paused),
       });
@@ -1233,14 +1168,16 @@ setInterval(async () => {
         try {
           await activeSocket.sendPresenceUpdate("unavailable");
           lastSocketEventAt = Date.now();
-        } catch {
-          console.warn("🩺 [Watchdog] Socket unresponsive — clean reconnect.");
+        } catch (probeErr) {
+          appLogger.warn("IraWorker", "Watchdog: socket unresponsive, forcing reconnect", {
+            err: sanitizeLogValue(probeErr, 120),
+          });
           activeSocket?.end(new Error("Watchdog timeout"));
         }
       }
     }
-  } catch {
-    // ignore
+  } catch (err) {
+    appLogger.warn("IraWorker", "Minute tick failed", { err: sanitizeLogValue(err, 160) });
   }
 }, 60_000);
 
@@ -1314,7 +1251,10 @@ const server = createWorkerHttpServer({
       if (activeSocket) {
         try {
           await activeSocket.logout();
-        } catch {
+        } catch (logoutErr) {
+          appLogger.warn("IraWorker", "Logout before relink failed; ending socket", {
+            err: sanitizeLogValue(logoutErr, 120),
+          });
           activeSocket.end(new Error("Relinking for full history sync"));
         }
         activeSocket = null;
@@ -1359,12 +1299,11 @@ const server = createWorkerHttpServer({
     if (activeSocket) {
       try {
         await activeSocket.logout();
-      } catch {
-        try {
-          activeSocket.end(new Error("Owner disconnected WhatsApp"));
-        } catch {
-          // ignore
-        }
+      } catch (logoutErr) {
+        appLogger.warn("IraWorker", "Logout on disconnect failed; ending socket", {
+          err: sanitizeLogValue(logoutErr, 120),
+        });
+        activeSocket.end(new Error("Owner disconnected WhatsApp"));
       }
       activeSocket = null;
     }
@@ -1408,11 +1347,7 @@ async function gracefulShutdown(signal: string) {
   try {
     // Close WhatsApp socket FIRST so no in-flight Signal ratchet updates get truncated on exit!
     if (activeSocket) {
-      try {
-        activeSocket.end(new Error(`Graceful shutdown (${signal})`));
-      } catch {
-        // ignore
-      }
+      activeSocket.end(new Error(`Graceful shutdown (${signal})`));
       activeSocket = null;
     }
     await sleep(350);
@@ -1422,8 +1357,8 @@ async function gracefulShutdown(signal: string) {
     await flushDirtyChatHistories();
     await flushContactBook();
     await releaseWorkerLock(instanceId);
-  } catch {
-    // ignore
+  } catch (err) {
+    appLogger.error("IraWorker", "Graceful shutdown cleanup failed", err);
   }
   process.exit(0);
 }

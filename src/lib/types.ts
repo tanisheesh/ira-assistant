@@ -232,6 +232,8 @@ export interface ChatHistoryEntry {
   quotedPreview?: string;
   /** ISO timestamp of the owner wake message that triggered this Ira reply (prevents 1s race drops) */
   triggerTimestamp?: string;
+  /** History id of the owner message that triggered this Ira reply (links answers into topic threads) */
+  triggerMessageId?: string;
 }
 
 export interface ActivityLog {
@@ -308,4 +310,14 @@ export interface IraProcessResult {
   replyToQuotedTarget?: boolean;
   latencyMs?: number;
   paused?: boolean;
+  /** Stable history id of the incoming (trigger) message */
+  triggerHistoryId?: string;
+  /** Stable history id under which Ira's reply was stored (re-keyed to the WhatsApp id after send) */
+  replyHistoryId?: string;
+  /** Reply text exactly as stored in history (no signature) for consistent UI rendering */
+  replyDisplayText?: string;
+  /** History message id the reply should be anchored (quoted) to */
+  anchorMessageId?: string;
+  /** True when every LLM provider failed and nothing was sent to a third-party chat */
+  llmUnavailable?: boolean;
 }
