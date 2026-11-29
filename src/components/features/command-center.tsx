@@ -305,6 +305,7 @@ export function CommandCenter({ initialAuthenticated, initialEmail = null }: Com
                 d.showToast("Morning brief schedule updated");
               }}
               onExportBackup={d.handleExportBackup}
+              onNotify={d.showToast}
               onLogout={d.handleLogout}
             />
           ) : null}

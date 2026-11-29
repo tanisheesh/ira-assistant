@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { Download, LogOut, Pause, Play } from "lucide-react";
 import { DashboardState } from "./dashboard-types";
+import { PushNotificationsCard } from "./push-notifications-card";
 
 interface SetupTabProps {
   data: DashboardState | null;
@@ -20,6 +21,7 @@ interface SetupTabProps {
   onToggleMorningBrief: () => Promise<void>;
   onUpdateMorningBriefTime: (hour: number, minute: number) => Promise<void>;
   onExportBackup: () => Promise<void>;
+  onNotify: (msg: string) => void;
   onLogout: () => Promise<void>;
 }
 
@@ -39,6 +41,7 @@ export function SetupTab({
   onToggleMorningBrief,
   onUpdateMorningBriefTime,
   onExportBackup,
+  onNotify,
   onLogout,
 }: SetupTabProps) {
   const [sampleBatch, setSampleBatch] = useState("");
@@ -261,6 +264,8 @@ export function SetupTab({
               ) : null}
             </div>
           </div>
+
+          <PushNotificationsCard onNotify={onNotify} />
 
           <p className="font-mono text-[10px] text-[#8B8A84] pt-2">
             Whisper Voice · Vision · Follow-Up Radar · GitHub PRs{" "}
