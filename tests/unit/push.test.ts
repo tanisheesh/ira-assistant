@@ -68,11 +68,11 @@ describe("Ira Web Push subscription store & dispatcher", () => {
 
     await savePushSubscription({
       endpoint: "https://fcm.googleapis.com/fcm/send/live-device",
-      keys: { p256dh: "test-p256dh-key-device-a", auth: "test-auth-a" },
+      keys: { p256dh: "test-p256dh-key-live", auth: "test-auth-live" },
     });
     await savePushSubscription({
       endpoint: "https://fcm.googleapis.com/fcm/send/expired-device",
-      keys: { p256dh: "test-p256dh-key-device-b", auth: "test-auth-b" },
+      keys: { p256dh: "test-p256dh-key-expired", auth: "test-auth-expired" },
     });
 
     mockSendNotification.mockImplementation(async (sub: { endpoint: string }) => {
