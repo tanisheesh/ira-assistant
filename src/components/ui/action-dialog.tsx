@@ -99,7 +99,7 @@ function ActionDialogInner({
               value={value}
               onChange={(e) => setValue(e.target.value)}
               placeholder={config.placeholder || "Enter value..."}
-              className="w-full rounded-lg bg-[#0B0B0D] border border-white/15 px-3 py-2.5 text-sm text-white placeholder-zinc-400 focus:outline-none focus:border-[#E8925A]"
+              className="w-full rounded-lg bg-[#0B0B0D] border border-white/15 px-3 py-2.5 text-base sm:text-sm text-white placeholder-zinc-400 focus:outline-none focus:border-[#E8925A]"
             />
           ) : null}
 

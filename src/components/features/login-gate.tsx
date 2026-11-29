@@ -119,9 +119,9 @@ export function LoginGate({ onAuthenticated }: LoginGateProps) {
   };
 
   return (
-    <div className="min-h-screen bg-[#09090B] text-[#F5F4F0] flex flex-col">
+    <div className="min-h-dvh bg-[#09090B] text-[#F5F4F0] flex flex-col">
       {/* Top Edge Hairline Bar */}
-      <header className="h-13 shrink-0 border-b border-white/[0.08] bg-[#0D0D10] px-5 sm:px-8 flex items-center justify-between">
+      <header className="min-h-13 shrink-0 border-b border-white/[0.08] bg-[#0D0D10] px-4 sm:px-8 pt-[env(safe-area-inset-top)] flex items-center justify-between">
         <div className="flex items-center gap-2.5">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
@@ -168,7 +168,7 @@ export function LoginGate({ onAuthenticated }: LoginGateProps) {
         </section>
 
         {/* Right Clean Sign-In Surface */}
-        <section className="lg:col-span-6 flex flex-col justify-center px-6 sm:px-12 py-10 lg:py-16">
+        <section className="lg:col-span-6 flex flex-col justify-center px-4 sm:px-12 py-8 lg:py-16">
           <div className="w-full max-w-[380px] mx-auto space-y-6">
             {/* Compact Mobile Portrait Header (keeps full login form above the fold!) */}
             <div className="flex items-center gap-3.5 lg:hidden">
@@ -235,7 +235,7 @@ export function LoginGate({ onAuthenticated }: LoginGateProps) {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="name@domain.com"
-                    className="w-full h-11 rounded-md bg-[#141417] border border-white/[0.12] px-3.5 text-sm text-[#F5F4F0] placeholder:text-[#8B8A84] focus:border-[#E8925A] transition-colors"
+                    className="w-full h-11 rounded-md bg-[#141417] border border-white/[0.12] px-3.5 text-base sm:text-sm text-[#F5F4F0] placeholder:text-[#8B8A84] focus:border-[#E8925A] transition-colors"
                   />
                 </div>
 
@@ -255,7 +255,7 @@ export function LoginGate({ onAuthenticated }: LoginGateProps) {
                     6-digit verification code
                   </span>
                   <div
-                    className="grid grid-cols-6 gap-2"
+                    className="grid grid-cols-6 gap-1.5 sm:gap-2"
                     onPaste={(e) => {
                       const pasted = e.clipboardData.getData("text").replace(/\D/g, "").slice(0, 6);
                       if (!pasted) return;
@@ -280,7 +280,7 @@ export function LoginGate({ onAuthenticated }: LoginGateProps) {
                         value={digit}
                         onChange={(e) => handleDigitChange(idx, e.target.value)}
                         onKeyDown={(e) => handleDigitKeyDown(idx, e)}
-                        className="h-12 w-full rounded-md bg-[#141417] border border-white/[0.14] text-center font-mono text-lg font-medium text-[#E8925A] focus:border-[#E8925A] transition-colors"
+                        className="h-12 w-full rounded-md bg-[#141417] border border-white/[0.14] text-center font-mono text-base sm:text-lg font-medium text-[#E8925A] focus:border-[#E8925A] transition-colors"
                       />
                     ))}
                   </div>
@@ -310,7 +310,7 @@ export function LoginGate({ onAuthenticated }: LoginGateProps) {
               </form>
             )}
 
-            <div className="pt-4 border-t border-white/[0.08] font-mono text-[11px] text-[#8B8A84] flex items-center justify-between gap-2">
+            <div className="pt-4 border-t border-white/[0.08] font-mono text-[11px] text-[#8B8A84] flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
               <span>HttpOnly 30d session</span>
               <span>Strict email allowlist</span>
             </div>

@@ -27,7 +27,7 @@ export default function PrivacyPage() {
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(BREADCRUMB_JSON_LD) }}
       />
-      <main className="mx-auto w-full max-w-3xl flex-1 px-6 py-12 text-sm leading-7 text-[#B4B2AC]">
+      <main className="mx-auto w-full max-w-3xl flex-1 px-4 sm:px-6 py-8 sm:py-12 text-sm leading-7 text-[#B4B2AC]">
         <nav aria-label="Breadcrumb" className="mb-6 flex items-center gap-2 font-mono text-xs">
           <Link href="/" className="text-[#E8925A] underline-offset-4 hover:underline">
             Home
@@ -38,8 +38,10 @@ export default function PrivacyPage() {
           <span className="text-[#8B8A84]">Privacy Policy</span>
         </nav>
 
-        <h1 className="text-3xl font-semibold tracking-tight text-[#F5F4F0]">Privacy Policy</h1>
-        <p className="mt-2 font-mono text-xs text-[#8B8A84]">
+        <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[#F5F4F0]">
+          Privacy Policy
+        </h1>
+        <p className="mt-2 font-mono text-xs text-[#8B8A84] break-words">
           Last updated: 2026-11-29 · Applies to Ira (https://ira.tanisheesh.in)
         </p>
 

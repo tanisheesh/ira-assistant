@@ -43,6 +43,15 @@ body {
   background-size: 22px 22px;
 }
 
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 :where(a, button, input, select, textarea):focus {
   outline: none;
 }

@@ -72,7 +72,7 @@ export function CommandCenter({ initialAuthenticated, initialEmail = null }: Com
   };
 
   return (
-    <div className="min-h-screen bg-[#09090B] text-[#F5F4F0] flex flex-col lg:flex-row">
+    <div className="min-h-dvh bg-[#09090B] text-[#F5F4F0] flex flex-col lg:flex-row">
       <SidebarNav
         section={section}
         setSection={setSection}
@@ -85,7 +85,7 @@ export function CommandCenter({ initialAuthenticated, initialEmail = null }: Com
         pendingRemindersCount={pendingReminders.length}
       />
 
-      <div className="flex-1 min-w-0 flex flex-col min-h-screen">
+      <div className="flex-1 min-w-0 flex flex-col min-h-dvh">
         <WorkspaceHeader
           section={section}
           isPaused={isPaused}
@@ -102,7 +102,7 @@ export function CommandCenter({ initialAuthenticated, initialEmail = null }: Com
         {!isConnected &&
         d.data?.workerStatus?.state === "qr_ready" &&
         d.data.workerStatus.qrDataUrl ? (
-          <div className="border-b border-[#E8925A]/30 bg-[#141417] px-5 py-4 flex flex-col sm:flex-row items-center gap-5 shrink-0">
+          <div className="border-b border-[#E8925A]/30 bg-[#141417] px-4 sm:px-6 py-4 flex flex-col sm:flex-row items-center gap-4 sm:gap-5 shrink-0">
             <div className="bg-white p-2.5 rounded-lg shrink-0">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
@@ -125,7 +125,7 @@ export function CommandCenter({ initialAuthenticated, initialEmail = null }: Com
           </div>
         ) : null}
 
-        <main className="flex-1 pb-16 lg:pb-0">
+        <main className="flex-1">
           {section === "overview" ? (
             <OverviewTab
               data={d.data}
@@ -311,7 +311,10 @@ export function CommandCenter({ initialAuthenticated, initialEmail = null }: Com
           ) : null}
         </main>
 
-        <SiteFooter apiDocsHref="/api-docs" className="mb-14 lg:mb-0" />
+        <SiteFooter
+          apiDocsHref="/api-docs"
+          className="pb-[calc(4.75rem+env(safe-area-inset-bottom))] lg:pb-3.5"
+        />
       </div>
 
       <ActionDialog config={dialogConfig} onClose={() => setDialogConfig(null)} />

@@ -84,7 +84,7 @@ export function SiteFooter({
 
   return (
     <footer
-      className={`border-t border-white/[0.08] bg-[#0D0D10] py-3.5 px-4 sm:px-6 text-[11px] text-[#8B8A84] shrink-0 ${className}`.trim()}
+      className={`border-t border-white/[0.08] bg-[#0D0D10] py-4 sm:py-3.5 px-4 sm:px-6 text-[11px] text-[#8B8A84] shrink-0 ${className}`.trim()}
     >
       <div className="mx-auto flex w-full flex-col items-center justify-between gap-2.5 sm:flex-row">
         <p className="text-center sm:text-left">
@@ -105,14 +105,14 @@ export function SiteFooter({
 
         <nav
           aria-label="Footer links and system status"
-          className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 font-mono"
+          className="flex flex-wrap items-center justify-center gap-x-3.5 sm:gap-x-3 gap-y-2 sm:gap-y-1.5 font-mono"
         >
           <a
             href={healthEndpoint}
             target="_blank"
             rel="noopener noreferrer"
             aria-live="polite"
-            className={`inline-flex items-center gap-1.5 ${linkClass}`}
+            className={`inline-flex items-center justify-center gap-1.5 w-full sm:w-auto ${linkClass}`}
           >
             <span
               aria-hidden="true"
@@ -123,7 +123,7 @@ export function SiteFooter({
 
           {apiDocsHref ? (
             <>
-              <span aria-hidden="true" className="text-white/20">
+              <span aria-hidden="true" className="hidden sm:inline text-white/20">
                 ·
               </span>
               <a href={apiDocsHref} className={linkClass}>
@@ -134,7 +134,7 @@ export function SiteFooter({
 
           {privacyHref ? (
             <>
-              <span aria-hidden="true" className="text-white/20">
+              <span aria-hidden="true" className="hidden sm:inline text-white/20">
                 ·
               </span>
               <a href={privacyHref} className={linkClass}>
@@ -145,7 +145,7 @@ export function SiteFooter({
 
           {termsHref ? (
             <>
-              <span aria-hidden="true" className="text-white/20">
+              <span aria-hidden="true" className="hidden sm:inline text-white/20">
                 ·
               </span>
               <a href={termsHref} className={linkClass}>
@@ -156,7 +156,7 @@ export function SiteFooter({
 
           {sponsorHref ? (
             <>
-              <span aria-hidden="true" className="text-white/20">
+              <span aria-hidden="true" className="hidden sm:inline text-white/20">
                 ·
               </span>
               <a
@@ -175,7 +175,7 @@ export function SiteFooter({
 
           {coffeeHref ? (
             <>
-              <span aria-hidden="true" className="text-white/20">
+              <span aria-hidden="true" className="hidden sm:inline text-white/20">
                 ·
               </span>
               <a href={coffeeHref} target="_blank" rel="noopener noreferrer" className={linkClass}>
