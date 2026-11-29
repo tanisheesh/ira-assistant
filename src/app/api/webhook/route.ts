@@ -1,4 +1,5 @@
-import { NextRequest, NextResponse } from "next/server";
+import { randomUUID } from "crypto";
+import { after, NextRequest, NextResponse } from "next/server";
 import { getSessionFromRequest, hasValidBridgeSecret } from "@/lib/auth";
 import { processIncomingMessage } from "@/lib/ira-brain";
 import { logger } from "@/lib/logger";
@@ -7,6 +8,29 @@ import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { dispatchWhatsAppMessage } from "@/lib/scheduler";
 import { IncomingWhatsAppMessage } from "@/lib/types";
 import { webhookMessageSchema } from "@/lib/validators";
+
+/**
+ * Serverless functions freeze after responding; `after()` keeps background memory
+ * extraction alive until it completes. Outside a request scope (scripts/tests) the task
+ * simply runs detached.
+ */
+function deferUntilAfterResponse(task: () => Promise<unknown>) {
+  const run = async () => {
+    try {
+      await task();
+    } catch (err) {
+      logger.warn("WebhookAPI", "Deferred brain task failed", { err: String(err) });
+    }
+  };
+  try {
+    after(run);
+  } catch (scopeErr) {
+    logger.info("WebhookAPI", "after() unavailable; running task detached", {
+      reason: String(scopeErr).slice(0, 80),
+    });
+    void run();
+  }
+}
 
 export async function POST(req: NextRequest) {
   try {
@@ -52,7 +76,7 @@ export async function POST(req: NextRequest) {
 
     const body = parsed.data;
     const incoming: IncomingWhatsAppMessage = {
-      messageId: body.messageId || `msg_${Date.now()}`,
+      messageId: body.messageId || `web_${randomUUID()}`,
       chatId: body.chatId,
       chatName: body.chatName || "WhatsApp Group",
       isGroup: body.isGroup ?? body.chatId.endsWith("@g.us"),
@@ -71,6 +95,7 @@ export async function POST(req: NextRequest) {
 
     const result = await processIncomingMessage(incoming, {
       mode: body.simulateOnly ? "display" : "whatsapp-socket",
+      defer: deferUntilAfterResponse,
     });
 
     if (!body.simulateOnly && result.triggered && result.replyText) {

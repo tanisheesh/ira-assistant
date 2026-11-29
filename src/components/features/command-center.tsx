@@ -83,7 +83,7 @@ export function CommandCenter({ initialAuthenticated, initialEmail = null }: Com
         ownerEmail={d.ownerEmail}
         isPaused={isPaused}
         isConnected={isConnected}
-        thinking={d.thinking}
+        thinking={d.iraChat.thinking}
         allChatsCount={allChats.length}
         pendingRemindersCount={pendingReminders.length}
       />
@@ -146,12 +146,14 @@ export function CommandCenter({ initialAuthenticated, initialEmail = null }: Com
 
           {section === "ira" ? (
             <IraChatTab
-              messages={d.iraMessages}
-              loading={d.iraChatLoading}
-              thinking={d.thinking}
+              messages={d.iraChat.messages}
+              status={d.iraChat.status}
+              thinking={d.iraChat.thinking}
               isConnected={isConnected}
               modelName={d.data?.config?.groqModel}
-              onSendMessage={d.handleAskIra}
+              onSendMessage={(prompt) => d.iraChat.send(prompt)}
+              onRetryMessage={d.iraChat.retry}
+              onReload={() => void d.iraChat.reload()}
               onClearChat={() =>
                 setDialogConfig({
                   mode: "confirm",

@@ -1,19 +1,37 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { Send, Trash2 } from "lucide-react";
-import { IraChatMessage } from "@/hooks/use-dashboard";
+import { RotateCcw, Send, Trash2 } from "lucide-react";
+import { IraChatMessage, IraChatStatus } from "@/hooks/use-ira-chat";
 import { EmptyState } from "../ui/empty-state";
+import { ErrorBanner } from "../ui/error-banner";
 import { renderMessageBody } from "./formatters";
 
 interface IraChatTabProps {
   messages: IraChatMessage[];
-  loading: boolean;
+  status: IraChatStatus;
   thinking: boolean;
   isConnected: boolean;
   modelName?: string;
   onSendMessage: (prompt: string) => Promise<void>;
+  onRetryMessage: (messageId: string) => void;
+  onReload: () => void;
   onClearChat: () => void;
+}
+
+function ThreadSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="Loading conversation" className="space-y-4 py-2">
+      {[62, 78, 48, 70].map((w, i) => (
+        <div key={i} className={`flex ${i % 2 === 0 ? "justify-end" : "justify-start"}`}>
+          <div
+            className="h-12 rounded-lg bg-[#141417] border border-white/[0.06] animate-pulse"
+            style={{ width: `${w}%` }}
+          />
+        </div>
+      ))}
+    </div>
+  );
 }
 
 const QUICK_COMMANDS = ["status", "morning brief", "list tasks", "hisaab"];
@@ -30,19 +48,22 @@ function stripInternalAssistantFooter(text: string): string {
 
 export function IraChatTab({
   messages,
-  loading,
+  status,
   thinking,
   isConnected,
   modelName,
   onSendMessage,
+  onRetryMessage,
+  onReload,
   onClearChat,
 }: IraChatTabProps) {
   const [input, setInput] = useState("");
   const endRef = useRef<HTMLDivElement | null>(null);
+  const lastMessageId = messages[messages.length - 1]?.id;
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
-  }, [messages.length, thinking]);
+  }, [lastMessageId, thinking]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -98,10 +119,10 @@ export function IraChatTab({
 
       {/* Persistent Chat Thread */}
       <div className="flex-1 px-4 sm:px-6 pt-5 pb-10 space-y-4 max-w-4xl w-full mx-auto">
-        {loading && messages.length === 0 ? (
-          <div className="py-12 text-center font-mono text-xs text-[#8B8A84]">
-            Loading conversation...
-          </div>
+        {status === "error" && messages.length === 0 ? (
+          <ErrorBanner message="Couldn't load your chat with Ira." onRetry={onReload} />
+        ) : status === "loading" && messages.length === 0 ? (
+          <ThreadSkeleton />
         ) : messages.length === 0 ? (
           <EmptyState
             title="Private space to talk directly with Ira"
@@ -109,7 +130,7 @@ export function IraChatTab({
             codeHint="status"
           />
         ) : (
-          messages.map((m, idx) => {
+          messages.map((m) => {
             const isIra = Boolean(m.isAssistantReply);
             const timeLabel = new Date(m.timestamp).toLocaleTimeString([], {
               hour: "2-digit",
@@ -118,21 +139,39 @@ export function IraChatTab({
 
             if (!isIra) {
               return (
-                <div key={m.id || idx} className="flex justify-end">
-                  <div className="max-w-[85%] sm:max-w-[75%] rounded-lg rounded-tr-sm border border-[#E8925A]/25 bg-[#191614] px-3.5 py-2.5 space-y-1">
+                <div key={m.id} className="flex flex-col items-end gap-1">
+                  <div
+                    className={`max-w-[85%] sm:max-w-[75%] rounded-lg rounded-tr-sm border px-3.5 py-2.5 space-y-1 ${
+                      m.status === "failed"
+                        ? "border-rose-500/40 bg-rose-500/[0.06]"
+                        : "border-[#E8925A]/25 bg-[#191614]"
+                    }`}
+                  >
                     <p className="text-[13px] text-[#F5F4F0] leading-relaxed break-words whitespace-pre-wrap">
                       {cleanOwnerDisplayText(m.text)}
                     </p>
                     <div className="text-right font-mono text-[10px] tabular-nums text-[#8B8A84]">
+                      {m.status === "pending" ? "sending · " : ""}
                       {timeLabel}
                     </div>
                   </div>
+                  {m.status === "failed" ? (
+                    <button
+                      type="button"
+                      onClick={() => onRetryMessage(m.id)}
+                      disabled={thinking}
+                      className="inline-flex items-center gap-1 font-mono text-[10px] text-rose-200 hover:text-white rounded px-1.5 py-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#E8925A] cursor-pointer disabled:opacity-40"
+                    >
+                      <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                      Not delivered · Retry
+                    </button>
+                  ) : null}
                 </div>
               );
             }
 
             return (
-              <div key={m.id || idx} className="flex items-start gap-2.5">
+              <div key={m.id} className="flex items-start gap-2.5">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src="/ira-companion.webp"

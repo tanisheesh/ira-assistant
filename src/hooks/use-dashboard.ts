@@ -2,23 +2,18 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { DashboardState } from "@/components/features/dashboard-types";
+import { readJsonSafely } from "@/lib/ira-chat-merge";
+import { useChatDrawer } from "./use-chat-drawer";
+import { useDashboardActions } from "./use-dashboard-actions";
+import { useIraChat } from "./use-ira-chat";
 
-export interface IraChatMessage {
-  id: string;
-  senderName: string;
-  text: string;
-  timestamp: string;
-  fromMe: boolean;
-  isAssistantReply?: boolean;
-  latencyMs?: number;
-}
+export type { DrawerMessage } from "./use-chat-drawer";
+export type { IraChatMessage } from "./use-ira-chat";
 
-export interface DrawerMessage {
-  senderName: string;
-  text: string;
-  timestamp: string;
-  fromMe: boolean;
-}
+/** Full snapshot poll (~16 Redis commands) — kept slow to respect the Upstash budget. */
+const SNAPSHOT_POLL_MS = 15_000;
+/** Lightweight connection-status poll while a QR scan is in progress (~2 commands). */
+const QR_STATUS_POLL_MS = 2_000;
 
 export function useDashboard(initial?: {
   initialAuthenticated?: boolean;
@@ -31,27 +26,9 @@ export function useDashboard(initial?: {
   const [ownerEmail, setOwnerEmail] = useState<string | null>(initial?.initialEmail ?? null);
   const [data, setData] = useState<DashboardState | null>(null);
   const [fetchError, setFetchError] = useState<string | null>(null);
-
   const [voiceDraft, setVoiceDraft] = useState("");
   const [voiceDirty, setVoiceDirty] = useState(false);
-  const [thinking, setThinking] = useState(false);
-  const [iraMessages, setIraMessages] = useState<IraChatMessage[]>([]);
-  const [iraChatLoading, setIraChatLoading] = useState(false);
-  const [firingId, setFiringId] = useState<string | null>(null);
-  const [syncBusy, setSyncBusy] = useState(false);
-  const [syncNotice, setSyncNotice] = useState<string | null>(null);
-  const [txtUploading, setTxtUploading] = useState(false);
-  const [contactsSyncing, setContactsSyncing] = useState(false);
-  const [contactsNotice, setContactsNotice] = useState<string | null>(null);
-  const [compacting, setCompacting] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
   const [awaitingQr, setAwaitingQr] = useState(false);
-
-  const [drawerChatId, setDrawerChatId] = useState<string | null>(null);
-  const [drawerMessages, setDrawerMessages] = useState<DrawerMessage[]>([]);
-  const [drawerDossierDraft, setDrawerDossierDraft] = useState("");
-  const [drawerRelationshipDraft, setDrawerRelationshipDraft] = useState("");
-  const [drawerLoading, setDrawerLoading] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -71,43 +48,55 @@ export function useDashboard(initial?: {
         setAuthenticated(false);
         return;
       }
-      if (!res.ok) {
+      const json = await readJsonSafely<DashboardState & { ok?: boolean }>(res);
+      if (!res.ok || !json?.ok) {
         setFetchError(`Dashboard sync returned HTTP ${res.status}.`);
         return;
       }
-      const json = (await res.json()) as DashboardState & { ok?: boolean };
-      if (json.ok) {
-        setData(json);
-        setFetchError(null);
-        if (json.workerStatus?.state === "connected") {
-          setAwaitingQr(false);
-        }
-        if (json.ownerEmail) setOwnerEmail(json.ownerEmail);
-        setVoiceDraft((prev) => {
-          if (voiceDirty) return prev;
-          return json.persona?.voiceDna ?? prev;
-        });
-      }
-    } catch {
-      setFetchError("Could not sync dashboard state. Check your connection.");
+      setData(json);
+      setFetchError(null);
+      if (json.workerStatus?.state === "connected") setAwaitingQr(false);
+      if (json.ownerEmail) setOwnerEmail(json.ownerEmail);
+      setVoiceDraft((prev) => (voiceDirty ? prev : (json.persona?.voiceDna ?? prev)));
+    } catch (err) {
+      setFetchError(`Could not sync dashboard state (${String(err).slice(0, 60)}).`);
     }
   }, [voiceDirty]);
+
+  const fetchConnectionStatus = useCallback(async () => {
+    try {
+      const res = await fetch("/api/dashboard?view=status", { cache: "no-store" });
+      const json = await readJsonSafely<{
+        ok?: boolean;
+        workerStatus?: DashboardState["workerStatus"];
+        historySync?: DashboardState["historySync"];
+      }>(res);
+      if (!res.ok || !json?.ok || !json.workerStatus) return;
+      const { workerStatus, historySync } = json;
+      if (workerStatus.state === "connected") {
+        setAwaitingQr(false);
+        void fetchDashboard();
+      }
+      setData((prev) =>
+        prev ? { ...prev, workerStatus, historySync: historySync || prev.historySync } : prev
+      );
+    } catch (err) {
+      setFetchError(`Could not refresh WhatsApp status (${String(err).slice(0, 60)}).`);
+    }
+  }, [fetchDashboard]);
 
   useEffect(() => {
     if (hasServerAuth) return;
     const check = async () => {
       try {
         const res = await fetch("/api/auth/me", { cache: "no-store" });
-        const json = (await res.json()) as {
-          authenticated?: boolean;
-          email?: string;
-        };
-        if (json.authenticated) {
+        const json = await readJsonSafely<{ authenticated?: boolean; email?: string }>(res);
+        if (json?.authenticated) {
           setAuthenticated(true);
           setOwnerEmail(json.email || null);
         }
-      } catch {
-        setFetchError("Unable to verify session status.");
+      } catch (err) {
+        setFetchError(`Unable to verify session status (${String(err).slice(0, 60)}).`);
       } finally {
         setAuthChecking(false);
       }
@@ -117,81 +106,29 @@ export function useDashboard(initial?: {
 
   const workerState = data?.workerStatus?.state;
   const isFastQrPolling = awaitingQr || workerState === "connecting" || workerState === "qr_ready";
-  const isIraTabActive = initial?.activeSection === "ira";
-
-  const fetchIraChatHistory = useCallback(async (showSpinner = false) => {
-    if (showSpinner) setIraChatLoading(true);
-    try {
-      const res = await fetch("/api/dashboard?chatHistory=web_console%40local", {
-        cache: "no-store",
-      });
-      if (!res.ok) return;
-      const json = (await res.json()) as {
-        messages?: Array<{
-          messageId?: string;
-          senderName: string;
-          text: string;
-          timestamp: string;
-          fromMe: boolean;
-          isAssistantReply?: boolean;
-        }>;
-      };
-      const loaded = (json.messages || []).map((m, idx) => ({
-        id: m.messageId || `hist_${idx}_${m.timestamp}`,
-        senderName: m.senderName,
-        text: m.text,
-        timestamp: m.timestamp,
-        fromMe: m.fromMe,
-        isAssistantReply:
-          Boolean(m.isAssistantReply) ||
-          /\(ira\)$/i.test(m.senderName.trim()) ||
-          m.text.includes("> Message from"),
-      }));
-      setIraMessages(loaded);
-    } catch {
-      // ignore transient network errors
-    } finally {
-      setIraChatLoading(false);
-    }
-  }, []);
 
   useEffect(() => {
     if (!authenticated) return;
-    const initialTimer = setTimeout(() => {
-      void fetchDashboard();
-      if (isIraTabActive) void fetchIraChatHistory();
-    }, 0);
-
-    // Fast 2s polling while scanning QR; responsive 5s live polling when visible (pauses 100% when tab is hidden!)
-    const pollMs = isFastQrPolling ? 2_000 : 5_000;
-    const interval = setInterval(() => {
-      if (typeof document === "undefined" || !document.hidden) {
-        void fetchDashboard();
-        if (isIraTabActive && !thinking) void fetchIraChatHistory();
-      }
-    }, pollMs);
-
+    const initialTimer = setTimeout(() => void fetchDashboard(), 0);
+    const snapshotTimer = setInterval(() => {
+      if (!document.hidden) void fetchDashboard();
+    }, SNAPSHOT_POLL_MS);
+    const statusTimer = isFastQrPolling
+      ? setInterval(() => {
+          if (!document.hidden) void fetchConnectionStatus();
+        }, QR_STATUS_POLL_MS)
+      : null;
     const onVisibilityChange = () => {
-      if (!document.hidden) {
-        void fetchDashboard();
-        if (isIraTabActive) void fetchIraChatHistory();
-      }
+      if (!document.hidden) void fetchDashboard();
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
-
     return () => {
       clearTimeout(initialTimer);
-      clearInterval(interval);
+      clearInterval(snapshotTimer);
+      if (statusTimer) clearInterval(statusTimer);
       document.removeEventListener("visibilitychange", onVisibilityChange);
     };
-  }, [
-    authenticated,
-    fetchDashboard,
-    fetchIraChatHistory,
-    isFastQrPolling,
-    isIraTabActive,
-    thinking,
-  ]);
+  }, [authenticated, fetchConnectionStatus, fetchDashboard, isFastQrPolling]);
 
   const patchDashboard = useCallback(
     async (type: string, extra: { id?: string; payload?: Record<string, unknown> } = {}) => {
@@ -206,8 +143,8 @@ export function useDashboard(initial?: {
           return;
         }
         await fetchDashboard();
-      } catch {
-        setFetchError("Network error while updating dashboard.");
+      } catch (err) {
+        setFetchError(`Network error while updating dashboard (${String(err).slice(0, 60)}).`);
       }
     },
     [fetchDashboard]
@@ -220,308 +157,30 @@ export function useDashboard(initial?: {
     setData(null);
   }, []);
 
-  const handleAskIra = useCallback(
-    async (prompt: string) => {
-      const cleaned = prompt.trim();
-      if (!cleaned || thinking) return;
-      const ownerName = data?.config?.ownerName || "Tanish";
-      const optimisticId = `local_${Date.now()}`;
-      setIraMessages((prev) => [
-        ...prev,
-        {
-          id: optimisticId,
-          senderName: ownerName,
-          text: cleaned,
-          timestamp: new Date().toISOString(),
-          fromMe: true,
-          isAssistantReply: false,
-        },
-      ]);
-      setThinking(true);
-      try {
-        const res = await fetch("/api/webhook", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            chatId: "web_console@local",
-            chatName: "Private Command",
-            isGroup: false,
-            senderName: ownerName,
-            fromMe: true,
-            text: /^ira\b/i.test(cleaned) ? cleaned : `Ira ${cleaned}`,
-            simulateOnly: true,
-          }),
-        });
-        const json = (await res.json()) as {
-          ok?: boolean;
-          error?: string;
-          replyText?: string;
-          latencyMs?: number;
-        };
-        if (!res.ok) {
-          showToast(json.error || "Ira could not reply right now");
-        } else if (json.replyText) {
-          setIraMessages((prev) => [
-            ...prev,
-            {
-              id: `ira_${Date.now()}`,
-              senderName: `${ownerName} (Ira)`,
-              text: json.replyText || "",
-              timestamp: new Date().toISOString(),
-              fromMe: true,
-              isAssistantReply: true,
-              latencyMs: json.latencyMs,
-            },
-          ]);
-        }
-        await Promise.all([fetchDashboard(), fetchIraChatHistory()]);
-      } catch {
-        showToast("Connection error while talking to Ira");
-      } finally {
-        setThinking(false);
-      }
-    },
-    [data?.config?.ownerName, fetchDashboard, fetchIraChatHistory, showToast, thinking]
-  );
+  const iraChat = useIraChat({
+    active: authenticated && initial?.activeSection === "ira",
+    ownerName: data?.config?.ownerName || "Tanish",
+    onError: showToast,
+  });
+  const { reset: resetIraChat, reload: reloadIraChat } = iraChat;
 
   const clearIraChat = useCallback(async () => {
     await patchDashboard("purge_chat", {
       payload: { chatId: "web_console@local", mode: "delete" },
     });
-    setIraMessages([]);
+    resetIraChat();
+    void reloadIraChat();
     showToast("Cleared private chat with Ira");
-  }, [patchDashboard, showToast]);
+  }, [patchDashboard, reloadIraChat, resetIraChat, showToast]);
 
-  const handleFireReminder = useCallback(
-    async (reminderId: string) => {
-      setFiringId(reminderId);
-      try {
-        await fetch("/api/remind", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ reminderId }),
-        });
-        await fetchDashboard();
-      } finally {
-        setFiringId(null);
-      }
-    },
-    [fetchDashboard]
-  );
-
-  const executeFullHistorySync = useCallback(async () => {
-    setSyncBusy(true);
-    setAwaitingQr(true);
-    setSyncNotice(null);
-    try {
-      const res = await fetch("/api/dashboard", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type: "start_full_history_sync" }),
-      });
-      const json = (await res.json()) as { message?: string };
-      const notice = json.message || "Generating fresh WhatsApp QR code...";
-      setSyncNotice(notice);
-      showToast(notice);
-      await fetchDashboard();
-    } catch {
-      setAwaitingQr(false);
-      setSyncNotice("Could not reach worker. Try again.");
-      showToast("Could not reach worker");
-    } finally {
-      setSyncBusy(false);
-    }
-  }, [fetchDashboard, showToast]);
-
-  const executeDisconnectWhatsApp = useCallback(async () => {
-    setSyncBusy(true);
-    setAwaitingQr(false);
-    try {
-      const res = await fetch("/api/dashboard", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type: "disconnect_whatsapp" }),
-      });
-      const json = (await res.json()) as { ok?: boolean; message?: string; error?: string };
-      showToast(
-        json.ok
-          ? json.message || "WhatsApp disconnected"
-          : json.error || "Could not disconnect WhatsApp"
-      );
-      await fetchDashboard();
-    } catch {
-      showToast("Could not reach WhatsApp worker");
-    } finally {
-      setSyncBusy(false);
-    }
-  }, [fetchDashboard, showToast]);
-
-  const handleManualRefresh = useCallback(async () => {
-    if (refreshing) return;
-    setRefreshing(true);
-    try {
-      await Promise.all([fetchDashboard(), fetchIraChatHistory()]);
-      showToast("Synced with Ira");
-    } finally {
-      setRefreshing(false);
-    }
-  }, [fetchDashboard, fetchIraChatHistory, refreshing, showToast]);
-
-  const handleUploadTxtExport = useCallback(
-    async (file: File) => {
-      setTxtUploading(true);
-      setSyncNotice(null);
-      try {
-        const rawText = await file.text();
-        const chatName = file.name
-          .replace(/^WhatsApp Chat with /i, "")
-          .replace(/\.txt$/i, "")
-          .trim();
-        const res = await fetch("/api/dashboard", {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            type: "import_chat_txt",
-            payload: { chatName, rawText, isGroup: true },
-          }),
-        });
-        const json = (await res.json()) as {
-          ok?: boolean;
-          messagesImported?: number;
-          memoriesExtracted?: number;
-          error?: string;
-        };
-        setSyncNotice(
-          json.ok
-            ? `Imported ${json.messagesImported} messages from "${chatName}" and extracted ${json.memoriesExtracted} memories.`
-            : json.error || "Import failed."
-        );
-        await fetchDashboard();
-      } finally {
-        setTxtUploading(false);
-      }
-    },
-    [fetchDashboard]
-  );
-
-  const handleSyncContacts = useCallback(async () => {
-    if (contactsSyncing) return;
-    setContactsSyncing(true);
-    setContactsNotice(null);
-    try {
-      const res = await fetch("/api/dashboard", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type: "sync_contacts" }),
-      });
-      const json = (await res.json()) as {
-        ok?: boolean;
-        savedPhonebookNames?: number;
-        chatsHealed?: number;
-        error?: string;
-      };
-      const notice = json.ok
-        ? `Synced ${json.savedPhonebookNames} saved contacts · healed ${json.chatsHealed} chats.`
-        : json.error || "Contact sync failed.";
-      setContactsNotice(notice);
-      showToast(notice);
-      await fetchDashboard();
-    } finally {
-      setContactsSyncing(false);
-    }
-  }, [contactsSyncing, fetchDashboard, showToast]);
-
-  const handleCompactMemories = useCallback(async () => {
-    if (compacting) return;
-    setCompacting(true);
-    try {
-      const res = await fetch("/api/dashboard", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type: "compact_memories" }),
-      });
-      const json = (await res.json()) as {
-        ok?: boolean;
-        removed?: number;
-        before?: number;
-        after?: number;
-      };
-      if (json.ok) {
-        setSyncNotice(
-          `Compacted memories: removed ${json.removed} duplicates (${json.before} → ${json.after}).`
-        );
-      }
-      await fetchDashboard();
-    } finally {
-      setCompacting(false);
-    }
-  }, [compacting, fetchDashboard]);
-
-  const openChatDrawer = useCallback(
-    async (chatId: string, existingDossier?: string, existingRelationship?: string) => {
-      setDrawerChatId(chatId);
-      setDrawerDossierDraft(existingDossier || "");
-      setDrawerRelationshipDraft(existingRelationship || "");
-      setDrawerLoading(true);
-      setDrawerMessages([]);
-      try {
-        const res = await fetch(`/api/dashboard?chatHistory=${encodeURIComponent(chatId)}`, {
-          cache: "no-store",
-        });
-        const json = (await res.json()) as {
-          ok?: boolean;
-          messages?: DrawerMessage[];
-          meta?: { historySummary?: string; relationshipHint?: string };
-        };
-        if (json.ok) {
-          setDrawerMessages(json.messages || []);
-          if (json.meta?.historySummary !== undefined) {
-            setDrawerDossierDraft(json.meta.historySummary);
-          }
-          if (json.meta?.relationshipHint !== undefined) {
-            setDrawerRelationshipDraft(json.meta.relationshipHint);
-          }
-        }
-      } finally {
-        setDrawerLoading(false);
-      }
-    },
-    []
-  );
-
-  const saveDrawerDossier = useCallback(async () => {
-    if (!drawerChatId) return;
-    await patchDashboard("update_dossier", {
-      payload: {
-        chatId: drawerChatId,
-        historySummary: drawerDossierDraft,
-        relationshipHint: drawerRelationshipDraft,
-      },
-    });
-    showToast("Chat context & dossier saved");
-  }, [drawerChatId, drawerDossierDraft, drawerRelationshipDraft, patchDashboard, showToast]);
-
-  const handleExportBackup = useCallback(async () => {
-    try {
-      const res = await fetch("/api/dashboard?export=backup", { cache: "no-store" });
-      if (!res.ok) {
-        setFetchError("Could not export backup.");
-        return;
-      }
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `ira-backup-${new Date().toISOString().slice(0, 10)}.json`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-      showToast("Backup exported");
-    } catch {
-      setFetchError("Backup export failed.");
-    }
-  }, [showToast]);
+  const drawer = useChatDrawer({ patchDashboard, showToast, onError: showToast });
+  const actions = useDashboardActions({
+    fetchDashboard,
+    reloadIraChat,
+    showToast,
+    setFetchError,
+    setAwaitingQr,
+  });
 
   return {
     authChecking,
@@ -532,47 +191,19 @@ export function useDashboard(initial?: {
     data,
     fetchError,
     fetchDashboard,
-    refreshing,
-    handleManualRefresh,
     patchDashboard,
     handleLogout,
     voiceDraft,
     setVoiceDraft,
     voiceDirty,
     setVoiceDirty,
-    thinking,
-    iraMessages,
-    iraChatLoading,
-    fetchIraChatHistory,
-    handleAskIra,
+    iraChat,
     clearIraChat,
-    firingId,
-    handleFireReminder,
-    syncBusy,
     awaitingQr,
-    syncNotice,
-    executeFullHistorySync,
-    executeDisconnectWhatsApp,
-    txtUploading,
-    handleUploadTxtExport,
-    contactsSyncing,
-    contactsNotice,
-    handleSyncContacts,
-    compacting,
-    handleCompactMemories,
-    drawerChatId,
-    setDrawerChatId,
-    drawerMessages,
-    drawerDossierDraft,
-    setDrawerDossierDraft,
-    drawerRelationshipDraft,
-    setDrawerRelationshipDraft,
-    drawerLoading,
-    openChatDrawer,
-    saveDrawerDossier,
     toastMessage,
     setToastMessage,
     showToast,
-    handleExportBackup,
+    ...actions,
+    ...drawer,
   };
 }

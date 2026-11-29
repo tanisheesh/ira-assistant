@@ -1,3 +1,4 @@
+import { runWithAiDeadline } from "./ai/deadline";
 import { executeBrainToolAction } from "./brain/action-handlers";
 import {
   buildIncomingHistoryEntry,
@@ -24,15 +25,43 @@ import {
   getOwnerName,
   isAssistantOwnOutput,
 } from "./mentions";
-import { appendChatHistory, flushDirtyChatHistories, getAssistantSettings } from "./store";
+import { logger } from "./logger";
+import { appendChatHistory, getAssistantSettings, isWorkerProcess } from "./store";
 import { IncomingWhatsAppMessage, IraProcessResult, ScheduledReminder } from "./types";
 
 export { buildNativeConversationTurns, formatRelativeTimeTag, getCurrentTimezoneContext };
 
+export type BackgroundTaskRunner = (task: () => Promise<unknown>) => void;
+
+/** Default background runner: fire-and-forget with logged (never silent) failures. */
+const runDetached: BackgroundTaskRunner = (task) => {
+  task().catch((err: unknown) =>
+    logger.warn("IraBrain", "Background task failed", { err: String(err) })
+  );
+};
+
+export interface ProcessMessageOptions {
+  mode?: "whatsapp-socket" | "display";
+  defer?: BackgroundTaskRunner;
+}
+
+/** Total LLM budget per message: serverless must finish well inside its 60s limit. */
+const SERVERLESS_BRAIN_BUDGET_MS = 45_000;
+const WORKER_BRAIN_BUDGET_MS = 90_000;
+
 export async function processIncomingMessage(
   msg: IncomingWhatsAppMessage,
-  options: { mode?: "whatsapp-socket" | "display" } = {}
+  options: ProcessMessageOptions = {}
 ): Promise<IraProcessResult> {
+  const budgetMs = isWorkerProcess() ? WORKER_BRAIN_BUDGET_MS : SERVERLESS_BRAIN_BUDGET_MS;
+  return runWithAiDeadline(Date.now() + budgetMs, () => processWithinBudget(msg, options));
+}
+
+async function processWithinBudget(
+  msg: IncomingWhatsAppMessage,
+  options: ProcessMessageOptions
+): Promise<IraProcessResult> {
+  const defer = options.defer || runDetached;
   const startTime = Date.now();
   const assistantName = getAssistantName();
   const ownerName = getOwnerName();
@@ -79,7 +108,6 @@ export async function processIncomingMessage(
   if (settings.paused && !/\b(resume|wake|unmute|start|chalu)\b/i.test(effectiveCommand)) {
     return { triggered: false, paused: true };
   }
-  void flushDirtyChatHistories([msg.chatId]);
 
   // 6. Gather Chat Context & Try Deterministic Fast Paths
   const tzContext = getCurrentTimezoneContext();
@@ -248,7 +276,8 @@ export async function processIncomingMessage(
   );
   const latencyMs = Date.now() - startTime;
 
-  await persistBrainReply({
+  const anchorMessageId = replyToQuotedTarget ? msg.quotedStanzaId : undefined;
+  const persisted = await persistBrainReply({
     msg,
     action: decision.action,
     resolvedChatName: ctx.resolvedChatName,
@@ -259,6 +288,7 @@ export async function processIncomingMessage(
     formattedDisplayText: formattedDisplay.text,
     finalDisplayReply,
     triggerTimestampIso,
+    anchorMessageId,
     modelUsed,
     latencyMs,
   });
@@ -273,12 +303,14 @@ export async function processIncomingMessage(
       "admin_help",
     ].includes(decision.action)
   ) {
-    void extractMemoriesInBackground({
-      chatId: msg.chatId,
-      chatName: ctx.resolvedChatName,
-      commandText: ctx.cleanHumanCommand || rawInputText,
-      recentChat: ctx.recentChat,
-    });
+    defer(() =>
+      extractMemoriesInBackground({
+        chatId: msg.chatId,
+        chatName: ctx.resolvedChatName,
+        commandText: ctx.cleanHumanCommand || rawInputText,
+        recentChat: ctx.recentChat,
+      })
+    );
   }
 
   return {
@@ -291,5 +323,9 @@ export async function processIncomingMessage(
     shouldQuoteOriginal,
     replyToQuotedTarget,
     latencyMs,
+    triggerHistoryId: msg.messageId,
+    replyHistoryId: persisted.replyHistoryId,
+    replyDisplayText: persisted.replyDisplayText,
+    anchorMessageId,
   };
 }

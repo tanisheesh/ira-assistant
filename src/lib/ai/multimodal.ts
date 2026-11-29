@@ -1,5 +1,6 @@
 import { logger } from "../logger";
 import { reservePaidCallSlot } from "./budget";
+import { getAiRequestTimeoutMs } from "./deadline";
 
 const PROVIDER_COOLDOWN_MS = 15 * 60_000;
 let visionGeminiCooldownUntil = 0;
@@ -114,7 +115,7 @@ export async function analyzeImageWithVision(params: {
               },
             ],
           }),
-          signal: AbortSignal.timeout(20_000),
+          signal: AbortSignal.timeout(getAiRequestTimeoutMs(20_000) ?? 1),
         });
         if (res.ok) {
           const data = (await res.json()) as {
@@ -134,6 +135,8 @@ export async function analyzeImageWithVision(params: {
     if (allowed) {
       const apiKey = process.env.GEMINI_API_KEY!.trim();
       for (const model of getGeminiVisionModels()) {
+        const timeoutMs = getAiRequestTimeoutMs(18_000);
+        if (timeoutMs === null) break;
         try {
           const res = await fetch(
             `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
@@ -161,7 +164,7 @@ export async function analyzeImageWithVision(params: {
                 ],
                 generationConfig: { temperature: 0.4, maxOutputTokens: 500 },
               }),
-              signal: AbortSignal.timeout(18_000),
+              signal: AbortSignal.timeout(timeoutMs),
             }
           );
           if (res.status === 402 || res.status === 403) {
@@ -221,7 +224,7 @@ export async function analyzeImageWithVision(params: {
               },
             ],
           }),
-          signal: AbortSignal.timeout(18_000),
+          signal: AbortSignal.timeout(getAiRequestTimeoutMs(18_000) ?? 1),
         });
         if (!res.ok) continue;
         const data = (await res.json()) as {

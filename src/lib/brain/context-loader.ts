@@ -5,6 +5,7 @@ import {
   getBareIdFromJid,
   humanizeTextMentions,
   normalizeJid,
+  normalizeToWhatsAppMarkdown,
   parseMentions,
 } from "../mentions";
 import { captureOwnerStyleSample, detectGroupVibe } from "../persona";
@@ -255,6 +256,11 @@ export async function resolveOwnerWakeCommand(params: {
   return { triggered: false, effectiveCommand: "", bareInvocation: false };
 }
 
+/** Stable history id under which Ira's reply to a trigger message is stored. */
+export function buildReplyHistoryId(triggerMessageId: string): string {
+  return `${triggerMessageId}:reply`;
+}
+
 export async function persistBrainReply(params: {
   msg: IncomingWhatsAppMessage;
   action: string;
@@ -266,18 +272,24 @@ export async function persistBrainReply(params: {
   formattedDisplayText: string;
   finalDisplayReply: string;
   triggerTimestampIso: string;
+  anchorMessageId?: string;
   modelUsed?: string;
   latencyMs: number;
-}): Promise<void> {
+}): Promise<{ replyHistoryId: string; replyDisplayText: string }> {
+  const replyHistoryId = buildReplyHistoryId(params.msg.messageId);
+  const replyDisplayText = normalizeToWhatsAppMarkdown(params.formattedDisplayText);
   await Promise.all([
     appendChatHistory(
       params.msg.chatId,
       {
+        messageId: replyHistoryId,
         senderName: `${params.ownerName} (${params.assistantName})`,
         senderJid: params.msg.senderJid,
-        text: params.formattedDisplayText,
+        text: replyDisplayText,
         timestamp: new Date().toISOString(),
         triggerTimestamp: params.triggerTimestampIso,
+        triggerMessageId: params.msg.messageId,
+        ...(params.anchorMessageId ? { quotedMessageId: params.anchorMessageId } : {}),
         fromMe: true,
         isAssistantReply: true,
       },
@@ -296,4 +308,5 @@ export async function persistBrainReply(params: {
       latencyMs: params.latencyMs,
     }),
   ]);
+  return { replyHistoryId, replyDisplayText };
 }

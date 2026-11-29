@@ -1025,6 +1025,7 @@ async function startWhatsAppWorker() {
             text: result.replyText,
             mentions: result.mentions,
             quotedMsg: anchorQuoteMsg,
+            historyId: result.replyHistoryId,
             bypassPauseCheck:
               result.actionTaken === "pause_assistant" || result.actionTaken === "resume_assistant",
           });

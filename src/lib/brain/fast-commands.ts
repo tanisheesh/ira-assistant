@@ -5,7 +5,7 @@ import {
   getTechTeamChatId,
   isGitHubAllowedInChat,
 } from "../github-pr";
-import { appendAssistantSignature } from "../mentions";
+import { appendAssistantSignature, normalizeToWhatsAppMarkdown } from "../mentions";
 import { buildPersonaPromptSection, GroupVibe } from "../persona";
 import { dispatchWhatsAppMessage } from "../scheduler";
 import {
@@ -30,6 +30,7 @@ import {
   MentionedUser,
   PersonaProfile,
 } from "../types";
+import { buildReplyHistoryId } from "./context-loader";
 
 export interface FastCommandContext {
   msg: IncomingWhatsAppMessage;
@@ -61,17 +62,21 @@ async function finalizeFastReply(
   }
 ): Promise<IraProcessResult> {
   const finalReply = appendAssistantSignature(params.rawReply, ctx.assistantName, ctx.ownerName);
+  const replyDisplayText = normalizeToWhatsAppMarkdown(params.rawReply);
+  const replyHistoryId = params.skipHistory ? undefined : buildReplyHistoryId(ctx.msg.messageId);
   const latencyMs = Date.now() - ctx.startTime;
 
-  if (!params.skipHistory) {
+  if (replyHistoryId) {
     await appendChatHistory(
       ctx.msg.chatId,
       {
+        messageId: replyHistoryId,
         senderName: `${ctx.ownerName} (${ctx.assistantName})`,
         senderJid: ctx.msg.senderJid,
-        text: params.rawReply,
+        text: replyDisplayText,
         timestamp: new Date().toISOString(),
         triggerTimestamp: new Date(ctx.msg.timestamp || ctx.startTime).toISOString(),
+        triggerMessageId: ctx.msg.messageId,
         fromMe: true,
         isAssistantReply: true,
       },
@@ -97,6 +102,9 @@ async function finalizeFastReply(
     modelUsed: params.modelUsed,
     shouldQuoteOriginal: params.shouldQuoteOriginal ?? false,
     latencyMs,
+    triggerHistoryId: ctx.msg.messageId,
+    replyHistoryId,
+    replyDisplayText,
   };
 }
 
@@ -225,13 +233,11 @@ export async function tryHandleFastCommand(
         latencyMs: Date.now() - ctx.startTime,
       });
 
-      return {
-        triggered: true,
-        replyText: appendAssistantSignature(confirm, assistantName, ownerName),
-        mentions: [],
+      return finalizeFastReply(ctx, {
+        rawReply: confirm,
         actionTaken: "github_prs",
-        latencyMs: Date.now() - ctx.startTime,
-      };
+        logType: "github",
+      });
     }
 
     return finalizeFastReply(ctx, {
