@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Download, LogOut, Pause, Play } from "lucide-react";
+import { Clock, Download, LogOut, Pause, Play } from "lucide-react";
 import { DashboardState } from "./dashboard-types";
 import { PushNotificationsCard } from "./push-notifications-card";
 
@@ -238,13 +238,29 @@ export function SetupTab({
               <label htmlFor="morning-brief-time" className="font-mono text-[11px] text-[#8B8A84]">
                 Time (IST):
               </label>
-              <input
-                id="morning-brief-time"
-                type="time"
-                value={effectiveBriefTime}
-                onChange={(e) => setBriefTimeDraft(e.target.value)}
-                className="h-9 sm:h-8 rounded-md bg-[#141417] border border-white/[0.1] px-2.5 text-base sm:text-xs font-mono text-[#F5F4F0]"
-              />
+              <div className="relative h-9 sm:h-8 min-w-[116px] rounded-md bg-[#141417] border border-white/[0.1] focus-within:border-[#E8925A] px-2.5 flex items-center justify-between gap-2">
+                <span aria-hidden="true" className="text-xs font-mono tabular-nums text-[#F5F4F0]">
+                  {effectiveBriefTime}
+                </span>
+                <Clock className="h-3.5 w-3.5 text-[#E8925A] shrink-0" aria-hidden="true" />
+                <input
+                  id="morning-brief-time"
+                  data-no-focus-ring="true"
+                  type="time"
+                  value={effectiveBriefTime}
+                  onChange={(e) => setBriefTimeDraft(e.target.value)}
+                  onClick={(e) => {
+                    try {
+                      if (typeof e.currentTarget.showPicker === "function") {
+                        e.currentTarget.showPicker();
+                      }
+                    } catch {
+                      // Fallback to default browser behavior
+                    }
+                  }}
+                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                />
+              </div>
               {briefTimeDraft && briefTimeDraft !== currentBriefTime ? (
                 <button
                   type="button"
