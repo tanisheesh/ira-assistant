@@ -48,7 +48,7 @@ export function defaultReceiveHealthConfig(): ReceiveHealthConfig {
     silenceMs: Math.max(1, Number.isFinite(silenceMinutes) ? silenceMinutes : 45) * 60_000,
     failureWindowMs: 10 * 60_000,
     failureThreshold: 5,
-    pendingTimeoutMs: 3 * 60_000,
+    pendingTimeoutMs: 10 * 60_000,
     activeStartHour: 8,
     activeEndHour: 1,
     timezone: process.env.TIMEZONE || "Asia/Kolkata",
@@ -138,7 +138,7 @@ export function isWithinActiveHours(now: number, cfg: ReceiveHealthConfig): bool
  * Decides whether the socket is deaf:
  * - decrypt_failures: ≥N undecryptable stubs and zero decoded messages in the failure window
  *   (counted only since the current connection opened)
- * - pending_sync_stuck: WhatsApp never confirmed the offline queue was delivered after connect
+ * - pending_sync_stuck: no offline-queue confirmation AND nothing decoded since connect
  * - silence: nothing decoded for the silence window during active hours (a fresh connection
  *   that has decoded nothing yet gets twice the window before being judged)
  */
@@ -156,7 +156,13 @@ export function evaluateReceiveHealth(
     return { healthy: false, reason: "decrypt_failures" };
   }
 
-  if (m.pendingNotificationsAt === null && now - m.connectedAt > cfg.pendingTimeoutMs) {
+  // Some sessions never get the "offline queue done" marker; a socket that decodes messages is
+  // not deaf, so the marker only matters while nothing at all has been decoded.
+  if (
+    m.pendingNotificationsAt === null &&
+    m.decodedSinceConnect === 0 &&
+    now - m.connectedAt > cfg.pendingTimeoutMs
+  ) {
     return { healthy: false, reason: "pending_sync_stuck" };
   }
 
