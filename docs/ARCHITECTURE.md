@@ -10,10 +10,10 @@
 | UI & Styling | Tailwind CSS · `lucide-react` · Wix Madefor Display + DM Mono | Dark-only obsidian tokens (`#09090B` / `#E8925A`), WCAG AA |
 | WhatsApp Runtime | `@whiskeysockets/baileys` · `tsx` · `pino` | Dedicated Render Web Service (`singapore`) · `1` instance |
 | Auth & Validation | Owner Email OTP (`nodemailer`) · HMAC-SHA256 cookies · Zod | Fail-closed `BRIDGE_SECRET` (`crypto.timingSafeEqual`) |
-| Persistence & Locks | Upstash Redis REST (Hash + KV + `SET NX EX` locks + `SCAN`) | Mumbai (`ap-south-1`), `6,000ms` per-request abort timeout |
+| Persistence & Locks | Upstash Redis REST (Hash + KV + Lua compare-and-swap + `SET NX EX` locks + `SCAN`) | Mumbai (`ap-south-1`), `6,000ms` per-request timeout; errors throw (never cached as empty) |
 | Cloud Scheduling | Upstash QStash (`*/10 * * * *` keep-alive + reminder callbacks) | Backup delivery alongside 5s worker reminder ticker |
-| AI & Multimodal | OpenRouter (Claude Haiku 4.5) · Groq (`gpt-oss-20b` / `120b`, Whisper) | Split-brain routing + Redis `45/day` paid call cap |
-| Testing & Security | Vitest · Playwright · `@axe-core/playwright` · CodeQL · Gitleaks | 68 unit/integration + 14 E2E/a11y checks in CI |
+| AI & Multimodal | OpenRouter (Claude Haiku 4.5) · optional Gemini · Groq (`gpt-oss-20b` / `120b`, Whisper) | Split-brain routing + Redis `45/day` paid call cap + per-message deadline budget |
+| Testing & Security | Vitest · Playwright · `@axe-core/playwright` · CodeQL · Gitleaks | 144 unit/integration + 18 E2E/a11y checks in CI |
 
 ---
 
@@ -43,13 +43,13 @@ src/
   components/
     ui/                     # Pure primitives (SiteFooter, ActionDialog, ToastBanner, ErrorBanner, EmptyState, DashboardSkeleton)
     features/               # Domain views (CommandCenter, OverviewTab, ChatsTab, RemindersTab, MemoryTab, SetupTab, LoginGate)
-  hooks/                    # use-dashboard.ts (15s visibility-aware polling, drawer, actions, backup export)
+  hooks/                    # use-dashboard (15s snapshot / 2s QR status), use-ira-chat (4s id-merged history), use-chat-drawer, use-dashboard-actions
   lib/
     ai/                     # budget.ts (Redis 45/day cap), multimodal.ts (Whisper + Vision)
-    brain/                  # context-loader, transcript, thread-resolver, fast-commands, router, conversational-writer, self-knowledge, quality-guard, schemas, action-handlers
-    store/                  # redis-core.ts (REST + locks + settings), chats-store.ts (Hash + ring buffers + Zero-Trace purge)
+    brain/                  # thread-resolver + thread/ (quote-chain, topic-match, nudge, topic-segmenter), writer-prompt, conversational-writer, router, fast-commands/fast-github, tools/, reply-pipeline, finalize-reply
+    store/                  # redis-core (strict exec), cas (Lua compare-and-swap), history-merge (pure), chat-outbox (worker), chat-*-store, chat-purge (tombstones), domain stores
     ira-brain.ts            # Thin two-stage split-brain orchestrator (<300 lines)
-    github-pr.ts            # Scoped Introbot PR reviewer tracker + private Self-Chat alerts
+    github/                 # typed client, org repo resolver, queries + formatters, GitHub tool for the writer, PR watcher
     anti-ban.ts             # Velocity caps, typing jitter, loop protection, per-chat mutex
     scheduler.ts            # Reminder firing, recurrence, Follow-Up Radar, Morning Brief, Focus expiry digest
     contacts.ts             # 5m-cached phonebook + bidirectional @lid <-> @s.whatsapp.net linker
@@ -66,7 +66,7 @@ src/
 Handles passwordless allowlisted owner OTP auth, serves the obsidian dashboard (`CommandCenter`), validates all mutations via Zod (`src/lib/validators.ts`), delegates actions to `src/lib/dashboard-actions.ts`, and bridges live WhatsApp operations (`sync-contacts`, `relink-full-sync`, `send`) to the Render worker with `x-bridge-secret`.
 
 ### Component 2 — Dedicated Render WhatsApp Worker (`src/worker/`)
-Maintains a single active Baileys WebSocket guarded by a `25s` Redis NX lock (`ira:worker:lock:v2`). Reads all incoming/outgoing messages passively into bounded RAM buffers flushed every 12 seconds, runs `processIncomingMessage()` strictly on `fromMe === true` messages, executes background timers (5s reminders, 10s lock renewal, 12s flush, 60s Morning Brief / Focus expiry / weekly memory compaction / socket watchdog, 120s Introbot PR watcher), and intercepts WhatsApp delete/revoke/clear/delete-chat events in real time.
+Maintains a single active Baileys WebSocket guarded by a `25s` Redis NX lock (`ira:worker:lock:v2`, atomic Lua renew/release). Queues passive writes in an outbox (never a read source — reads always hit Redis and overlay pending ops) flushed every 12 seconds via compare-and-swap, runs `processIncomingMessage()` strictly on `fromMe === true` messages, executes background timers (5s reminders, 10s lock renewal, 12s flush, 60s Morning Brief / Focus expiry / weekly memory compaction / socket watchdog, 120s Introbot PR watcher), and intercepts WhatsApp delete/revoke/clear/delete-chat events in real time.
 
 ### Component 3 — Split-Brain Intelligence & Zero-Trace Store (`src/lib/`)
 Separates deterministic fast-paths, cheap Groq routing/memory/Whisper jobs, and capped OpenRouter Claude Haiku 4.5 generation. All state lives in atomic split Redis keys with a `6,000ms` abort timeout and clean in-memory fallback for local tests.
@@ -130,7 +130,9 @@ erDiagram
 | `ira:logs:v2` | JSON array (max `150` `ActivityLog` items) | Scrubbed on Clear/Delete Chat | Command/reply audit stream with latency & model attribution |
 | `ira:wa_auth:v2:*` | `BufferJSON`-serialized Signal keys & creds | Cleared via non-blocking `SCAN` on relink | Persistent WhatsApp Multi-Device auth across restarts |
 | `ira:worker:lock:v2` | String (`instanceId`) | `25s` NX EX, renewed every `10s` | Distributed single-instance worker ownership lock |
-| `ira:ai:paid:YYYY-MM-DD` | Integer counter | `48h` EX | Hard daily spend ceiling (`AI_DAILY_PAID_LIMIT=45`) |
+| `ira:ai:paid:count:YYYY-MM-DD` | Integer counter | `36h` EX | Hard daily spend ceiling (`AI_DAILY_PAID_LIMIT=45`) |
+| `ira:chat:tomb:v2:<chatId>` | Purge timestamp (ms) | `15m` EX | Zero-Trace tombstone: drops writes queued before a purge in any process |
+| `ira:github:repos:v1:<org>` | JSON repo list | 6h refresh | Org repo cache for fuzzy repo resolution |
 | `ira:antiban:day:YYYY-MM-DD` | Integer counter | `48h` EX | Persistent daily WhatsApp send cap (`150/day`) |
 | `ira:github:pr_state:v2:<prKey>` | JSON `{ lastSeenReviewers, alertedReviewIds, alertedCiFailureShas }` | `30d` EX + short `90s`/`600s` NX locks | Tracks reviewer assignments/swaps/re-requests and Self-Chat review/CI alerts |
 
@@ -138,11 +140,14 @@ erDiagram
 
 ## 5. Caching, State & Concurrency Control
 
-- **Caching:** `l1Cache` (`2s–10s` per key), `CONTACT_BOOK_TTL_MS` (`5m`), `CHAT_META_REFRESH_TTL_MS` (`60s` so Dashboard edits propagate live to Render), `GROUP_HYDRATION_INTERVAL_MS` (`24h` Redis key `ira:worker:groups:hydratedAt`), and dirty-only 12s background flushing.
-- **Idempotency & duplicate prevention:** Bounded `processedMsgIds` dedup cache, `sentByIraMsgIds` loop shield, atomic Redis `SET NX EX` locks on reminders (`60s`), Focus expiry (`300s`), and PR posts (`90s`).
-- **Concurrency:** Per-chat async send mutex (`runWithChatSendLock`) guarantees strictly sequential delivery with `4s` per-chat cooldown; `gracefulShutdown` closes the Baileys socket and waits `600ms` before releasing `ira:worker:lock:v2` so Signal ratchet keys never truncate mid-deploy.
-
----
+- **Single source of truth:** Redis. No process serves chat history, chat meta or the live feed from its own RAM. Vercel instances read Redis on every request; the worker reads Redis and overlays writes still waiting in its outbox. This removed the "refresh → message gone → refresh → back" flip-flop caused by per-instance caches.
+- **Atomic writes (no lost updates):** every read-modify-write (`ira:chat:v2:*`, chat-meta hash fields, live feed, reminders, tasks, expenses, memories, persona, logs, push subscriptions, contact book) goes through a minimal Lua compare-and-swap (`store/cas.ts`, GET/SET/HGET/HSET/DEL only — no cjson). The JSON merge itself is pure TypeScript (`store/history-merge.ts`): dedup by `messageId`, chronological insert, 60-message cap.
+- **Worker outbox:** high-volume passive writes (history, `messageCount` increments, previews, live feed) are queued and flushed every 12s in ~3 commands per 8 chats; a failed flush keeps the ops for the next tick.
+- **Zero-Trace across processes:** purges first write `ira:chat:tomb:v2:<chatId>` (sub-ms timestamp, 15m TTL) for every alias, then delete. Any op queued earlier in another process is dropped at flush time, so a dashboard "Wipe trace" can never be resurrected by the worker.
+- **Redis errors:** `redisExec` throws `RedisCommandError`; `readKey` never caches a fallback after an error, so an outage can no longer be written back as an empty history.
+- **Idempotency & duplicate prevention:** `processedMsgIds` / `sentByIraMsgIds` loop shields, `SET NX EX` locks on reminders (`60s`), Focus expiry (`300s`) and PR posts (`90s`). Ira replies are stored as `<triggerId>:reply` and re-keyed to the real WhatsApp id after send (removed if the send was blocked).
+- **Polling budget:** Ask Ira history every 4s (1 command) only while that tab is visible, full snapshot every 15s, `?view=status` (2 commands) every 2s only during QR scan.
+- **Concurrency:** per-chat async send mutex (`runWithChatSendLock`) with `4s` per-chat cooldown; `gracefulShutdown` closes the socket, settles Signal keys, flushes the outbox and releases the lock.
 
 ## 6. AI / LLM Design
 
@@ -155,6 +160,15 @@ erDiagram
 | Stage-1 action router | Groq `openai/gpt-oss-20b` | `700` JSON | `15s` | Free tier (`$0`); skipped completely on bare `"ira"` |
 | Voice transcription | Groq `whisper-large-v3-turbo` | Transcript text | `20s` | Free tier (`$0`) |
 | Fallback replies / memory / dossiers | Groq `openai/gpt-oss-120b` / `20b` | `120–900` | `15s` | Free tier (`$0`); 15m cooldown on provider `402`/`403` |
+
+### Multi-Topic Focus (one reply, one topic)
+- `resolveFocusedTopicThread()` picks the single topic to answer: swipe-quoted message (by stanza id across the full 60-message window, incl. caption-less media) → the owner's own preceding swipe-reply for a bare `ira` → open questions for Hinglish nudges ("isko bata", "jawab de") → follow-up to Ira's own answer → word-boundary topic scoring → latest burst. Ira's replies are linked to their trigger and topic anchor, so follow-ups stay on topic.
+- Only when the heuristic is ambiguous, a free Groq `gpt-oss-20b` call (Zod-validated, 4s cap) segments the last 30 lines into topics.
+- The writer gets a trusted **FOCUS DIRECTIVE** in the system prompt, native turns containing only the focused thread, and other topics as a labelled `<untrusted_background_chat>` block. The worker quotes the focused message when it is not one of the last two.
+- If every model fails, Ira stays silent in third-party chats and DMs the owner instead of posting filler.
+
+### GitHub Q&A
+- Org-only, allowed in the team chat and Self-Chat. Anchored fast commands (`my prs`, `pr status blitz 266`) stay deterministic; every other GitHub question routes to `github_prs`, the GitHub tool fetches live data (reviews, check-runs + commit statuses, files, comments, mergeability) and the writer answers from an `<untrusted_github_data>` block. Token/SSO/rate-limit failures are explained instead of "couldn't find".
 
 ### Pre-Processing, Prompt Injection Defense & Quality Guard
 - Deterministic fast-paths handle `/status`, `/help`, `/morning brief`, `/hisaab`, `/list tasks`, `pr review`, and `forget chat` with zero LLM calls.
@@ -173,13 +187,13 @@ Full interactive OpenAPI 3.1 documentation is live at `/api-docs` (`/api/openapi
 | `GET` | `/api/health` | Public | None | `—` | `200 { status: "ok", checks }` · `503` |
 | `GET` | `/api/openapi.json` | Public | None | `—` | `200` OpenAPI 3.1 JSON |
 | `POST` | `/api/auth/request-otp` | Allowlisted email | `5/15m` per IP + email | `{ email }` (Zod) | `200` · `400` · `403` · `429` |
-| `POST` | `/api/auth/verify-otp` | Allowlisted email + OTP | `10/15m` per IP + email | `{ email, code }` (6 digits) | `200` + `Set-Cookie` · `400` · `401` · `429` |
+| `POST` | `/api/auth/verify-otp` | Allowlisted email + OTP | `15/5m` per IP (+ 5 attempts per code) | `{ email, code }` (6 digits) | `200` + `Set-Cookie` · `400` · `401` · `429` |
 | `GET` | `/api/auth/me` | `ira_session` cookie | None | `—` | `200 { authenticated, email }` |
 | `POST` | `/api/auth/logout` | Session | None | `—` | `200` (clears cookie) |
-| `GET` | `/api/dashboard` | `ira_session` cookie | `60/min` | `?chatId=` or `?export=backup` | `200` snapshot/thread/JSON backup · `401` · `429` |
-| `PATCH` | `/api/dashboard` | `ira_session` cookie | `30/min` | `{ type, id?, payload? }` (`24` Zod actions) | `200` · `400` · `401` · `429` |
+| `GET` | `/api/dashboard` | `ira_session` cookie | None | `?chatHistory=`, `?view=status` or `?export=backup` | `200` snapshot/thread/status/JSON backup · `401` |
+| `PATCH` | `/api/dashboard` | `ira_session` cookie | `60/min` | `{ type, id?, payload? }` (`25` Zod actions) | `200` · `400` · `401` · `429` |
 | `GET`/`POST` | `/api/remind` | `ira_session` or `BRIDGE_SECRET` | `30/min` | `{ reminderId?, secret? }` | `200 { firedCount, fired }` · `400` · `401` · `429` |
-| `POST` | `/api/webhook` | `ira_session` or `BRIDGE_SECRET` | `30/min` | `webhookMessageSchema` | `200` `IraProcessResult` · `400` · `401` · `429` |
+| `POST` | `/api/webhook` | `ira_session` or `BRIDGE_SECRET` | `30/min` | `webhookMessageSchema` (client `messageId`) | `200` `IraProcessResult` (+ `triggerHistoryId`, `replyHistoryId`, `replyDisplayText`) · `400` · `401` · `429` |
 
 ---
 

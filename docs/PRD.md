@@ -53,7 +53,7 @@ Managing reminders, follow-ups, split expenses, voice notes, engineering PR revi
 
 ### Story 1 — Owner Sign-In & Command Center Access
 *As the owner, I want passwordless allowlisted Email OTP sign-in so only I can view telemetry, dossiers, and controls.*
-- **Given** an allowlisted email in `DASHBOARD_ALLOWED_EMAILS`, **When** I request and submit the 6-digit OTP within 10 minutes, **Then** `/api/auth/verify-otp` issues an `HttpOnly`, `Secure`, `SameSite=Lax` HMAC-SHA256 cookie (`ira_session`, 7-day TTL) and loads the dashboard (`200`).
+- **Given** an allowlisted email in `DASHBOARD_ALLOWED_EMAILS`, **When** I request and submit the 6-digit OTP within 10 minutes, **Then** `/api/auth/verify-otp` issues an `HttpOnly`, `Secure`, `SameSite=Lax` HMAC-SHA256 cookie (`ira_session`, 30-day TTL) and loads the dashboard (`200`).
 - **Given** a non-allowlisted email or wrong OTP, **When** submitted to `/api/auth/request-otp` or `/api/auth/verify-otp`, **Then** the route fails closed with `401`/`403` and enforces sliding-window IP rate limits (`429`).
 
 ### Story 2 — Contextual WhatsApp Reply & Tool Execution
@@ -84,7 +84,7 @@ Managing reminders, follow-ups, split expenses, voice notes, engineering PR revi
 - Media support: Groq `whisper-large-v3-turbo` transcription for live/quoted voice notes and OpenRouter multimodal vision for photos/screenshots.
 
 ### 6.3 Dashboard UI & 4-State Contract
-- Obsidian dark-only UI (`#09090B` canvas, `#E8925A` accent) with single native page scroll, 15s visibility-aware polling (pauses when `document.hidden === true`), `DashboardSkeleton` loading state, `EmptyState` views, `ErrorBanner` retry state, `ToastBanner` confirmations, and `ActionDialog` modal workflows.
+- Obsidian dark-only UI (`#09090B` canvas, `#E8925A` accent) with single native page scroll, visibility-aware polling (15s snapshot, 4s Ask Ira history, 2s status during QR; pauses when `document.hidden === true`), `DashboardSkeleton` loading state, `EmptyState` views, `ErrorBanner` retry state, `ToastBanner` confirmations, and `ActionDialog` modal workflows.
 - Controls: Overview quick runner, Chats directory with inline dossier/tone editor & `Wipe trace`, Reminders/Tasks/Splits manager with target WhatsApp chat picker, Memory Vault with `.txt` export importer & compactor, and Settings with Voice DNA, Pause/Focus switches, Morning Brief time picker (`HH:MM IST`), and JSON backup download (`GET /api/dashboard?export=backup`).
 
 ---
@@ -132,7 +132,7 @@ Managing reminders, follow-ups, split expenses, voice notes, engineering PR revi
 | Live uptime & worker connectivity | `connected=true`, `hasWorkerLock=true` | `GET /api/health` + Render `/health` + footer status dot |
 | Automated regression gates | `0` lint/type/test/a11y/CodeQL/secret alerts | GitHub Actions (`CI`, `CodeQL`, `Secret Scan`) |
 | Reply latency (conversational turn) | `< 3s` typical end-to-end | Activity log `latencyMs` telemetry |
-| Paid AI budget compliance | `<= 45` paid calls/day | Redis `ira:ai:paid:YYYY-MM-DD` counter on Overview |
+| Paid AI budget compliance | `<= 45` paid calls/day | Redis `ira:ai:paid:count:YYYY-MM-DD` counter on Overview |
 
 ---
 
