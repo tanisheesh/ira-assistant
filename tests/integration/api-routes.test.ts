@@ -243,4 +243,21 @@ describe("API routes integration contracts", () => {
     const reply = hist.messages.find((m) => m.messageId === `${clientId}:reply`);
     expect(reply?.text).toBe(json.replyDisplayText);
   });
+
+  it("serves a lightweight connection status view for fast QR polling", async () => {
+    process.env.AUTH_SECRET = "integration-auth-secret";
+    process.env.DASHBOARD_ALLOWED_EMAILS = "owner@example.com";
+    const cookie = `${SESSION_COOKIE_NAME}=${createSessionToken("owner@example.com")}`;
+
+    const res = await getDashboard(
+      new NextRequest("http://localhost/api/dashboard?view=status", { headers: { cookie } })
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toContain("no-store");
+    const json = (await res.json()) as Record<string, unknown>;
+    expect(json.ok).toBe(true);
+    expect(json.workerStatus).toBeDefined();
+    expect(json.historySync).toBeDefined();
+    expect(json.reminders).toBeUndefined();
+  });
 });

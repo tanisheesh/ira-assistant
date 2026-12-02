@@ -188,7 +188,6 @@ export function SidebarNav({
             <button
               key={item.id}
               type="button"
-              aria-label={item.label}
               aria-current={active ? "page" : undefined}
               onClick={() => setSection(item.id)}
               className={`relative flex flex-col items-center justify-center gap-1 min-h-[48px] px-0.5 rounded-md text-[10px] font-medium transition-colors cursor-pointer ${
@@ -205,7 +204,7 @@ export function SidebarNav({
                 <Icon className="h-4 w-4" aria-hidden="true" />
                 {showMobileBadge ? (
                   <span
-                    aria-hidden="true"
+                    title="Pending reminders"
                     className="absolute -top-1 -right-2 min-w-[14px] h-[14px] px-1 rounded-full bg-[#E8925A] text-[#09090B] font-mono text-[9px] font-bold leading-none flex items-center justify-center tabular-nums"
                   >
                     {pendingRemindersCount > 9 ? "9+" : pendingRemindersCount}
@@ -213,6 +212,9 @@ export function SidebarNav({
                 ) : null}
               </span>
               <span className="truncate max-w-full leading-none">{item.mobileLabel}</span>
+              {item.mobileLabel !== item.label ? (
+                <span className="sr-only"> ({item.label})</span>
+              ) : null}
             </button>
           );
         })}
@@ -275,7 +277,7 @@ export function WorkspaceHeader({
       <button
         type="button"
         disabled={refreshing}
-        aria-label="Refresh dashboard"
+        aria-label={refreshing ? "Syncing... dashboard" : "Sync dashboard"}
         onClick={onRefresh}
         className="h-9 w-9 sm:h-8 sm:w-auto sm:px-3 rounded-md border border-white/[0.08] bg-[#141417] hover:bg-[#1C1C20] disabled:opacity-60 text-[#B4B2AC] hover:text-white text-[11px] font-mono inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
       >

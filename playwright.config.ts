@@ -39,5 +39,10 @@ export default defineConfig({
         url: `${baseURL}/api/health`,
         reuseExistingServer: false,
         timeout: 120_000,
+        env: {
+          // Test-only owner session for authenticated dashboard specs (tests/e2e/ask-ira.spec.ts).
+          AUTH_SECRET: "e2e-auth-secret-for-playwright-only",
+          DASHBOARD_ALLOWED_EMAILS: "owner@e2e.test",
+        },
       },
 });
