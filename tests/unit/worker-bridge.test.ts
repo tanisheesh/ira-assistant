@@ -10,6 +10,7 @@ async function startTempServer(connected = true) {
     onHealDossiers: async () => ({ dossiersHealed: 2 }),
     onRelinkFullSync: async () => ({ message: "relinking" }),
     onDisconnectWhatsApp: async () => ({ message: "disconnected" }),
+    onHealSession: async (jid: string) => ({ evicted: jid.endsWith("@g.us") ? 2 : 1 }),
     onSendMessage: async () => true,
   });
 
@@ -73,6 +74,31 @@ describe("worker HTTP bridge security", () => {
     });
     expect(disconnectRes.status).toBe(200);
     expect(await disconnectRes.json()).toMatchObject({ ok: true, message: "disconnected" });
+  });
+
+  it("validates and authenticates the manual /heal-session repair route", async () => {
+    process.env.BRIDGE_SECRET = "worker-test-secret-xyz";
+    const { server, baseUrl } = await startTempServer(true);
+    openServers.push(server);
+    const post = (body: unknown, secret?: string) =>
+      fetch(`${baseUrl}/heal-session`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(secret ? { "x-bridge-secret": secret } : {}),
+        },
+        body: JSON.stringify(body),
+      });
+
+    expect((await post({ jid: "919000000000@s.whatsapp.net" })).status).toBe(401);
+    expect((await post({ jid: "../../etc" }, "worker-test-secret-xyz")).status).toBe(400);
+    expect((await post({}, "worker-test-secret-xyz")).status).toBe(400);
+
+    const user = await post({ jid: "919000000000@s.whatsapp.net" }, "worker-test-secret-xyz");
+    expect(user.status).toBe(200);
+    expect(await user.json()).toMatchObject({ ok: true, evicted: 1 });
+    const group = await post({ jid: "120363000000000000@g.us" }, "worker-test-secret-xyz");
+    expect(await group.json()).toMatchObject({ ok: true, evicted: 2 });
   });
 
   it("fails closed when BRIDGE_SECRET is unset", async () => {

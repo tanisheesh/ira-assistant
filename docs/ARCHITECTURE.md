@@ -53,10 +53,18 @@ src/
     anti-ban.ts             # Velocity caps, typing jitter, loop protection, per-chat mutex
     scheduler.ts            # Reminder firing, recurrence, Follow-Up Radar, Morning Brief, Focus expiry digest
     contacts.ts             # 5m-cached phonebook + bidirectional @lid <-> @s.whatsapp.net linker
-    redis-auth.ts           # BufferJSON Baileys Signal auth store with SCAN clearSession
+    redis-auth.ts           # Strict BufferJSON Baileys Signal auth store (throws on Redis errors, never resets creds)
   worker/
-    index.ts                # Baileys lifecycle, live reader, Zero-Trace delete/clear sync, background loops
-    group-sync.ts           # 24h-cached group hydration & phonebook sync
+    index.ts                # Boot: wiring, HTTP bridge, timers, SIGTERM shutdown
+    worker-runner.ts        # Locked socket creation (Baileys 7 options, strict auth, listener wiring)
+    connection-handler.ts   # QR / open / close lifecycle, reconnect policy, pending-notification tracking
+    live-reader.ts          # messages.upsert gate (every drop counted) → live-message.ts pipeline
+    receive-monitor.ts      # Pure receive-health rules (decrypt failures, stuck offline sync, silence)
+    deaf-ladder.ts          # Pure recovery ladder: recreate → alert + process restart → alert-only
+    deaf-guard.ts           # Runs the ladder every 60s, persists it in Redis, alerts the owner
+    sent-message-store.ts   # Baileys getMessage store so retry receipts can resend Ira's messages
+    zero-trace-listeners.ts # Real-time delete / clear / revoke purge across @lid + PN aliases
+    group-sync.ts           # 24h-cached group hydration, phonebook sync, cachedGroupMetadata
     media-handler.ts        # Live/quoted audio & image download + transcription
     message-extractor.ts    # Protobuf unwrapping, Long timestamp parser, live-append catch-up guard
     http-bridge.ts          # Authenticated local HTTP bridge + public /health
@@ -66,7 +74,7 @@ src/
 Handles passwordless allowlisted owner OTP auth, serves the obsidian dashboard (`CommandCenter`), validates all mutations via Zod (`src/lib/validators.ts`), delegates actions to `src/lib/dashboard-actions.ts`, and bridges live WhatsApp operations (`sync-contacts`, `relink-full-sync`, `send`) to the Render worker with `x-bridge-secret`.
 
 ### Component 2 — Dedicated Render WhatsApp Worker (`src/worker/`)
-Maintains a single active Baileys WebSocket guarded by a `25s` Redis NX lock (`ira:worker:lock:v2`, atomic Lua renew/release). Queues passive writes in an outbox (never a read source — reads always hit Redis and overlay pending ops) flushed every 12 seconds via compare-and-swap, runs `processIncomingMessage()` strictly on `fromMe === true` messages, executes background timers (5s reminders, 10s lock renewal, 12s flush, 60s Morning Brief / Focus expiry / weekly memory compaction / socket watchdog, 120s Introbot PR watcher), and intercepts WhatsApp delete/revoke/clear/delete-chat events in real time.
+Maintains a single active Baileys WebSocket guarded by a `25s` Redis NX lock (`ira:worker:lock:v2`, atomic Lua renew/release). Queues passive writes in an outbox (never a read source — reads always hit Redis and overlay pending ops) flushed every 12 seconds via compare-and-swap, runs `processIncomingMessage()` strictly on `fromMe === true` messages, executes background timers (5s reminders, 10s lock renewal, 12s flush, 60s Morning Brief / Focus expiry / weekly memory compaction / receive watchdog, 120s Introbot PR watcher), and intercepts WhatsApp delete/revoke/clear/delete-chat events in real time.
 
 ### Component 3 — Split-Brain Intelligence & Zero-Trace Store (`src/lib/`)
 Separates deterministic fast-paths, cheap Groq routing/memory/Whisper jobs, and capped OpenRouter Claude Haiku 4.5 generation. All state lives in atomic split Redis keys with a `6,000ms` abort timeout and clean in-memory fallback for local tests.
@@ -216,6 +224,9 @@ Full interactive OpenAPI 3.1 documentation is live at `/api-docs` (`/api/openapi
 | Upstash Redis REST timeout (`> 6s`) | Request aborts cleanly; in-memory L1 cache prevents crashes | Error log + `/api/health` returns `503` |
 | Baileys disconnect / `440` replaced | Exponential backoff (`computeReconnectDelayMs`) or 60s pause on `440`; `401` clears session via `SCAN` | Worker stdout + Redis `workerStatus` |
 | Unresponsive socket (`> 15m`) | Watchdog sends `unavailable` presence probe; forces clean reconnect on failure | Watchdog warn log |
+| "Deaf" socket (connected, sends work, nothing received) | `receive-monitor` flags ≥5 undecryptable messages with 0 decoded in 10 min, no offline-queue confirmation within 3 min of connect, or `RECEIVE_SILENCE_MINUTES` (45) of silence in active hours → recreate socket → still deaf: Self-Chat + push alert and `process.exit(1)` (Render restarts) → max 3 restarts / 6h, then alert-only "relink needed" | Worker `/health` `receive` block, dashboard System Pulse "Last Received" |
+| Undecryptable message (Bad MAC / No session) | Counted + logged once per sender / 10 min; Baileys 7 retry receipts + auto session recreation recover it (Signal sessions are never auto-deleted) | `/health` `receive.topStubReason` |
+| Redis error during Signal key read/write | Strict auth store throws → Baileys retries the key transaction; a creds read error aborts startup and retries in 15s instead of creating fresh creds | `/health` `authStore` failure counters |
 
 ---
 

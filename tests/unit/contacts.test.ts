@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  isSavedPhonebookContact,
   linkLidAndPhone,
   registerContactRecord,
   resolveFormattedPhone,
@@ -16,6 +17,21 @@ describe("contacts LID/PN linking and resolution", () => {
 
     expect(resolveSavedDisplayName(pn)).toBe("Arjun Bhaiya");
     expect(resolveSavedDisplayName(lid)).toBe("Arjun Bhaiya");
+  });
+
+  it("treats only phonebook-saved names (not push names) as saved contacts", () => {
+    const saved = "919811111111@s.whatsapp.net";
+    const savedLid = "881111111111111@lid";
+    const stranger = "919822222222@s.whatsapp.net";
+    registerContactRecord({ id: saved, name: "Priya Didi" });
+    linkLidAndPhone(savedLid, saved);
+    registerContactRecord({ id: stranger, notify: "Random Seller" });
+
+    expect(isSavedPhonebookContact(saved)).toBe(true);
+    expect(isSavedPhonebookContact(savedLid)).toBe(true);
+    expect(resolveSavedDisplayName(stranger)).toBe("Random Seller");
+    expect(isSavedPhonebookContact(stranger)).toBe(false);
+    expect(isSavedPhonebookContact(undefined)).toBe(false);
   });
 
   it("formats Indian phone numbers cleanly from s.whatsapp.net JIDs", () => {

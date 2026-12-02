@@ -123,6 +123,26 @@
 
 ---
 
+## ADR-07 — Baileys 7 + Strict Signal Auth Store + Deaf-Socket Watchdog
+
+**Context:** The worker silently stopped receiving messages while staying connected (sends kept working). A redeploy did not help. Undecryptable messages were dropped without a log, the Baileys logger was silent, the Redis auth store turned Redis errors into "missing key" (libsignal then overwrote real sessions/creds), and an automatic "Bad MAC self-heal" deleted Signal sessions in Redis. Baileys 6.7.x also lacks the LID↔PN session mapping WhatsApp now uses.
+
+### Options Considered
+
+| Option | Fixes root cause | Recovery when it happens again | Verdict |
+|---|---|---|---|
+| **Baileys 7.0.0 + strict auth store + remove auto-eviction + receive watchdog with process restart** | Yes (protocol + state integrity) | Self-heals in minutes, owner alerted | ✅ **Chosen** |
+| Stay on 6.7.x, only add a watchdog | No | Restarts would loop on corrupted state | ❌ Rejected |
+| Stay on 6.7.x with periodic forced reconnects | No | Blind, increases ban risk | ❌ Rejected |
+
+**Decision & Reason:** Upgrade to the stable Baileys 7 (LID mappings, retry/ACK fixes, offline batching), make every auth read/write strict so failures retry instead of corrupting state, let Baileys own session recovery (`enableAutoSessionRecreation`, `getMessage`, 1h retry cache), and judge receive health continuously. Upstream reports (WhiskeySockets/Baileys#2491) show a process-level restart is the only reliable cure for a deaf session, so the ladder ends in `process.exit(1)` behind a crash-loop cap.
+
+**Tradeoff Accepted:** The project runs as ESM (`"type": "module"`) because Baileys 7 is ESM-only; a quiet chat day can trigger one harmless socket recreate.
+
+**Reversal Trigger:** Tune `RECEIVE_SILENCE_MINUTES` (or move to an active echo probe) if silence-based recoveries fire on genuinely quiet days.
+
+---
+
 ## What I'd improve next
 
 - **Persistent Redis TCP connection in the worker** — Eliminates per-command HTTP overhead on rapid Signal key updates under high group activity.

@@ -76,7 +76,7 @@ Managing reminders, follow-ups, split expenses, voice notes, engineering PR revi
 
 ### 6.1 Auth, Session & Bridge Security
 - Owner OTP codes are 6 digits, hashed in Redis with a 10-minute TTL and max verification attempts.
-- Worker HTTP bridge routes (`POST /send`, `/sync-contacts`, `/heal-dossiers`, `/relink-full-sync`) fail closed with `401` unless `x-bridge-secret` or `Authorization: Bearer` matches `BRIDGE_SECRET` via `crypto.timingSafeEqual`.
+- Worker HTTP bridge routes (`POST /send`, `/sync-contacts`, `/heal-dossiers`, `/relink-full-sync`, `/disconnect-whatsapp`, `/heal-session`) fail closed with `401` unless `x-bridge-secret` or `Authorization: Bearer` matches `BRIDGE_SECRET` via `crypto.timingSafeEqual`.
 
 ### 6.2 Core Assistant Engine
 - Split-brain routing: bare `"ira"` skips Stage-1 (`0ms`, `₹0`); non-bare commands route on free Groq (`openai/gpt-oss-20b`, Zod-validated via `iraRouterSchema`); final chat replies and vision use OpenRouter (`anthropic/claude-haiku-4.5`) with deterministic fallback to free Groq (`openai/gpt-oss-120b`).
