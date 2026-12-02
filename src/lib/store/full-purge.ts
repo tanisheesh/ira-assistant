@@ -2,6 +2,7 @@ import { ActivityLog, MemoryNote } from "../types";
 import { KEEP, updateJsonKey } from "./cas";
 import { purgeChatFromStore } from "./chat-purge";
 import { STORE_KEYS } from "./redis-core";
+import { purgeSentMessagesForChats } from "./sent-messages";
 import { deleteMissedPingsByChatIds } from "./settings-store";
 
 /**
@@ -35,6 +36,7 @@ export async function purgeFullChatTrace(
   const targetSet = new Set(chatIds);
   const storeRes = await purgeChatFromStore(chatIds, mode);
   const pingsRemoved = await deleteMissedPingsByChatIds(chatIds);
+  await purgeSentMessagesForChats(chatIds);
 
   let logsRemoved = 0;
   await updateJsonKey<ActivityLog[]>(STORE_KEYS.logs, [], (logs) => {

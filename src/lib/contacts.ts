@@ -230,30 +230,41 @@ export function registerContactRecord(rec: {
   }
 }
 
-/**
- * Resolves ANY JID, LID, or bare numeric ID into Tanish's saved phonebook name (if known).
- */
-export function resolveSavedDisplayName(jidOrId?: string | null): string | undefined {
+/** Best known name entry for a JID/LID/bare id, following LID <-> PN links. */
+function lookupNameEntry(jidOrId?: string | null): NameEntry | undefined {
   if (!jidOrId) return undefined;
   const norm = jidOrId.includes("@") ? normalizeJid(jidOrId) : jidOrId.trim();
   const bare = getBareIdFromJid(norm);
 
   const direct = book.names[norm] || book.names[bare];
-  if (direct?.name) return direct.name;
+  if (direct?.name) return direct;
 
   const linkedPn = book.lidToJid[norm] || book.lidToJid[bare];
   if (linkedPn) {
     const found = book.names[linkedPn] || book.names[getBareIdFromJid(linkedPn)];
-    if (found?.name) return found.name;
+    if (found?.name) return found;
   }
 
   const linkedLid = book.jidToLid[norm] || book.jidToLid[bare];
   if (linkedLid) {
     const found = book.names[linkedLid] || book.names[getBareIdFromJid(linkedLid)];
-    if (found?.name) return found.name;
+    if (found?.name) return found;
   }
 
   return undefined;
+}
+
+/**
+ * Resolves ANY JID, LID, or bare numeric ID into the best known display name (saved phonebook
+ * name first, then verified business name, then push name).
+ */
+export function resolveSavedDisplayName(jidOrId?: string | null): string | undefined {
+  return lookupNameEntry(jidOrId)?.name;
+}
+
+/** True only when the owner actually saved this contact in the phonebook (not a push name). */
+export function isSavedPhonebookContact(jidOrId?: string | null): boolean {
+  return lookupNameEntry(jidOrId)?.priority === 3;
 }
 
 /**

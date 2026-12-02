@@ -1,3 +1,4 @@
+import type { WorkerReceiveHealth } from "@/lib/types";
 export interface DashboardState {
   ownerEmail?: string;
   config: {
@@ -77,6 +78,7 @@ export interface DashboardState {
     totalMessagesRead?: number;
     activeChatsCount?: number;
     lastMessageReadAt?: string | null;
+    receiveHealth?: WorkerReceiveHealth;
   };
   chatsMeta: Record<
     string,

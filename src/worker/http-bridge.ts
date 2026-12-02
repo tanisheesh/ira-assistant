@@ -11,6 +11,15 @@ const workerSendSchema = z.object({
   mentions: z.array(z.string().trim().min(1).max(160)).max(100).optional(),
 });
 
+const healSessionSchema = z.object({
+  jid: z
+    .string()
+    .trim()
+    .min(3)
+    .max(120)
+    .regex(/^[0-9a-zA-Z._:-]+@(s\.whatsapp\.net|lid|g\.us)$/, "Invalid WhatsApp JID"),
+});
+
 export interface WorkerBridgeDeps {
   getHealthPayload: () => Record<string, unknown>;
   isConnected: () => boolean;
@@ -18,6 +27,8 @@ export interface WorkerBridgeDeps {
   onHealDossiers: () => Promise<Record<string, unknown>>;
   onRelinkFullSync: () => Promise<Record<string, unknown>>;
   onDisconnectWhatsApp?: () => Promise<Record<string, unknown>>;
+  /** Manual Signal repair: evicts sessions (user JID) or sender keys (group JID) for one JID. */
+  onHealSession?: (jid: string) => Promise<Record<string, unknown>>;
   onSendMessage: (payload: {
     chatId: string;
     text: string;
@@ -140,6 +151,24 @@ export function createWorkerHttpServer(deps: WorkerBridgeDeps): http.Server {
           return;
         }
         const result = await deps.onDisconnectWhatsApp();
+        sendJson(res, 200, { ok: true, ...result });
+        return;
+      }
+
+      if (pathname === "/heal-session") {
+        if (!deps.onHealSession) {
+          sendJson(res, 501, { ok: false, error: "Heal handler not configured" });
+          return;
+        }
+        const parsed = healSessionSchema.safeParse(await readJsonBody(req));
+        if (!parsed.success) {
+          sendJson(res, 400, {
+            ok: false,
+            error: parsed.error.issues[0]?.message || "Invalid heal payload",
+          });
+          return;
+        }
+        const result = await deps.onHealSession(parsed.data.jid);
         sendJson(res, 200, { ok: true, ...result });
         return;
       }

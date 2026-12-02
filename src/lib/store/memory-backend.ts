@@ -127,6 +127,21 @@ function runEval(args: string[]): unknown {
   throw new Error("Memory backend: unknown EVAL script");
 }
 
+/** Redis glob (`*`, `?`) → RegExp for SCAN MATCH. */
+function globToRegExp(pattern: string): RegExp {
+  const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`^${escaped.replace(/\*/g, ".*").replace(/\?/g, ".")}$`);
+}
+
+/** Single-pass SCAN (cursor always returns "0"); supports MATCH. */
+function scanKeys(args: string[]): [string, string[]] {
+  const upper = args.map((a) => a.toUpperCase());
+  const matchIdx = upper.indexOf("MATCH");
+  const re = matchIdx !== -1 ? globToRegExp(args[matchIdx + 1]) : null;
+  const keys = Array.from(db.keys()).filter((k) => getEntry(k) && (!re || re.test(k)));
+  return ["0", keys];
+}
+
 /** Executes one Redis command against the in-memory store (same reply shapes as Upstash REST). */
 export function execMemoryCommand(command: (string | number)[]): unknown {
   const [rawName, ...rawArgs] = command;
@@ -198,6 +213,8 @@ export function execMemoryCommand(command: (string | number)[]): unknown {
     }
     case "HLEN":
       return getHash(args[0])?.size ?? 0;
+    case "SCAN":
+      return scanKeys(args.slice(1));
     case "EVAL":
       return runEval(args);
     default:

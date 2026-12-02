@@ -10,6 +10,14 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      # Baileys 7 is ESM-only and needs Node >= 20.
+      - key: NODE_VERSION
+        value: "22"
+      # Deaf-socket watchdog: minutes without any decoded inbound message (active hours) before recovery.
+      - key: RECEIVE_SILENCE_MINUTES
+        value: "45"
+      - key: BAILEYS_LOG_LEVEL
+        value: warn
       - key: ASSISTANT_NAME
         value: Ira
       - key: OWNER_NAME
