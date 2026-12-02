@@ -29,7 +29,7 @@ const cfg: ReceiveHealthConfig = {
   silenceMs: 45 * MIN,
   failureWindowMs: 10 * MIN,
   failureThreshold: 5,
-  pendingTimeoutMs: 3 * MIN,
+  pendingTimeoutMs: 10 * MIN,
   activeStartHour: 8,
   activeEndHour: 1,
   timezone: "Asia/Kolkata",
@@ -73,14 +73,21 @@ describe("evaluateReceiveHealth", () => {
     expect(evaluateReceiveHealth(m, DAY + 2 * MIN, cfg).healthy).toBe(true);
   });
 
-  it("flags pending_sync_stuck when WhatsApp never delivers the offline queue", () => {
+  it("flags pending_sync_stuck when nothing decodes and the offline queue never confirms", () => {
     const m = createReceiveMonitor(DAY);
     markConnected(m, DAY);
-    expect(evaluateReceiveHealth(m, DAY + 2 * MIN, cfg).healthy).toBe(true);
-    expect(evaluateReceiveHealth(m, DAY + 4 * MIN, cfg)).toEqual({
+    expect(evaluateReceiveHealth(m, DAY + 9 * MIN, cfg).healthy).toBe(true);
+    expect(evaluateReceiveHealth(m, DAY + 11 * MIN, cfg)).toEqual({
       healthy: false,
       reason: "pending_sync_stuck",
     });
+  });
+
+  it("does not flag pending_sync_stuck while messages still decode (marker never sent)", () => {
+    const m = createReceiveMonitor(DAY);
+    markConnected(m, DAY);
+    recordDecoded(m, DAY + MIN);
+    expect(evaluateReceiveHealth(m, DAY + 20 * MIN, cfg).healthy).toBe(true);
   });
 
   it("keeps an offline-queue confirmation that arrived before `open`", () => {
