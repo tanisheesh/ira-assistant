@@ -11,9 +11,11 @@ import { tryHandleFastCommand } from "./brain/fast-commands";
 import { finalizeBrainReply } from "./brain/finalize-reply";
 import { buildIncomingHistoryEntry } from "./brain/persist-reply";
 import {
+  BackgroundTaskRunner,
   buildFocusMemoryQuery,
   foldQuotedImageIntoContext,
   handleLlmOutage,
+  runDetached,
   shouldSkipRouter,
 } from "./brain/reply-pipeline";
 import { routeOwnerCommand } from "./brain/router";
@@ -24,21 +26,13 @@ import {
   formatRelativeTimeTag,
   getCurrentTimezoneContext,
 } from "./brain/transcript";
-import { logger } from "./logger";
 import { getAssistantName, getOwnerName, isAssistantOwnOutput } from "./mentions";
 import { appendChatHistory, getAssistantSettings, isWorkerProcess } from "./store";
 import { IncomingWhatsAppMessage, IraProcessResult, ScheduledReminder } from "./types";
 
 export { buildNativeConversationTurns, formatRelativeTimeTag, getCurrentTimezoneContext };
 
-export type BackgroundTaskRunner = (task: () => Promise<unknown>) => void;
-
-/** Default background runner: fire-and-forget with logged (never silent) failures. */
-const runDetached: BackgroundTaskRunner = (task) => {
-  task().catch((err: unknown) =>
-    logger.warn("IraBrain", "Background task failed", { err: String(err) })
-  );
-};
+export type { BackgroundTaskRunner } from "./brain/reply-pipeline";
 
 export interface ProcessMessageOptions {
   mode?: "whatsapp-socket" | "display";
@@ -288,7 +282,7 @@ async function processWithinBudget(
     assistantName,
     ownerName,
     startTime,
-    useWriter,
+    useWriter: decision.action === "conversational_reply",
     focusedThread,
     actionTaken,
     rawInputText,

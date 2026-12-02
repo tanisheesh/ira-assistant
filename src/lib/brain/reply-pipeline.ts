@@ -7,6 +7,15 @@ import { IncomingWhatsAppMessage } from "../types";
 import { isFollowUpCommand, isReplyNudge } from "./thread/nudge";
 import { FocusedThreadResult } from "./thread/thread-types";
 
+export type BackgroundTaskRunner = (task: () => Promise<unknown>) => void;
+
+/** Default background runner: fire-and-forget with logged (never silent) failures. */
+export const runDetached: BackgroundTaskRunner = (task) => {
+  task().catch((err: unknown) =>
+    logger.warn("IraBrain", "Background task failed", { err: String(err) })
+  );
+};
+
 const CONVERSATIONAL_FOCUS = new Set<FocusedThreadResult["kind"]>([
   "quoted_thread",
   "ira_followup",

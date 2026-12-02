@@ -5,7 +5,7 @@ import {
   isGitHubAllowedInChat,
   resetPrWatcherMemoryForTest,
   resolveGitHubReviewersToWhatsApp,
-} from "@/lib/github-pr";
+} from "@/lib/github";
 import { appendAssistantSignature } from "@/lib/mentions";
 import { registerLocalWhatsAppSender } from "@/lib/scheduler";
 

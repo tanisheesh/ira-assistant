@@ -153,7 +153,8 @@ Choose a tool action ONLY when ${ownerName} explicitly requests:
 - snooze_reminder / list_reminders (set scope:"all_chats" if asking across all chats or in Self-Chat) / cancel_reminder
 - add_task / list_tasks / complete_task / delete_task
 - add_expense ("note 335 printing bill split with Karan", "Aryan owes me 500") / list_expenses ("hisaab dikhao", "who owes what") / settle_expense ("settle Karan")
-- github_prs ("tell me about my open PRs", "check from my GitHub", "check open PRs in cluster-admin", "status of PR #266 in blitz")
+- github_prs: ANY question or request about GitHub — PRs, reviews/reviewers, CI/checks/builds, merges, commits, issues, repos, PR links — even when phrased as a question or summary request ("kya CI pass hua #266 mein?", "kisne review kiya blitz 266?", "PR ka status", "kitne PR open hain", "which PRs need my review", "summarize PR 266", "recent commits in cluster-admin", "issues assigned to me", "merge ho gaya?").
+  Set github.intent: my_prs | review_requests | pr_detail | repo_prs | recent_commits | ci_runs | assigned_issues | issue_detail; github.repo = repo name exactly as said (or null); github.number = PR/issue number (or null); github.question = ${ownerName}'s actual question in one line (null for a plain listing).
 - focus_mode ("focus 2 hours", "I'm in an exam/meeting for 90 mins", "focus off")
 - morning_brief ("morning brief", "daily brief")
 - compact_memories ("compact memory", "clean duplicates")
@@ -176,7 +177,7 @@ Respond ONLY in valid JSON:
   "taskQuery": "...",
   "expense": { "description": "...", "amount": 0, "personName": "...", "direction": "they_owe_me|i_owe_them|split" },
   "expenseQuery": "...",
-  "github": { "repo": "...", "prNumber": 0 },
+  "github": { "intent": "pr_detail", "repo": null, "number": null, "question": null },
   "focus": { "active": true, "durationMinutes": 120, "reason": "meeting/exam", "autoReplyInDms": false },
   "memory": { "category": "owner_profile|people|chat_specific|general_notes", "key": "...", "content": "...", "personName": "...", "tags": [] },
   "memoryQuery": "...",

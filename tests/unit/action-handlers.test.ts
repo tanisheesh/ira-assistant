@@ -67,21 +67,23 @@ describe("Ira Brain tool action handlers", () => {
     vi.restoreAllMocks();
   });
 
-  it("blocks github_prs outside INT: Introbot Tech Team and Self-Chat, and allows inside Tech Team", async () => {
+  it("blocks github_prs outside the team chat and Self-Chat without naming the private group", async () => {
     const blocked = await executeBrainToolAction(makeCtx({ action: "github_prs" }));
-    expect(blocked?.replyBody).toContain("INT: Introbot Tech Team");
+    expect(blocked?.replyBody).toContain("Self-Chat");
+    expect(blocked?.replyBody).not.toContain("INT: Introbot Tech Team");
 
     process.env.GITHUB_TOKEN = "mock-token";
-    global.fetch = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify([]), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      })
+    global.fetch = vi.fn().mockImplementation(
+      async () =>
+        new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
     );
 
     const allowed = await executeBrainToolAction(
       makeCtx(
-        { action: "github_prs", github: { repo: "puchka" } },
+        { action: "github_prs", github: { intent: "repo_prs", repo: "puchka" } },
         {
           msg: {
             messageId: "msg_tech_1",

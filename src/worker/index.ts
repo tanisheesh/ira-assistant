@@ -31,7 +31,7 @@ import {
   resolveSavedDisplayName,
 } from "../lib/contacts";
 import { validateProductionEnv } from "../lib/env";
-import { checkAndAutoPostNewIntrobotPRs } from "../lib/github-pr";
+import { checkAndAutoPostNewIntrobotPRs } from "../lib/github";
 import {
   HistoricalMessageRecord,
   ingestHistoricalBatch,

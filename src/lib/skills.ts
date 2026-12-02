@@ -1,7 +1,7 @@
 import { getPaidAiUsageToday, getPrimaryModelName } from "./ai-client";
 import { getAntiBanMetrics } from "./anti-ban";
 import { getContactBookStats } from "./contacts";
-import { fetchIntrobotPRStatus } from "./github-pr";
+import { runGitHubTool } from "./github";
 import { getAssistantName, getOwnerName } from "./mentions";
 import {
   getAllChatMeta,
@@ -16,13 +16,21 @@ import {
 } from "./store";
 
 /**
- * GitHub PR Live Status Skill (strictly scoped to Introbot org repos, with CI + review approvals).
+ * GitHub PR status skill (org-scoped): PR detail with reviews + CI when a number is given,
+ * a repo's open PRs for a repo, otherwise the owner's open PRs.
  */
 export async function fetchGitHubPRStatus(params: {
   repoQuery?: string;
   prNumber?: number;
 }): Promise<string> {
-  return fetchIntrobotPRStatus(params);
+  const res = await runGitHubTool(
+    params.prNumber
+      ? { intent: "pr_detail", repo: params.repoQuery, number: params.prNumber }
+      : params.repoQuery
+        ? { intent: "repo_prs", repo: params.repoQuery }
+        : { intent: "my_prs" }
+  );
+  return res.replyBody;
 }
 
 /**
@@ -149,7 +157,7 @@ export function buildHelpMessage(): string {
     `✨ *${name} Quick Commands:*`,
     `• *Reminders:* \`${name} remind @Name at 2PM to ...\`, \`${name} har roz 9 baje personally remind...\`, \`${name} snooze 15m\``,
     `• *Follow-Up Radar:* \`${name} if @Name doesn't reply in 2h, ping them\``,
-    `• *Introbot PRs (Tech Team):* Auto-posts new PRs w/ reviewer tag · \`${name} pr review puchka @Sam\` · \`${name} check prs\``,
+    `• *GitHub (team chat + Self-Chat):* \`${name} my prs\`, \`${name} pr status blitz 266\`, \`${name} kya CI pass hua #266 mein?\`, \`${name} kisne review kiya?\`, \`${name} prs to review\`, \`${name} pr review puchka @Sam\``,
     `• *Voice & Vision:* Send/quote any Voice Note or Screenshot + \`${name}\``,
     `• *Tasks & Splits:* \`${name} add task ...\`, \`${name} note 335 split with @Name\`, \`${name} hisaab dikhao\``,
     `• *Focus Mode:* \`${name} focus 2 hours\` / \`${name} focus off\``,

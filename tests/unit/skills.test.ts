@@ -41,19 +41,20 @@ describe("Ira skills formatters", () => {
     process.env.GITHUB_REVIEWER_MAP_JSON = JSON.stringify({
       reviewer1: { jid: "100000000000004@lid", displayName: "Arjun Bhaiya" },
     });
-    global.fetch = vi.fn().mockResolvedValue(
-      new Response(
-        JSON.stringify([
-          {
-            number: 267,
-            title: "Fixed both mode partial imports",
-            user: { login: "tanisheesh" },
-            draft: false,
-            requested_reviewers: [{ login: "reviewer1", type: "User" }],
-          },
-        ]),
-        { status: 200, headers: { "Content-Type": "application/json" } }
-      )
+    global.fetch = vi.fn().mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify([
+            {
+              number: 267,
+              title: "Fixed both mode partial imports",
+              user: { login: "tanisheesh" },
+              draft: false,
+              requested_reviewers: [{ login: "reviewer1", type: "User" }],
+            },
+          ]),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
     );
 
     const formatted = await fetchGitHubPRStatus({ repoQuery: "blitz" });
