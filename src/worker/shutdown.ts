@@ -15,10 +15,9 @@ export async function shutdownWorker(reason: string, exitCode = 0) {
   clearScheduledReconnect();
   console.log(`\n🛑 ${reason}. Closing socket, settling keys & releasing lock...`);
   try {
-    if (ws.activeSocket) {
-      ws.activeSocket.end(new Error(`Shutdown (${reason})`));
-      ws.activeSocket = null;
-    }
+    const retired = ws.activeSocket;
+    ws.activeSocket = null;
+    retired?.end(new Error(`Shutdown (${reason})`));
     ws.connectionOpen = false;
     await sleep(350);
     if (ws.auth) await ws.auth.flushAuthWrites();

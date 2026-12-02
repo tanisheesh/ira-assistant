@@ -1,6 +1,6 @@
 import { getAntiBanMetrics } from "../lib/anti-ban";
 import { loadContactBook, resolveFormattedPhone, resolveSavedDisplayName } from "../lib/contacts";
-import { getAuthStoreStats } from "../lib/redis-auth";
+import { clearStoredAuthState, getAuthStoreStats } from "../lib/redis-auth";
 import { logger as appLogger, sanitizeLogValue } from "../lib/logger";
 import { getBareIdFromJid, humanizeTextMentions } from "../lib/mentions";
 import { healStoredChatsAndFeed, updateHistorySyncState } from "../lib/store";
@@ -15,6 +15,8 @@ import { uptimeSeconds, ws } from "./worker-state";
 /** Logs out (or force-ends) the live socket and wipes the stored auth state. */
 async function logoutAndClear(label: string) {
   const sock = ws.activeSocket;
+  ws.activeSocket = null; // detach first: this socket's close must not schedule a reconnect
+  ws.connectionOpen = false;
   if (sock) {
     try {
       await sock.logout();
@@ -24,10 +26,10 @@ async function logoutAndClear(label: string) {
       });
       sock.end(new Error(label));
     }
-    ws.activeSocket = null;
   }
-  ws.connectionOpen = false;
+  // Works even when startup failed on unreadable creds (no auth handle was ever loaded).
   if (ws.auth) await ws.auth.clearSession();
+  else await clearStoredAuthState();
   ws.reconnectAttempts = 0;
   ws.backfilledThisSession.clear();
   ws.needsRelink = false;
@@ -86,6 +88,12 @@ export function createBridgeHandlers(
         });
         await logoutAndClear("Relinking for full history sync");
         await publishWorkerStatus({ state: "connecting", qrDataUrl: null, pairingCode: null });
+      } catch (err) {
+        // Never leave the worker idle: a reconnect with logged-out creds hits 401 → clear → QR,
+        // and the owner can simply press Link / New QR again.
+        appLogger.error("IraWorker", "Relink failed; scheduling reconnect", err);
+        scheduleWorkerReconnect(5000);
+        throw err;
       } finally {
         ws.isRelinkingFullSync = false;
       }
@@ -114,7 +122,12 @@ export function createBridgeHandlers(
       const evicted = jid.endsWith("@g.us")
         ? await ws.auth.evictGroupSenderKeys(jid)
         : await ws.auth.evictSessionByPrefix(getBareIdFromJid(jid));
-      return { evicted };
+      // Baileys keeps its own in-memory Signal key cache; recreate the socket so the evicted
+      // keys are re-read from Redis (i.e. truly gone) instead of being served from that cache.
+      if (evicted > 0 && ws.activeSocket) {
+        ws.activeSocket.end(new Error("Manual Signal repair"));
+      }
+      return { evicted, reconnecting: evicted > 0 };
     },
     onSendMessage: (payload) => send(payload),
   };

@@ -7,6 +7,7 @@ import { submitChatOps, submitFeedOps } from "./chat-writer";
 import { applyHistoryOps, HistoryOp, MAX_MESSAGES_PER_CHAT, opTimestamp } from "./history-merge";
 import { isWorkerProcess } from "./process-role";
 import { isSafeRecordKey, redisExec } from "./redis-core";
+import { deleteSentMessages } from "./sent-messages";
 
 function assertChatId(chatId: string) {
   if (!isSafeRecordKey(chatId)) throw new Error("Invalid chatId");
@@ -113,6 +114,7 @@ export async function deleteMessagesFromChatStore(params: {
   if (ids.length === 0) return { historyRemoved: 0, feedRemoved: 0, affectedChatIds: [] };
   const idSet = new Set(ids);
   const chatIds = Array.from(new Set(params.chatIds.filter((c) => isSafeRecordKey(c))));
+  await deleteSentMessages(chatIds, ids);
 
   let historyRemoved = 0;
   const affectedChatIds: string[] = [];

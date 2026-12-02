@@ -70,6 +70,50 @@ function recordAuthFailure(kind: "read" | "write", key: string, err: unknown) {
   logger.error("IraAuthStore", `Signal auth ${kind} failed (${key.split("-")[0]})`, err);
 }
 
+async function scanAuthKeys(pattern: string): Promise<string[]> {
+  const matchedKeys: string[] = [];
+  let cursor = "0";
+  let guard = 0;
+  do {
+    const scanRes = await redisExec<[string, string[]]>([
+      "SCAN",
+      cursor,
+      "MATCH",
+      pattern,
+      "COUNT",
+      200,
+    ]);
+    if (!Array.isArray(scanRes) || scanRes.length < 2) break;
+    cursor = String(scanRes[0] ?? "0");
+    if (Array.isArray(scanRes[1])) matchedKeys.push(...scanRes[1]);
+    guard++;
+  } while (cursor !== "0" && guard < 100);
+  return matchedKeys;
+}
+
+async function deleteKeys(keys: string[]) {
+  for (let i = 0; i < keys.length; i += 50) {
+    await redisExec(["DEL", ...keys.slice(i, i + 50)]);
+  }
+}
+
+/**
+ * Wipes ALL stored WhatsApp auth state (creds + Signal keys) without loading it first, so an
+ * explicit owner relink works even when the stored creds are unreadable.
+ */
+export async function clearStoredAuthState(
+  folder = path.join(process.cwd(), "auth_info_ira")
+): Promise<void> {
+  if (!isRedisConfigured()) {
+    const fs = await import("fs");
+    if (fs.existsSync(folder)) fs.rmSync(folder, { recursive: true, force: true });
+    return;
+  }
+  const matchedKeys = await scanAuthKeys(`${REDIS_AUTH_PREFIX}*`);
+  if (matchedKeys.length > 0) await deleteKeys(matchedKeys);
+  else await redisExec(["DEL", `${REDIS_AUTH_PREFIX}creds`]);
+}
+
 export interface HybridAuthHandle {
   state: AuthenticationState;
   saveCreds: () => Promise<void>;
@@ -97,12 +141,7 @@ export async function useHybridAuthState(
     const local = await useMultiFileAuthState(folder);
     return {
       ...local,
-      clearSession: async () => {
-        const fs = await import("fs");
-        if (fs.existsSync(folder)) {
-          fs.rmSync(folder, { recursive: true, force: true });
-        }
-      },
+      clearSession: () => clearStoredAuthState(folder),
       flushAuthWrites: async () => {},
       evictSessionByPrefix: async () => 0,
       evictGroupSenderKeys: async () => 0,
@@ -165,42 +204,27 @@ export async function useHybridAuthState(
     });
   };
 
-  const scanAuthKeys = async (pattern: string): Promise<string[]> => {
-    const matchedKeys: string[] = [];
-    let cursor = "0";
-    let guard = 0;
-    do {
-      const scanRes = await redisExec<[string, string[]]>([
-        "SCAN",
-        cursor,
-        "MATCH",
-        pattern,
-        "COUNT",
-        200,
-      ]);
-      if (!Array.isArray(scanRes) || scanRes.length < 2) break;
-      cursor = String(scanRes[0] ?? "0");
-      if (Array.isArray(scanRes[1])) matchedKeys.push(...scanRes[1]);
-      guard++;
-    } while (cursor !== "0" && guard < 100);
-    return matchedKeys;
-  };
-
-  const deleteKeys = async (keys: string[]) => {
-    for (let i = 0; i < keys.length; i += 50) {
-      await redisExec(["DEL", ...keys.slice(i, i + 50)]);
+  /** Evicts keys under one or more exact prefixes (manual repair only). */
+  const evictByPrefixes = async (keyPrefixes: string[]) => {
+    for (const k of Array.from(memCache.keys())) {
+      if (keyPrefixes.some((p) => k.startsWith(p))) memCache.delete(k);
     }
+    const matched = new Set<string>();
+    for (const p of keyPrefixes) {
+      for (const k of await scanAuthKeys(`${REDIS_AUTH_PREFIX}${p}*`)) matched.add(k);
+    }
+    await deleteKeys(Array.from(matched));
+    logger.warn("IraAuthStore", "Manually evicted Signal keys", {
+      prefix: keyPrefixes[0].slice(0, 40),
+      count: matched.size,
+    });
+    return matched.size;
   };
 
-  const evictByPrefix = async (keyPrefix: string) => {
-    for (const k of Array.from(memCache.keys())) if (k.startsWith(keyPrefix)) memCache.delete(k);
-    const matched = await scanAuthKeys(`${REDIS_AUTH_PREFIX}${keyPrefix}*`);
-    await deleteKeys(matched);
-    logger.warn("IraAuthStore", "Manually evicted Signal keys", {
-      prefix: keyPrefix.slice(0, 40),
-      count: matched.length,
-    });
-    return matched.length;
+  const pendingFlush = async () => {
+    for (let pass = 0; pass < 3 && pendingWrites.size > 0; pass++) {
+      await Promise.allSettled(Array.from(pendingWrites));
+    }
   };
 
   // Throws on a Redis error (startup is retried); only a genuinely missing key means "new device".
@@ -252,24 +276,21 @@ export async function useHybridAuthState(
     saveCreds: async () => {
       await writeData("creds", creds);
     },
-    flushAuthWrites: async () => {
-      for (let pass = 0; pass < 3 && pendingWrites.size > 0; pass++) {
-        await Promise.allSettled(Array.from(pendingWrites));
-      }
-    },
+    flushAuthWrites: pendingFlush,
     evictSessionByPrefix: async (bareIdPrefix: string) => {
-      const clean = bareIdPrefix.replace(/[^0-9a-zA-Z._-]/g, "");
-      return clean ? evictByPrefix(`session-${clean}`) : 0;
+      const clean = bareIdPrefix.replace(/[^0-9a-zA-Z-]/g, "");
+      // Signal addresses are `<user>.<device>` (PN) or `<user>_<n>.<device>` (LID): match only
+      // at that boundary so another user whose id merely starts with the same digits is untouched.
+      return clean ? evictByPrefixes([`session-${clean}.`, `session-${clean}_`]) : 0;
     },
     evictGroupSenderKeys: async (groupChatId: string) => {
       const clean = groupChatId.replace(/[^0-9a-zA-Z@._-]/g, "");
-      return clean ? evictByPrefix(`sender-key-${clean}`) : 0;
+      return clean ? evictByPrefixes([`sender-key-${clean}::`]) : 0;
     },
     clearSession: async () => {
       memCache.clear();
-      const matchedKeys = await scanAuthKeys(`${REDIS_AUTH_PREFIX}*`);
-      if (matchedKeys.length > 0) await deleteKeys(matchedKeys);
-      else await removeData("creds");
+      await pendingFlush();
+      await clearStoredAuthState(folder);
     },
   };
 }

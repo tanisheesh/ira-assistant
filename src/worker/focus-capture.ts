@@ -1,4 +1,4 @@
-import { resolveSavedDisplayName } from "../lib/contacts";
+import { isSavedPhonebookContact } from "../lib/contacts";
 import { appendAssistantSignature } from "../lib/mentions";
 import { sendOwnerPushNotification } from "../lib/push";
 import { addMissedPing, getFocusMode } from "../lib/store";
@@ -45,7 +45,7 @@ export async function captureFocusPing(args: {
   });
 
   // Anti-Ban: only auto-reply to saved phonebook contacts (never unknown numbers).
-  if (isGroup || !focus.autoReplyInDms || !resolveSavedDisplayName(chatId)) return;
+  if (isGroup || !focus.autoReplyInDms || !isSavedPhonebookContact(chatId)) return;
   const lastAuto = ws.focusAutoRepliedChats.get(chatId) || 0;
   if (Date.now() - lastAuto <= AUTO_REPLY_COOLDOWN_MS) return;
   ws.focusAutoRepliedChats.set(chatId, Date.now());

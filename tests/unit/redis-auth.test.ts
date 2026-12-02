@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createBoundedCacheStore, getAuthStoreStats, useHybridAuthState } from "@/lib/redis-auth";
+import {
+  clearStoredAuthState,
+  createBoundedCacheStore,
+  getAuthStoreStats,
+  useHybridAuthState,
+} from "@/lib/redis-auth";
 import { execMemoryCommand } from "@/lib/store/memory-backend";
 import { installFakeUpstash } from "../helpers/fake-upstash";
 
@@ -91,6 +96,35 @@ describe("strict Redis auth state (no silent Signal corruption)", () => {
     const auth = await useHybridAuthState();
     fake.failNextCommands(1);
     await expect(auth.state.keys.get("session", ["919000000000.0"])).rejects.toThrow();
+  });
+
+  it("evicts only the exact identity's sessions, never ids that share a prefix", async () => {
+    const auth = await useHybridAuthState();
+    const sessionKey = (id: string) => `ira:wa_auth:v2:session-${id}`;
+    await auth.state.keys.set({
+      session: {
+        "919000000000.0": new Uint8Array([1]),
+        "919000000000_1.2": new Uint8Array([2]),
+        "9190000000001.0": new Uint8Array([3]),
+      },
+    });
+    await auth.flushAuthWrites();
+
+    expect(await auth.evictSessionByPrefix("919000000000")).toBe(2);
+    expect(execMemoryCommand(["GET", sessionKey("919000000000.0")])).toBeNull();
+    expect(execMemoryCommand(["GET", sessionKey("919000000000_1.2")])).toBeNull();
+    expect(execMemoryCommand(["GET", sessionKey("9190000000001.0")])).toBeTruthy();
+  });
+
+  it("clears all stored auth even without a loaded handle (relink with unreadable creds)", async () => {
+    execMemoryCommand(["SET", "ira:wa_auth:v2:creds", "{not json"]);
+    execMemoryCommand(["SET", "ira:wa_auth:v2:session-1.0", "x"]);
+    await expect(useHybridAuthState()).rejects.toThrow();
+    await clearStoredAuthState();
+    expect(execMemoryCommand(["GET", "ira:wa_auth:v2:creds"])).toBeNull();
+    expect(execMemoryCommand(["GET", "ira:wa_auth:v2:session-1.0"])).toBeNull();
+    const fresh = await useHybridAuthState();
+    expect(fresh.state.creds.me).toBeUndefined();
   });
 
   it("propagates key write failures so Baileys can retry the transaction", async () => {

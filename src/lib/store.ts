@@ -56,6 +56,11 @@ export {
 export { listLiveFeed } from "./store/live-feed-store";
 export { flushChatOutbox, flushChatOutbox as flushDirtyChatHistories } from "./store/chat-outbox";
 export { purgeChatFromStore } from "./store/chat-purge";
+export {
+  deleteSentMessages,
+  purgeSentMessagesForChats,
+  sentMessagesKey,
+} from "./store/sent-messages";
 export { purgeFullChatTrace } from "./store/full-purge";
 export { getHistorySyncState, updateHistorySyncState } from "./store/history-sync-state";
 export {

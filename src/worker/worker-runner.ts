@@ -1,4 +1,4 @@
-import makeWASocket, { makeCacheableSignalKeyStore } from "@whiskeysockets/baileys";
+import makeWASocket, { makeCacheableSignalKeyStore, proto } from "@whiskeysockets/baileys";
 import { getAuthenticBrowserTuple, setWorkerLockOwnerLabel } from "../lib/anti-ban";
 import { loadContactBook } from "../lib/contacts";
 import { logger as appLogger, sanitizeLogValue } from "../lib/logger";
@@ -12,6 +12,7 @@ import { registerContactListeners } from "./contact-listeners";
 import { getCachedGroupMetadata } from "./group-sync";
 import { registerHistoryListener } from "./history-listener";
 import { registerLiveReader } from "./live-reader";
+import { resetForNewSocket } from "./receive-monitor";
 import {
   clearScheduledReconnect,
   resolveWhatsAppWebVersion,
@@ -48,15 +49,16 @@ async function restoreCounters() {
 }
 
 async function endPreviousSocket() {
-  if (ws.activeSocket) {
+  const retired = ws.activeSocket;
+  ws.activeSocket = null; // detach first: a retired socket's close never drives recovery
+  if (retired) {
     try {
-      ws.activeSocket.end(new Error("Replacing previous socket"));
+      retired.end(new Error("Replacing previous socket"));
     } catch (endErr) {
       appLogger.warn("IraWorker", "Ending previous socket failed", {
         err: sanitizeLogValue(endErr, 120),
       });
     }
-    ws.activeSocket = null;
   }
   ws.connectionOpen = false;
   if (ws.auth) await ws.auth.flushAuthWrites();
@@ -98,6 +100,16 @@ export async function startWhatsAppWorker(send: (payload: SafeSendPayload) => Pr
     const { state } = auth;
     const allowHistorySync = await shouldAllowHistorySync(!state.creds.me?.id);
 
+    // Last check before the socket exists (no await between here and makeWASocket): the lock
+    // may have been lost, or the owner may have disconnected, while we were loading.
+    if (ws.isShuttingDown || ws.isManuallyDisconnected) return;
+    if (!ws.hasWorkerLock) {
+      scheduleWorkerReconnect(5000);
+      return;
+    }
+
+    resetForNewSocket(ws.receive);
+    ws.historyIngestAllowed = allowHistorySync;
     const sock = makeWASocket({
       version,
       logger: baileysLogger,
@@ -114,7 +126,10 @@ export async function startWhatsAppWorker(send: (payload: SafeSendPayload) => Pr
       browser: getAuthenticBrowserTuple(),
       // Anti-Ban: full history only during pairing / fresh relink, NEVER routine reconnects.
       syncFullHistory: allowHistorySync,
-      shouldSyncHistoryMessage: () => allowHistorySync,
+      // Passive history notifications (push names, recent, LID↔PN mappings) are always accepted:
+      // Baileys 7 needs them for LID session mappings. Only FULL history is pairing/relink-only.
+      shouldSyncHistoryMessage: ({ syncType }) =>
+        allowHistorySync || syncType !== proto.HistorySync.HistorySyncType.FULL,
       markOnlineOnConnect: false,
       generateHighQualityLinkPreview: false,
     });

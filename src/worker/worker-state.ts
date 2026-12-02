@@ -19,6 +19,8 @@ export const ws = {
   isRelinkingFullSync: false,
   isManuallyDisconnected: false,
   pendingPostPairingHistorySync: false,
+  /** History messages are ingested only for the pairing / fresh-relink socket (anti-ban + state). */
+  historyIngestAllowed: false,
   reconnectAttempts: 0,
   totalReconnects: 0,
   hasWorkerLock: false,

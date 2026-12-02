@@ -38,7 +38,8 @@ export function registerHistoryListener(sock: WorkerSocket) {
     }
     await flushContactBook();
 
-    if (!histMessages || histMessages.length === 0) {
+    // Routine connections only take contacts + LID mappings from passive history pushes.
+    if (!histMessages || histMessages.length === 0 || !ws.historyIngestAllowed) {
       await flushDirtyChatHistories();
       return;
     }

@@ -102,8 +102,10 @@ async function onClose(
   hasCreds: boolean,
   clearSession: () => Promise<void>
 ) {
-  // Ignore stale close events from an already-replaced socket.
-  if (ws.activeSocket && ws.activeSocket !== sock) return;
+  // Only the CURRENT socket drives recovery. Sockets retired on purpose (replacement, lock loss,
+  // logout, shutdown) are detached from `ws.activeSocket` before `end()`, so their late close
+  // events can never tear down a replacement.
+  if (ws.activeSocket !== sock) return;
   ws.activeSocket = null;
   ws.connectionOpen = false;
   console.warn(`⚠️ WhatsApp closed (status=${statusCode}, attempt=${ws.reconnectAttempts + 1})`);
@@ -111,13 +113,19 @@ async function onClose(
   // Flush in-flight Signal ratchet updates BEFORE reconnecting (prevents Bad MAC on recycles).
   if (ws.auth) await ws.auth.flushAuthWrites();
 
+  // A replacement may have started while we awaited; it owns status and recovery now.
+  const superseded = () => ws.activeSocket !== null || ws.isStartingWorker;
+  if (superseded()) return;
+
   const isQrWaitingTimeout = statusCode === DisconnectReason.timedOut && !hasCreds;
   await publishWorkerStatus({
     state: isQrWaitingTimeout ? "connecting" : "disconnected",
     qrDataUrl: null,
   });
 
-  if (ws.isShuttingDown || ws.isRelinkingFullSync || ws.isManuallyDisconnected) return;
+  if (ws.isShuttingDown || ws.isRelinkingFullSync || ws.isManuallyDisconnected || superseded()) {
+    return;
+  }
 
   if (statusCode === DisconnectReason.connectionReplaced) {
     console.warn("🛡️ Connection replaced (440). Pausing 60s...");
@@ -163,8 +171,9 @@ export function registerConnectionHandler(
       }
     } catch (err) {
       appLogger.error("IraWorker", "connection.update handler failed", err);
-      if (connection === "close")
+      if (connection === "close" && ws.activeSocket === null && !ws.isStartingWorker) {
         scheduleWorkerReconnect(computeReconnectDelayMs(ws.reconnectAttempts));
+      }
     }
   });
 }

@@ -18,6 +18,7 @@ import {
   setLastMemoryCompactAt,
 } from "../lib/store";
 import { DeafGuardDeps, runDeafGuardTick } from "./deaf-guard";
+import { scheduleWorkerReconnect } from "./reconnect";
 import { publishWorkerStatus } from "./worker-status";
 import { ws } from "./worker-state";
 
@@ -45,11 +46,13 @@ async function lockTick() {
   setAntiBanPausedLocal(settings.paused);
   if (!ws.hasWorkerLock) return;
   if (await renewWorkerLock(ws.instanceId, 25)) return;
-  console.warn("🛡️ Lost distributed worker lock! Closing socket gracefully.");
+  console.warn("🛡️ Lost distributed worker lock! Closing socket and retrying in standby.");
   ws.hasWorkerLock = false;
   ws.connectionOpen = false;
-  ws.activeSocket?.end(new Error("Lock lost"));
-  ws.activeSocket = null;
+  const retired = ws.activeSocket;
+  ws.activeSocket = null; // detach first: a retired socket's close never drives recovery
+  retired?.end(new Error("Lock lost"));
+  scheduleWorkerReconnect(5000);
 }
 
 /** Continuous outbox flush + status publish when counters changed. */

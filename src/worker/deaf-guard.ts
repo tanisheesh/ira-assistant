@@ -3,7 +3,7 @@ import { z } from "zod";
 import { logger as appLogger } from "../lib/logger";
 import { appendAssistantSignature } from "../lib/mentions";
 import { sendOwnerPushNotification } from "../lib/push";
-import { isRedisConfigured, redisCommand } from "../lib/store";
+import { redisExec } from "../lib/store";
 import { DeafAction, decideDeafAction, DeafLadderState, emptyDeafLadderState } from "./deaf-ladder";
 import { defaultReceiveHealthConfig, DeafReason, evaluateReceiveHealth } from "./receive-monitor";
 import { SafeSendPayload } from "./send-dispatcher";
@@ -28,27 +28,45 @@ const REASON_TEXT: Record<DeafReason, string> = {
 
 let ladder: DeafLadderState | null = null;
 
-async function loadLadder(): Promise<DeafLadderState> {
+/**
+ * Loads the persisted ladder. A Redis read FAILURE returns null (retry next tick) instead of an
+ * empty ladder: an empty restart budget must never be assumed when the real one is unreadable.
+ */
+async function loadLadder(): Promise<DeafLadderState | null> {
   if (ladder) return ladder;
-  ladder = emptyDeafLadderState();
-  if (!isRedisConfigured()) return ladder;
-  const raw = await redisCommand<string>(["GET", LADDER_KEY]);
-  if (!raw) return ladder;
+  let raw: string | null;
   try {
-    const parsed = ladderSchema.safeParse(JSON.parse(raw));
-    if (parsed.success) ladder = parsed.data;
-    else appLogger.warn("DeafGuard", "Ignoring invalid stored ladder state");
+    raw = await redisExec<string>(["GET", LADDER_KEY]);
   } catch (err) {
-    appLogger.warn("DeafGuard", "Stored ladder state is not JSON", { err: String(err) });
+    appLogger.warn("DeafGuard", "Could not read deaf ladder state; skipping this tick", {
+      err: String(err).slice(0, 120),
+    });
+    return null;
   }
+  let loaded = emptyDeafLadderState();
+  if (raw) {
+    try {
+      const parsed = ladderSchema.safeParse(JSON.parse(raw));
+      if (parsed.success) loaded = parsed.data;
+      else appLogger.warn("DeafGuard", "Ignoring invalid stored ladder state");
+    } catch (err) {
+      appLogger.warn("DeafGuard", "Stored ladder state is not JSON", { err: String(err) });
+    }
+  }
+  ladder = loaded;
   return ladder;
 }
 
-async function saveLadder(next: DeafLadderState) {
-  ladder = next;
-  if (!isRedisConfigured()) return;
-  const ok = await redisCommand(["SET", LADDER_KEY, JSON.stringify(next), "EX", 7 * 24 * 3600]);
-  if (ok === null) appLogger.warn("DeafGuard", "Could not persist deaf ladder state");
+/** Persists the ladder; returns false when the write failed. */
+async function saveLadder(next: DeafLadderState): Promise<boolean> {
+  try {
+    await redisExec(["SET", LADDER_KEY, JSON.stringify(next), "EX", 7 * 24 * 3600]);
+    ladder = next;
+    return true;
+  } catch (err) {
+    appLogger.error("DeafGuard", "Could not persist deaf ladder state", err);
+    return false;
+  }
 }
 
 async function alertOwner(
@@ -99,8 +117,10 @@ export async function runDeafGuardTick(deps: DeafGuardDeps): Promise<DeafAction>
   ws.deafReason = health.healthy ? null : (health.reason ?? null);
 
   const current = await loadLadder();
+  if (!current) return "none";
   const { action, next } = decideDeafAction(current, health, now, ws.receive.lastDecodedAt);
-  if (action !== "none" || next.exits.length !== current.exits.length) await saveLadder(next);
+  const changed = action !== "none" || next.exits.length !== current.exits.length;
+  const saved = changed ? await saveLadder(next) : true;
 
   const reason = health.reason ? REASON_TEXT[health.reason] : "";
   if (action === "reset") {
@@ -112,6 +132,11 @@ export async function runDeafGuardTick(deps: DeafGuardDeps): Promise<DeafAction>
     });
     ws.activeSocket?.end(new Error(`Deaf socket recreate (${health.reason})`));
   } else if (action === "restart") {
+    if (!saved) {
+      // An unrecorded restart would bypass the crash-loop cap; wait for Redis instead.
+      appLogger.error("DeafGuard", "Restart skipped: exit could not be recorded");
+      return "none";
+    }
     appLogger.error("DeafGuard", "Socket still deaf after recreate; restarting process", {
       reason: health.reason,
       exitsInWindow: next.exits.length,

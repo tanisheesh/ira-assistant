@@ -76,11 +76,19 @@ function pushEvent(m: ReceiveMonitorState, ev: ReceiveEvent) {
   }
 }
 
-/** New socket connection: per-connection timers restart, lifetime totals are kept. */
-export function markConnected(m: ReceiveMonitorState, now = Date.now()) {
+/**
+ * A new socket was created: per-connection state restarts (lifetime totals are kept). Called at
+ * socket creation, NOT on `open`, because WhatsApp can confirm the offline queue before `open`.
+ */
+export function resetForNewSocket(m: ReceiveMonitorState, now = Date.now()) {
   m.connectedAt = now;
   m.pendingNotificationsAt = null;
   m.decodedSinceConnect = 0;
+}
+
+/** The socket opened: connection-relative windows start now; a pending marker is preserved. */
+export function markConnected(m: ReceiveMonitorState, now = Date.now()) {
+  m.connectedAt = now;
 }
 
 export function markPendingNotificationsReceived(m: ReceiveMonitorState, now = Date.now()) {

@@ -12,6 +12,7 @@ import {
   isWithinActiveHours,
   markConnected,
   markPendingNotificationsReceived,
+  resetForNewSocket,
   ReceiveHealthConfig,
   recordDecoded,
   recordDrop,
@@ -66,8 +67,9 @@ describe("evaluateReceiveHealth", () => {
   it("does not let a fresh connection inherit the previous connection's stubs", () => {
     const m = openMonitor(DAY);
     for (let i = 0; i < 6; i++) recordStub(m, "No session", DAY + i * 1000);
-    markConnected(m, DAY + MIN);
+    resetForNewSocket(m, DAY + MIN);
     markPendingNotificationsReceived(m, DAY + MIN + 500);
+    markConnected(m, DAY + MIN + 800);
     expect(evaluateReceiveHealth(m, DAY + 2 * MIN, cfg).healthy).toBe(true);
   });
 
@@ -79,6 +81,14 @@ describe("evaluateReceiveHealth", () => {
       healthy: false,
       reason: "pending_sync_stuck",
     });
+  });
+
+  it("keeps an offline-queue confirmation that arrived before `open`", () => {
+    const m = createReceiveMonitor(DAY);
+    resetForNewSocket(m, DAY);
+    markPendingNotificationsReceived(m, DAY + 2000);
+    markConnected(m, DAY + 3000);
+    expect(evaluateReceiveHealth(m, DAY + 10 * MIN, cfg).healthy).toBe(true);
   });
 
   it("flags silence after the window once the connection has decoded something", () => {
