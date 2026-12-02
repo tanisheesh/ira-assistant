@@ -15,6 +15,7 @@ import {
   rekeyChatHistoryEntry,
   removeChatHistoryEntries,
 } from "../lib/store";
+import { rememberSentMessage } from "./sent-message-store";
 
 export interface SafeSendPayload {
   chatId: string;
@@ -94,6 +95,8 @@ export function createSafeSender(getSocket: () => Socket | null) {
 
         const sentId = sent?.key?.id || undefined;
         if (sentId) markMessageSentByIra(sentId);
+        // Keep the proto so retry receipts from recipient devices can be re-encrypted & resent.
+        await rememberSentMessage(sentId, sent?.message);
         await settleHistoryEntry(payload.chatId, payload.historyId, sentId);
 
         await sock.sendPresenceUpdate("paused", payload.chatId).catch((err: unknown) => {

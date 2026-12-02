@@ -1,4 +1,4 @@
-import makeWASocket from "@whiskeysockets/baileys";
+import makeWASocket, { GroupMetadata } from "@whiskeysockets/baileys";
 import { sleep } from "../lib/anti-ban";
 import {
   flushContactBook,
@@ -37,6 +37,51 @@ export const groupMetaCache = new Map<
     fetchedAt: number;
   }
 >();
+
+/** Full Baileys group metadata for `cachedGroupMetadata` (saves a groupMetadata IQ per group send). */
+const rawGroupMetadata = new Map<string, { meta: GroupMetadata; fetchedAt: number }>();
+
+export async function getCachedGroupMetadata(jid: string): Promise<GroupMetadata | undefined> {
+  const hit = rawGroupMetadata.get(jid);
+  if (!hit || Date.now() - hit.fetchedAt > GROUP_META_TTL_MS) return undefined;
+  return hit.meta;
+}
+
+/** Drops cached metadata when WhatsApp reports group/participant changes. */
+export function invalidateGroupMetadata(jid: string) {
+  rawGroupMetadata.delete(jid);
+}
+
+/** Registers every participant as a contact and builds the mention-name index for a group. */
+function indexGroupParticipants(meta: GroupMetadata): {
+  participants: Record<string, string>;
+  participantJids: string[];
+} {
+  rawGroupMetadata.set(meta.id, { meta, fetchedAt: Date.now() });
+  const participants: Record<string, string> = {};
+  const participantJids: string[] = [];
+  for (const p of meta.participants || []) {
+    registerContactRecord({
+      id: p.id,
+      lid: p.lid,
+      phoneNumber: p.phoneNumber,
+      name: p.name,
+      notify: p.notify,
+      verifiedName: p.verifiedName,
+    });
+    const norm = normalizeJid(p.id);
+    participantJids.push(norm);
+    const known =
+      resolveSavedDisplayName(norm) ||
+      resolveSavedDisplayName(p.lid) ||
+      resolveSavedDisplayName(p.phoneNumber);
+    if (known) {
+      participants[norm] = known;
+      participants[getBareIdFromJid(norm)] = known;
+    }
+  }
+  return { participants, participantJids };
+}
 
 export function resolveContactName(
   jid?: string | null,
@@ -127,29 +172,7 @@ export async function hydrateAllParticipatingGroups(sock: ReturnType<typeof make
     let count = 0;
     for (const [jid, meta] of Object.entries(groups)) {
       if (!jid || !meta?.subject) continue;
-      const participants: Record<string, string> = {};
-      const participantJids: string[] = [];
-      for (const p of meta.participants || []) {
-        registerContactRecord({
-          id: p.id,
-          lid: p.lid,
-          jid: p.jid,
-          name: p.name,
-          notify: p.notify,
-          verifiedName: p.verifiedName,
-        });
-        const norm = normalizeJid(p.id);
-        participantJids.push(norm);
-        const bare = getBareIdFromJid(norm);
-        const known =
-          resolveSavedDisplayName(norm) ||
-          resolveSavedDisplayName(p.lid) ||
-          resolveSavedDisplayName(p.jid);
-        if (known) {
-          participants[norm] = known;
-          participants[bare] = known;
-        }
-      }
+      const { participants, participantJids } = indexGroupParticipants(meta);
       groupMetaCache.set(jid, {
         name: meta.subject,
         participants,
@@ -195,29 +218,7 @@ export async function resolveGroupInfo(
 
   try {
     const meta = await sock.groupMetadata(chatId);
-    const participants: Record<string, string> = {};
-    const participantJids: string[] = [];
-    for (const p of meta.participants || []) {
-      registerContactRecord({
-        id: p.id,
-        lid: p.lid,
-        jid: p.jid,
-        name: p.name,
-        notify: p.notify,
-        verifiedName: p.verifiedName,
-      });
-      const norm = normalizeJid(p.id);
-      participantJids.push(norm);
-      const bare = getBareIdFromJid(norm);
-      const known =
-        resolveSavedDisplayName(norm) ||
-        resolveSavedDisplayName(p.lid) ||
-        resolveSavedDisplayName(p.jid);
-      if (known) {
-        participants[norm] = known;
-        participants[bare] = known;
-      }
-    }
+    const { participants, participantJids } = indexGroupParticipants(meta);
     const entry = {
       name: meta.subject || `Group (${chatId.slice(0, 8)})`,
       participants,
@@ -231,7 +232,10 @@ export async function resolveGroupInfo(
       false
     );
     return { name: entry.name, participants, participantJids };
-  } catch {
+  } catch (err) {
+    appLogger.warn("IraWorker", "Group metadata fetch failed; using cached info", {
+      err: String(err).slice(0, 120),
+    });
     return {
       name: cached?.name || `Group (${chatId.slice(0, 8)})`,
       participants: cached?.participants || {},

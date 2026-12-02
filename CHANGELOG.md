@@ -14,8 +14,11 @@ This format is based on [Keep a Changelog](https://keepachangelog.com), and rele
 - **GitHub Q&A:** free-form GitHub questions (CI status, reviewers, review requests, PR summaries, commits, issues) answered from live org data via a typed GitHub tool and the grounded writer; fuzzy repo names, PR links, and repo lookup for a bare `#266`
 - **Multi-topic focus:** Ira answers exactly the topic you swipe-quote, name, or nudge ("isko bata", "goa wala bata", follow-ups to her own answer) in chats with several parallel conversations, and quotes the focused message in her reply
 - `GET /api/dashboard?view=status` lightweight connection status for QR polling
+- **Receive watchdog:** detects a connected-but-deaf WhatsApp socket and recovers on its own (socket recreate → Self-Chat/push alert + worker restart → "relink needed" after 3 restarts in 6h); dashboard System Pulse shows "Last Received" and a warning
+- Worker `/health` reports receive counters, undecryptable-message reasons and auth-store failures; authenticated `POST /heal-session` for manual Signal repair
 
 ### 🐛 Fixed
+- WhatsApp worker no longer silently stops receiving: upgraded to Baileys 7.0.0 (LID addressing, retry receipts via `getMessage`, automatic session recreation), Signal auth store now fails loudly instead of overwriting sessions/creds on Redis errors, and the destructive automatic "Bad MAC" session eviction is removed
 - Ask Ira chat no longer loses and re-shows messages on refresh: Redis is the single source of truth (Lua compare-and-swap, worker outbox, stable message ids, id-based client merge, proper loading/error states)
 - Dashboard "Wipe trace" can no longer be resurrected by the worker (Zero-Trace tombstones); dashboard dossier edits survive worker flushes
 - Focus Mode expiry digest is no longer swallowed by dashboard polling; worker lock renew/release are atomic

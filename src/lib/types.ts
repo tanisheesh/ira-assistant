@@ -296,6 +296,19 @@ export interface WorkerConnectionStatus {
   activeChatsCount?: number;
   lastMessageReadAt?: string | null;
   antiBan?: AntiBanMetrics;
+  receiveHealth?: WorkerReceiveHealth;
+}
+
+/** Inbound-receive telemetry: detects a "deaf" socket that is connected but gets no messages. */
+export interface WorkerReceiveHealth {
+  lastDecodedAt: string | null;
+  decodedLastHour: number;
+  stubsLastHour: number;
+  topStubReason: string | null;
+  pendingNotificationsReceived: boolean;
+  deafSuspect: boolean;
+  deafReason: string | null;
+  needsRelink: boolean;
 }
 
 export interface AssistantSettings {
