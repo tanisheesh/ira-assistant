@@ -63,6 +63,8 @@ export interface HybridAuthHandle {
   flushAuthWrites: () => Promise<void>;
   /** Evicts ONLY `session-<prefix>*` keys (keeps creds intact -> zero QR rescan!). */
   evictSessionByPrefix: (bareIdPrefix: string) => Promise<number>;
+  /** Evicts ONLY group `sender-key-<groupId>*` keys when a group hits Bad MAC. */
+  evictGroupSenderKeys: (groupChatId: string) => Promise<number>;
 }
 
 /**
@@ -88,6 +90,7 @@ export async function useHybridAuthState(
       },
       flushAuthWrites: async () => {},
       evictSessionByPrefix: async () => 0,
+      evictGroupSenderKeys: async () => 0,
     };
   }
 
@@ -217,6 +220,21 @@ export async function useHybridAuthState(
       const clean = bareIdPrefix.replace(/[^0-9a-zA-Z._-]/g, "");
       if (!clean) return 0;
       const keyPrefix = `session-${clean}`;
+      for (const k of Array.from(memCache.keys())) {
+        if (k.startsWith(keyPrefix)) memCache.delete(k);
+      }
+      const matched = await scanAuthKeys(`${REDIS_AUTH_PREFIX}${keyPrefix}*`);
+      if (matched.length > 0) {
+        for (let i = 0; i < matched.length; i += 50) {
+          await redisCommand(["DEL", ...matched.slice(i, i + 50)]);
+        }
+      }
+      return matched.length;
+    },
+    evictGroupSenderKeys: async (groupChatId: string) => {
+      const clean = groupChatId.replace(/[^0-9a-zA-Z@._-]/g, "");
+      if (!clean) return 0;
+      const keyPrefix = `sender-key-${clean}`;
       for (const k of Array.from(memCache.keys())) {
         if (k.startsWith(keyPrefix)) memCache.delete(k);
       }
