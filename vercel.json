@@ -4,6 +4,9 @@
   "functions": {
     "src/app/api/**/*": {
       "maxDuration": 30
+    },
+    "src/app/api/webhook/route.ts": {
+      "maxDuration": 60
     }
   },
   "headers": [

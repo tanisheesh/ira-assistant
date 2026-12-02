@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { GITHUB_INTENTS, parseIssueNumber } from "../github/intent-parser";
 
 export const inlineGateSchema = z.object({
   shouldRespond: z.boolean(),
@@ -75,10 +76,17 @@ export const iraRouterSchema = z.object({
   expenseQuery: z.string().max(200).optional(),
   github: z
     .object({
-      repo: z.string().max(160).optional(),
-      prNumber: z.coerce.number().int().nonnegative().optional(),
+      intent: z.enum(GITHUB_INTENTS).catch("my_prs"),
+      repo: z.string().max(160).nullish().catch(null),
+      number: z
+        .union([z.number(), z.string()])
+        .transform((v) => parseIssueNumber(v))
+        .nullish()
+        .catch(null),
+      question: z.string().max(500).nullish().catch(null),
     })
-    .optional(),
+    .nullish()
+    .catch(null),
   focus: z
     .object({
       active: z.boolean(),

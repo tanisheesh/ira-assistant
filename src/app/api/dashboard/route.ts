@@ -12,7 +12,13 @@ import { executeDashboardAction } from "@/lib/dashboard-actions";
 import { logger } from "@/lib/logger";
 import { getAssistantName, getOwnerName, humanizeTextMentions } from "@/lib/mentions";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
-import { getChatHistory, getChatMeta, isRedisConfigured, loadDashboardSnapshot } from "@/lib/store";
+import {
+  getChatHistory,
+  getChatMeta,
+  isRedisConfigured,
+  loadConnectionSnapshot,
+  loadDashboardSnapshot,
+} from "@/lib/store";
 import { dashboardPatchSchema } from "@/lib/validators";
 
 const isNumericLabel = (s?: string) => !s || /^\+?\d{7,}$/.test(s.replace(/[\s\-()]/g, ""));
@@ -27,6 +33,15 @@ export async function GET(req: NextRequest) {
   }
 
   try {
+    // Lightweight QR/connection poll: worker status + sync state only (~2 Redis commands).
+    if (req.nextUrl.searchParams.get("view") === "status") {
+      const status = await loadConnectionSnapshot();
+      return NextResponse.json(
+        { ok: true, ...status },
+        { headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
     // 5-min cached contact book (avoids re-downloading 376KB from Redis on every poll!)
     await loadContactBook(false);
 

@@ -6,22 +6,16 @@ import makeWASocket, {
   fetchLatestWaWebVersion,
   jidNormalizedUser,
   makeCacheableSignalKeyStore,
-  WAMessage,
   WAMessageStubType,
 } from "@whiskeysockets/baileys";
 import pino from "pino";
 import QRCode from "qrcode";
 import qrcodeTerminal from "qrcode-terminal";
 import {
-  calculateReadingDelayMs,
-  calculateTypingDelayMs,
-  checkAndReserveSendSlot,
   computeReconnectDelayMs,
   getAntiBanMetrics,
   getAuthenticBrowserTuple,
   markMessageProcessed,
-  markMessageSentByIra,
-  runWithChatSendLock,
   setAntiBanPausedLocal,
   setWorkerLockOwnerLabel,
   sleep,
@@ -38,7 +32,7 @@ import {
   resolveSavedDisplayName,
 } from "../lib/contacts";
 import { validateProductionEnv } from "../lib/env";
-import { checkAndAutoPostNewIntrobotPRs } from "../lib/github-pr";
+import { checkAndAutoPostNewIntrobotPRs } from "../lib/github";
 import {
   HistoricalMessageRecord,
   ingestHistoricalBatch,
@@ -68,11 +62,10 @@ import {
 import {
   acquireWorkerLock,
   addMissedPing,
-  appendActivityLog,
-  attachMessageIdToLastAssistantReply,
+  countChatMeta,
   deleteMessagesFromChatStore,
+  editChatHistoryEntry,
   flushDirtyChatHistories,
-  getAllChatMeta,
   getAssistantSettings,
   getChatMeta,
   getFocusMode,
@@ -86,6 +79,7 @@ import {
   releaseWorkerLock,
   renewWorkerLock,
   setLastMemoryCompactAt,
+  setStoreProcessRole,
   updateHistorySyncState,
   updateWorkerStatus,
   upsertChatMeta,
@@ -99,6 +93,8 @@ import {
   syncPhonebookFromWhatsApp,
 } from "./group-sync";
 import { createWorkerHttpServer } from "./http-bridge";
+import { buildReplyAnchorQuote } from "./reply-anchor";
+import { createSafeSender } from "./send-dispatcher";
 import { extractLiveMediaAttachments } from "./media-handler";
 import {
   extractMessageDetails,
@@ -198,75 +194,10 @@ function createBaileysLogger(): pino.Logger {
 
 const logger = createBaileysLogger();
 
-/**
- * Anti-Ban Protected Outgoing WhatsApp Message Dispatcher (with Per-Chat Async Send Mutex + Optional Quoted Reply!)
- */
-async function sendSafeWhatsAppMessage(payload: {
-  chatId: string;
-  text: string;
-  mentions?: string[];
-  quotedMsg?: WAMessage;
-  bypassPauseCheck?: boolean;
-}): Promise<boolean> {
-  return runWithChatSendLock(payload.chatId, async () => {
-    if (!activeSocket) return false;
+// Worker owns the passive-write outbox; every read still goes to Redis.
+setStoreProcessRole("worker");
 
-    const settings = await getAssistantSettings();
-    setAntiBanPausedLocal(payload.bypassPauseCheck ? false : settings.paused);
-
-    const slot = await checkAndReserveSendSlot(payload.chatId);
-    if (!slot.allowed) {
-      appLogger.warn("AntiBan", "Blocked outgoing send", {
-        chatId: sanitizeLogValue(payload.chatId, 80),
-        reason: slot.reason || "rate_limit",
-      });
-      await appendActivityLog({
-        type: "antiban",
-        chatId: payload.chatId,
-        output: `Blocked by Anti-Ban Shield: ${slot.reason}`,
-      });
-      return false;
-    }
-
-    try {
-      await sleep(calculateReadingDelayMs());
-      try {
-        await activeSocket.sendPresenceUpdate("composing", payload.chatId);
-      } catch (presenceErr) {
-        appLogger.warn("IraWorker", "Presence composing update failed", {
-          err: sanitizeLogValue(presenceErr, 80),
-        });
-      }
-      await sleep(calculateTypingDelayMs(payload.text));
-
-      const sent = await activeSocket.sendMessage(
-        payload.chatId,
-        {
-          text: payload.text,
-          mentions: payload.mentions && payload.mentions.length > 0 ? payload.mentions : undefined,
-        },
-        payload.quotedMsg ? { quoted: payload.quotedMsg } : undefined
-      );
-
-      if (sent?.key?.id) {
-        markMessageSentByIra(sent.key.id);
-        void attachMessageIdToLastAssistantReply(payload.chatId, sent.key.id);
-      }
-
-      try {
-        await activeSocket.sendPresenceUpdate("paused", payload.chatId);
-      } catch (presenceErr) {
-        appLogger.warn("IraWorker", "Presence paused update failed", {
-          err: sanitizeLogValue(presenceErr, 80),
-        });
-      }
-      return true;
-    } catch (err) {
-      console.error("[IraWorker] Failed to send message:", err);
-      return false;
-    }
-  });
-}
+const sendSafeWhatsAppMessage = createSafeSender(() => activeSocket);
 
 function clearScheduledReconnect() {
   if (reconnectTimer) {
@@ -275,15 +206,19 @@ function clearScheduledReconnect() {
   }
 }
 
+/** Single reconnect timer: never lets two sockets race for the same session. */
 function scheduleWorkerReconnect(delayMs: number) {
   clearScheduledReconnect();
   if (isShuttingDown || isManuallyDisconnected) return;
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null;
-    startWhatsAppWorker().catch(console.error);
+    startWhatsAppWorker().catch((err) =>
+      appLogger.error("IraWorker", "Worker restart failed", err)
+    );
   }, delayMs);
 }
 
+/** Live WhatsApp Web version (fixes 405 disconnects), falling back to Baileys' bundled one. */
 async function resolveWhatsAppWebVersion(): Promise<[number, number, number]> {
   try {
     const live = await fetchLatestWaWebVersion({});
@@ -304,12 +239,14 @@ async function startWhatsAppWorker() {
   clearScheduledReconnect();
   isStartingWorker = true;
   try {
-    // Close any lingering socket before creating a fresh one (prevents parallel fighting sockets!)
+    // Close any lingering socket before creating a fresh one (prevents parallel fighting sockets).
     if (activeSocket) {
       try {
         activeSocket.end(new Error("Replacing previous socket"));
-      } catch {
-        // ignore
+      } catch (endErr) {
+        appLogger.warn("IraWorker", "Ending previous socket failed", {
+          err: sanitizeLogValue(endErr, 120),
+        });
       }
       activeSocket = null;
     }
@@ -645,6 +582,9 @@ async function startWhatsAppWorker() {
             fromMe,
             text: humanizeTextMentions(bodyText),
             timestampISO: tsIso,
+            quotedMessageId: details.quotedStanzaId,
+            quotedPreview:
+              (details.quotedText || details.quotedMediaMarker || "").slice(0, 120) || undefined,
           });
         }
 
@@ -697,8 +637,10 @@ async function startWhatsAppWorker() {
             tag: "ira-qr-needed",
             url: "/",
           });
-        } catch {
-          // ignore
+        } catch (err) {
+          appLogger.warn("IraWorker", "Failed to publish QR code status", {
+            err: sanitizeLogValue(err, 120),
+          });
         }
       }
 
@@ -739,7 +681,7 @@ async function startWhatsAppWorker() {
             count: prunedEmpty,
           });
         }
-        const allMeta = await getAllChatMeta();
+        const activeChatsCount = await countChatMeta();
 
         await updateWorkerStatus({
           state: "connected",
@@ -751,14 +693,14 @@ async function startWhatsAppWorker() {
           uptimeSeconds: Math.floor((Date.now() - workerStartTime) / 1000),
           reconnectCount: totalReconnects,
           totalMessagesRead,
-          activeChatsCount: Object.keys(allMeta).length,
+          activeChatsCount,
           lastMessageReadAt,
           antiBan: getAntiBanMetrics(),
         });
       }
 
       if (connection === "close") {
-        // Ignore stale close events from an already-replaced socket!
+        // Ignore stale close events from an already-replaced socket.
         if (activeSocket && activeSocket !== sock) return;
         activeSocket = null;
         const statusCode = (lastDisconnect?.error as { output?: { statusCode?: number } })?.output
@@ -766,7 +708,7 @@ async function startWhatsAppWorker() {
 
         console.warn(`⚠️ WhatsApp closed (status=${statusCode}, attempt=${reconnectAttempts + 1})`);
 
-        // Flush in-flight Signal ratchet updates BEFORE reconnecting (prevents Bad MAC on 500 recycles!)
+        // Flush in-flight Signal ratchet updates BEFORE reconnecting (prevents Bad MAC on recycles).
         if (activeFlushAuthWrites) {
           await activeFlushAuthWrites();
         }
@@ -878,6 +820,18 @@ async function startWhatsAppWorker() {
           if (!hasAnyContent) continue;
           if (!markMessageProcessed(msgId)) continue;
           if (details.text && isAssistantOwnOutput(details.text)) continue;
+
+          // WhatsApp edit: update the stored message text, never re-trigger the brain.
+          if (details.editOfMessageId) {
+            if (details.text.trim()) {
+              await editChatHistoryEntry(
+                chatId,
+                details.editOfMessageId,
+                humanizeTextMentions(details.text)
+              );
+            }
+            continue;
+          }
 
           const fromMe = Boolean(msg.key.fromMe);
           const isGroup = chatId.endsWith("@g.us");
@@ -1008,20 +962,25 @@ async function startWhatsAppWorker() {
           }
 
           // 🎙️ Voice Note Transcription (Groq Whisper FREE) & 📸 Image/Screenshot Vision
-          const { voiceTranscript, quotedVoiceTranscript, imageBase64, imageMimeType } =
-            await extractLiveMediaAttachments({
-              msg,
-              msgId,
-              chatId,
-              isGroup,
-              fromMe,
-              isHistoricalCatchup,
-              details,
-              ownerJid,
-              ownerLid,
-              sock,
-              baileysLogger: logger,
-            });
+          const {
+            voiceTranscript,
+            quotedVoiceTranscript,
+            imageBase64,
+            imageMimeType,
+            imageSource,
+          } = await extractLiveMediaAttachments({
+            msg,
+            msgId,
+            chatId,
+            isGroup,
+            fromMe,
+            isHistoricalCatchup,
+            details,
+            ownerJid,
+            ownerLid,
+            sock,
+            baileysLogger: logger,
+          });
 
           const displayBody = voiceTranscript
             ? `[Voice]: ${voiceTranscript}`
@@ -1076,12 +1035,15 @@ async function startWhatsAppWorker() {
               quotedSenderJid: details.quotedSenderJid,
               quotedSenderName,
               quotedStanzaId: details.quotedStanzaId,
+              quotedMediaMarker: details.quotedMediaMarker,
+              quotedFromMe: details.quotedSenderJid ? isQuotedFromOwner : undefined,
               ownerJid,
               ownerLid,
               voiceTranscript,
               quotedVoiceTranscript,
               imageBase64,
               imageMimeType,
+              imageSource,
               isHistoricalCatchup,
             },
             { mode: "whatsapp-socket" }
@@ -1139,29 +1101,26 @@ async function startWhatsAppWorker() {
               `⚡ [${assistantName} Reply in ${result.latencyMs}ms via ${result.modelUsed || "ai"}] -> "${chatName}" (${result.actionTaken})`
             );
 
-            // Multi-topic anchor: if owner swipe-quoted a specific message, reply directly to THAT message!
-            let anchorQuoteMsg: WAMessage | undefined;
-            if (result.replyToQuotedTarget && details.quotedStanzaId && details.quotedMsg) {
-              anchorQuoteMsg = {
-                key: {
-                  remoteJid: chatId,
-                  id: details.quotedStanzaId,
-                  fromMe: isQuotedFromOwner,
-                  ...(isGroup && details.quotedSenderJid
-                    ? { participant: details.quotedSenderJid }
-                    : {}),
-                },
-                message: details.quotedMsg,
-              } as WAMessage;
-            } else if (result.shouldQuoteOriginal) {
-              anchorQuoteMsg = msg;
-            }
+            // Multi-topic anchor: quote the swiped message, else the focused topic's message.
+            const anchorQuoteMsg = buildReplyAnchorQuote({
+              result,
+              chatId,
+              isGroup,
+              triggerMessage: msg,
+              swipe: {
+                stanzaId: details.quotedStanzaId,
+                quotedMsg: details.quotedMsg,
+                quotedSenderJid: details.quotedSenderJid,
+                quotedFromOwner: isQuotedFromOwner,
+              },
+            });
 
             await sendSafeWhatsAppMessage({
               chatId,
               text: result.replyText,
               mentions: result.mentions,
               quotedMsg: anchorQuoteMsg,
+              historyId: result.replyHistoryId,
               bypassPauseCheck:
                 result.actionTaken === "pause_assistant" ||
                 result.actionTaken === "resume_assistant",
@@ -1224,8 +1183,8 @@ setInterval(async () => {
         activeSocket = null;
       }
     }
-  } catch {
-    // ignore
+  } catch (err) {
+    appLogger.warn("IraWorker", "Lock renewal tick failed", { err: sanitizeLogValue(err, 160) });
   }
 }, 10_000);
 
@@ -1236,7 +1195,7 @@ setInterval(async () => {
     await flushContactBook();
     if (flushed > 0 || statusMetricsDirty) {
       statusMetricsDirty = false;
-      const allMeta = await getAllChatMeta();
+      const activeChatsCount = await countChatMeta();
       if (activeSocket?.user) {
         const settings = await getAssistantSettings();
         await updateWorkerStatus({
@@ -1245,7 +1204,7 @@ setInterval(async () => {
           uptimeSeconds: Math.floor((Date.now() - workerStartTime) / 1000),
           reconnectCount: totalReconnects,
           totalMessagesRead,
-          activeChatsCount: Object.keys(allMeta).length,
+          activeChatsCount,
           lastMessageReadAt,
           antiBan: getAntiBanMetrics(settings.paused),
         });
@@ -1256,8 +1215,8 @@ setInterval(async () => {
         );
       }
     }
-  } catch {
-    // ignore
+  } catch (err) {
+    appLogger.warn("IraWorker", "Outbox flush tick failed", { err: sanitizeLogValue(err, 160) });
   }
 }, 12_000);
 
@@ -1289,14 +1248,17 @@ setInterval(async () => {
       }
 
       // 💓 Refresh live worker uptime & heartbeat in Redis every 60s so Dashboard never freezes at "0m"!
-      const [allMeta, settings] = await Promise.all([getAllChatMeta(), getAssistantSettings()]);
+      const [activeChatsCount, settings] = await Promise.all([
+        countChatMeta(),
+        getAssistantSettings(),
+      ]);
       await updateWorkerStatus({
         state: "connected",
         paused: settings.paused,
         uptimeSeconds: Math.floor((Date.now() - workerStartTime) / 1000),
         reconnectCount: totalReconnects,
         totalMessagesRead,
-        activeChatsCount: Object.keys(allMeta).length,
+        activeChatsCount,
         lastMessageReadAt,
         antiBan: getAntiBanMetrics(settings.paused),
       });
@@ -1306,14 +1268,16 @@ setInterval(async () => {
         try {
           await activeSocket.sendPresenceUpdate("unavailable");
           lastSocketEventAt = Date.now();
-        } catch {
-          console.warn("🩺 [Watchdog] Socket unresponsive — clean reconnect.");
+        } catch (probeErr) {
+          appLogger.warn("IraWorker", "Watchdog: socket unresponsive, forcing reconnect", {
+            err: sanitizeLogValue(probeErr, 120),
+          });
           activeSocket?.end(new Error("Watchdog timeout"));
         }
       }
     }
-  } catch {
-    // ignore
+  } catch (err) {
+    appLogger.warn("IraWorker", "Minute tick failed", { err: sanitizeLogValue(err, 160) });
   }
 }, 60_000);
 
@@ -1388,7 +1352,10 @@ const server = createWorkerHttpServer({
       if (activeSocket) {
         try {
           await activeSocket.logout();
-        } catch {
+        } catch (logoutErr) {
+          appLogger.warn("IraWorker", "Logout before relink failed; ending socket", {
+            err: sanitizeLogValue(logoutErr, 120),
+          });
           activeSocket.end(new Error("Relinking for full history sync"));
         }
         activeSocket = null;
@@ -1411,6 +1378,7 @@ const server = createWorkerHttpServer({
 
       reconnectAttempts = 0;
       backfilledThisSession.clear();
+
       isRelinkingFullSync = false;
       scheduleWorkerReconnect(400);
 
@@ -1429,12 +1397,11 @@ const server = createWorkerHttpServer({
     if (activeSocket) {
       try {
         await activeSocket.logout();
-      } catch {
-        try {
-          activeSocket.end(new Error("Owner disconnected WhatsApp"));
-        } catch {
-          // ignore
-        }
+      } catch (logoutErr) {
+        appLogger.warn("IraWorker", "Logout on disconnect failed; ending socket", {
+          err: sanitizeLogValue(logoutErr, 120),
+        });
+        activeSocket.end(new Error("Owner disconnected WhatsApp"));
       }
       activeSocket = null;
     }
@@ -1479,11 +1446,7 @@ async function gracefulShutdown(signal: string) {
   try {
     // Close WhatsApp socket FIRST so no in-flight Signal ratchet updates get truncated on exit!
     if (activeSocket) {
-      try {
-        activeSocket.end(new Error(`Graceful shutdown (${signal})`));
-      } catch {
-        // ignore
-      }
+      activeSocket.end(new Error(`Graceful shutdown (${signal})`));
       activeSocket = null;
     }
     await sleep(350);
@@ -1493,8 +1456,8 @@ async function gracefulShutdown(signal: string) {
     await flushDirtyChatHistories();
     await flushContactBook();
     await releaseWorkerLock(instanceId);
-  } catch {
-    // ignore
+  } catch (err) {
+    appLogger.error("IraWorker", "Graceful shutdown cleanup failed", err);
   }
   process.exit(0);
 }

@@ -10,7 +10,10 @@ Ira works directly inside **WhatsApp** (any DM, Group, or your Self-Chat) and th
 
 | Mode | Example | Behavior |
 |---|---|---|
-| **Bare wake** | `ira` *(optionally quoting a message or voice note)* | Skips Stage-1 router (`0ms`, `₹0`) and replies directly to the quoted message or latest speaker burst on your side |
+| **Bare wake** | `ira` *(optionally quoting a message or voice note)* | Skips Stage-1 router (`0ms`, `₹0`) and replies directly to the quoted message — or, right after you swipe-reply to someone, to the message you quoted — else the latest speaker burst on your side |
+| **Reply nudge** | `ira isko bata` · `ira jawab de` · `ira reply to this` | Answers the open question(s) in the active thread, skipping what you already answered |
+| **Named topic** | `ira goa wala bata` · `ira hotel ka kya hua` | Finds that topic among parallel conversations and answers only it |
+| **Follow-up** | `ira aur detail me samjha` *(or quote Ira's own reply)* | Continues Ira's previous answer on the same topic |
 | **Direct command** | `ira remind @Name at 2PM to share the deck` | Routes via fast free Groq (`gpt-oss-20b`) or deterministic fast-path and executes the tool |
 | **Inline wake** | `kal 2 baje yaad dilana ira` | Evaluates inline intent gate before triggering |
 | **Self-Chat ("Message Yourself")** | `status`, `morning brief`, `hisaab`, `list tasks` | Works with or without typing `"ira"` |
@@ -49,17 +52,15 @@ Every outgoing WhatsApp message automatically ends with:
 
 ---
 
-## 3. Scoped Introbot Tech Team GitHub PR Automation
+## 3. GitHub (Org Repos, Team Chat + Self-Chat Only)
 
-GitHub PR features are strictly scoped to **`TECH_TEAM_CHAT_ID`** (`INT: Introbot Tech Team`) and your **Self-Chat** (blocked everywhere else so private repos never leak):
+GitHub features read only `GITHUB_ORG` repos and work only in the team chat (`TECH_TEAM_CHAT_ID`) and your Self-Chat / web console. Elsewhere Ira politely declines without naming the private group.
 
-- **Autonomous 2-Minute Watcher:** Detects newly assigned, swapped, added, or re-requested human reviewers on your open non-draft `org:introbotai` PRs (ignoring bots like `coderabbitai[bot]`, `dependabot`, `renovate`) and posts the exact `*REQUEST FOR PR REVIEW*` format with clickable `@reviewer` tags.
-- **Private Self-Chat Alerts:** Sends private Self-Chat pings on human `APPROVED` reviews, `CHANGES_REQUESTED` reviews (with comment snippet), and CI check-run failures (deduplicated per commit SHA).
-- **On-Demand Commands:**
-  - `ira pr review cluster-admin 438 @Arjun Bhaiya`
-  - `ira pr review puchka @Sam` *(auto-picks your latest open PR in `puchka`)*
-  - `ira pr review to tech team` *(cross-posts from Self-Chat into `INT: Introbot Tech Team`)*
-  - `ira check prs` · `ira pr status blitz 266` *(shows CI checks, review approvals, and diff stats)*
+- **Ask anything:** `ira kya CI pass hua #266 mein?` · `ira kisne review kiya blitz 266?` · `ira summarize PR 266` · `ira kitne PR open hain` · `ira recent commits in cluster-admin` · `ira issues assigned to me` — Ira fetches live data (reviews, CI check-runs + commit statuses, files, comments, mergeability) and answers from it, with links.
+- **Instant commands:** `ira my prs` · `ira prs to review` · `ira pr status blitz 266` · `ira pr status #266` (finds the repo) · `ira prs in cluster admin` (fuzzy repo names work) · paste a PR/issue link.
+- **Autonomous 2-minute watcher:** posts `*REQUEST FOR PR REVIEW*` with clickable `@reviewer` tags in the team chat when a human reviewer is assigned, swapped or re-requested (skipped if `TECH_TEAM_CHAT_ID` is unset); private Self-Chat alerts for approvals, change requests and CI failures (once per commit).
+- **On-demand review request:** `ira pr review cluster-admin 438 @Arjun Bhaiya` · `ira pr review puchka @Sam` · `ira pr review to tech team` (from Self-Chat).
+- **When something fails** Ira says why: invalid/expired token, SSO authorization needed, missing org/repo access, or rate limit.
 
 ---
 

@@ -196,4 +196,68 @@ describe("API routes integration contracts", () => {
     }
     expect(lastStatus).toBe(429);
   });
+
+  it("persists Ask Ira messages under stable ids that the history endpoint returns", async () => {
+    process.env.AUTH_SECRET = "integration-auth-secret";
+    process.env.DASHBOARD_ALLOWED_EMAILS = "owner@example.com";
+    const cookie = `${SESSION_COOKIE_NAME}=${createSessionToken("owner@example.com")}`;
+    const clientId = "client-uuid-1234";
+
+    const res = await postWebhook(
+      new NextRequest("http://localhost/api/webhook", {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie },
+        body: JSON.stringify({
+          messageId: clientId,
+          chatId: "web_console@local",
+          chatName: "Private Command",
+          isGroup: false,
+          fromMe: true,
+          text: "help",
+          simulateOnly: true,
+        }),
+      })
+    );
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as {
+      triggerHistoryId?: string;
+      replyHistoryId?: string;
+      replyDisplayText?: string;
+    };
+    expect(json.triggerHistoryId).toBe(clientId);
+    expect(json.replyHistoryId).toBe(`${clientId}:reply`);
+    expect(json.replyDisplayText).toBeTruthy();
+    expect(json.replyDisplayText).not.toContain("> Message from");
+
+    const history = await getDashboard(
+      new NextRequest("http://localhost/api/dashboard?chatHistory=web_console%40local", {
+        headers: { cookie },
+      })
+    );
+    const hist = (await history.json()) as {
+      messages: Array<{ messageId?: string; text: string }>;
+    };
+    const ids = hist.messages.map((m) => m.messageId);
+    expect(ids).toContain(clientId);
+    expect(ids).toContain(`${clientId}:reply`);
+    const reply = hist.messages.find((m) => m.messageId === `${clientId}:reply`);
+    expect(reply?.text).toBe(json.replyDisplayText);
+  });
+
+  it("serves a lightweight connection status view for fast QR polling", async () => {
+    process.env.AUTH_SECRET = "integration-auth-secret";
+    process.env.DASHBOARD_ALLOWED_EMAILS = "owner@example.com";
+    const cookie = `${SESSION_COOKIE_NAME}=${createSessionToken("owner@example.com")}`;
+
+    const res = await getDashboard(
+      new NextRequest("http://localhost/api/dashboard?view=status", { headers: { cookie } })
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toContain("no-store");
+    const json = (await res.json()) as Record<string, unknown>;
+    expect(json.ok).toBe(true);
+    expect(json.workerStatus).toBeDefined();
+    expect(json.historySync).toBeDefined();
+    expect(json.reminders).toBeUndefined();
+  });
 });

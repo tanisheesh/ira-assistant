@@ -9,8 +9,6 @@ import {
 } from "../mentions";
 import { captureOwnerStyleSample, detectGroupVibe } from "../persona";
 import {
-  appendActivityLog,
-  appendChatHistory,
   getChatHistory,
   getChatMeta,
   getPersonaProfile,
@@ -19,7 +17,7 @@ import {
   listReminders,
   listTasks,
 } from "../store";
-import { ActivityLog, IncomingWhatsAppMessage } from "../types";
+import { IncomingWhatsAppMessage } from "../types";
 import { shouldIraRespondInline } from "./router";
 import {
   formatRelativeTimeTag,
@@ -41,19 +39,6 @@ export function detectIsSelfChat(msg: IncomingWhatsAppMessage, isGroup: boolean)
     if (normChat === normLid || bareChat === getBareIdFromJid(normLid)) return true;
   }
   return msg.chatId === "web_console@local";
-}
-
-export function resolveActivityLogType(action: string, hasVoice: boolean): ActivityLog["type"] {
-  if (action === "schedule_reminder" || action === "snooze_reminder") return "reminder_scheduled";
-  if (action.includes("task")) return "task";
-  if (action.includes("memory") || action === "compact_memories") return "memory";
-  if (action.includes("expense")) return "expense";
-  if (action === "github_prs") return "github";
-  if (action === "focus_mode") return "focus";
-  if (hasVoice) return "voice";
-  if (action === "set_chat_tone" || action === "learn_style") return "persona";
-  if (action === "pause_assistant" || action === "resume_assistant") return "antiban";
-  return "command";
 }
 
 export async function loadBrainChatContext(params: {
@@ -83,7 +68,8 @@ export async function loadBrainChatContext(params: {
   );
 
   const [recentChat, recentTasks, activeReminders, openExpenses, persona] = await Promise.all([
-    getChatHistory(msg.chatId, 32),
+    // Full 60-message window so swipe-quotes of older topics still resolve their anchor.
+    getChatHistory(msg.chatId, 60),
     listTasks(isSelfChat ? "all" : msg.chatId),
     listReminders(isSelfChat ? "all" : msg.chatId, "pending"),
     listExpenses(isSelfChat ? "all" : msg.chatId, "open"),
@@ -182,34 +168,10 @@ export async function loadMemoryAndDossierContext(params: {
   return {
     hasMemories: relevantMemories.length > 0,
     memoriesBlock,
+    topMemoriesBlock:
+      relevantMemories.length > 0 ? memoriesBlock.split("\n").slice(0, 3).join("\n") : "",
     crossChatBlock,
     livePulseBlock,
-  };
-}
-
-export function buildIncomingHistoryEntry(params: {
-  msg: IncomingWhatsAppMessage;
-  rawInputText: string;
-  ownerName: string;
-  triggerTimestampIso: string;
-}) {
-  const { msg, rawInputText, ownerName, triggerTimestampIso } = params;
-  const quotedSnippet = (msg.quotedVoiceTranscript || msg.quotedText || "")
-    .replace(/\n*>\s*Message from[^\n]*/gi, "")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 120);
-
-  return {
-    messageId: msg.messageId,
-    senderName: msg.senderName || (msg.fromMe ? ownerName : msg.senderJid.split("@")[0]),
-    senderJid: msg.senderJid,
-    text: rawInputText,
-    timestamp: triggerTimestampIso,
-    fromMe: msg.fromMe,
-    ...(msg.quotedStanzaId ? { quotedMessageId: msg.quotedStanzaId } : {}),
-    ...(quotedSnippet ? { quotedPreview: quotedSnippet } : {}),
-    ...(msg.quotedSenderName && quotedSnippet ? { quotedSenderName: msg.quotedSenderName } : {}),
   };
 }
 
@@ -253,47 +215,4 @@ export async function resolveOwnerWakeCommand(params: {
 
   void captureOwnerStyleSample(rawInputText, isGroup);
   return { triggered: false, effectiveCommand: "", bareInvocation: false };
-}
-
-export async function persistBrainReply(params: {
-  msg: IncomingWhatsAppMessage;
-  action: string;
-  resolvedChatName: string;
-  ownerName: string;
-  assistantName: string;
-  rawInputText: string;
-  combinedMentionNames: Record<string, string>;
-  formattedDisplayText: string;
-  finalDisplayReply: string;
-  triggerTimestampIso: string;
-  modelUsed?: string;
-  latencyMs: number;
-}): Promise<void> {
-  await Promise.all([
-    appendChatHistory(
-      params.msg.chatId,
-      {
-        senderName: `${params.ownerName} (${params.assistantName})`,
-        senderJid: params.msg.senderJid,
-        text: params.formattedDisplayText,
-        timestamp: new Date().toISOString(),
-        triggerTimestamp: params.triggerTimestampIso,
-        fromMe: true,
-        isAssistantReply: true,
-      },
-      true
-    ),
-    appendActivityLog({
-      type: resolveActivityLogType(
-        params.action,
-        Boolean(params.msg.voiceTranscript || params.msg.quotedVoiceTranscript)
-      ),
-      chatId: params.msg.chatId,
-      chatName: params.resolvedChatName,
-      input: humanizeTextMentions(params.rawInputText, params.combinedMentionNames),
-      output: params.finalDisplayReply,
-      modelUsed: params.modelUsed,
-      latencyMs: params.latencyMs,
-    }),
-  ]);
 }

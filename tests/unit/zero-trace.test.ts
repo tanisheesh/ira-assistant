@@ -4,7 +4,6 @@ import {
   addMissedPing,
   appendActivityLog,
   appendChatHistory,
-  attachMessageIdToLastAssistantReply,
   deleteMessagesFromChatStore,
   flushDirtyChatHistories,
   getAllChatMeta,
@@ -16,6 +15,7 @@ import {
   pruneEmptyPhantomChats,
   purgeFullChatTrace,
   recordContinuousChatRead,
+  rekeyChatHistoryEntry,
   upsertChatMeta,
   upsertMemoryNote,
 } from "@/lib/store";
@@ -101,8 +101,9 @@ describe("Zero-Trace WhatsApp delete, clear, and phantom-chat pruning", () => {
     const meta = (await getAllChatMeta(true))[chatId];
     expect(meta?.lastMessagePreview).toBe("Iced coffee tonight");
 
-    // Stamping Baileys sent.key.id on Ira's own reply makes Ira's replies deletable too!
+    // Re-keying Ira's stored reply to Baileys sent.key.id makes Ira's replies deletable too!
     await appendChatHistory(chatId, {
+      messageId: "msg_del_2:reply",
       senderName: "Tanish (Ira)",
       senderJid: "owner",
       text: "Chhote cold coffee kahan hai",
@@ -110,7 +111,10 @@ describe("Zero-Trace WhatsApp delete, clear, and phantom-chat pruning", () => {
       fromMe: true,
       isAssistantReply: true,
     });
-    expect(await attachMessageIdToLastAssistantReply(chatId, "wa_ira_sent_99")).toBe(true);
+    await rekeyChatHistoryEntry(chatId, "msg_del_2:reply", "wa_ira_sent_99");
+    expect((await getChatHistory(chatId, 20)).some((m) => m.messageId === "wa_ira_sent_99")).toBe(
+      true
+    );
     const delIra = await deleteMessagesFromChatStore({
       chatIds: [chatId],
       messageIds: ["wa_ira_sent_99"],

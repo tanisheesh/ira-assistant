@@ -2,7 +2,7 @@ import makeWASocket, { downloadMediaMessage, WAMessage } from "@whiskeysockets/b
 import type { Logger } from "pino";
 import { transcribeAudioWithGroqWhisper } from "../lib/ai-client";
 import { logger as appLogger } from "../lib/logger";
-import { normalizeJid } from "../lib/mentions";
+import { getAssistantName, normalizeJid } from "../lib/mentions";
 import { ExtractedMessageDetails } from "./message-extractor";
 
 const MAX_MEDIA_BYTES = 12 * 1024 * 1024;
@@ -51,6 +51,7 @@ export async function extractLiveMediaAttachments(params: {
   quotedVoiceTranscript?: string;
   imageBase64?: string;
   imageMimeType?: string;
+  imageSource?: "own" | "quoted";
 }> {
   const {
     msg,
@@ -72,6 +73,9 @@ export async function extractLiveMediaAttachments(params: {
   let quotedVoiceTranscript: string | undefined;
   let imageBase64: string | undefined;
   let imageMimeType: string | undefined;
+  let imageSource: "own" | "quoted" | undefined;
+  const escapedName = getAssistantName().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const wakeRx = new RegExp(`\\b${escapedName}\\b`, "i");
 
   if (details.hasAudio) {
     const buf = await downloadMediaBufferSafe(msg, sock, baileysLogger);
@@ -86,7 +90,15 @@ export async function extractLiveMediaAttachments(params: {
     }
   }
 
-  if (details.quotedHasAudio && details.quotedMsg && /\bira\b/i.test(details.text || "")) {
+  const isSelfChat =
+    !isGroup &&
+    Boolean(
+      (ownerJid && normalizeJid(chatId) === ownerJid) ||
+      (ownerLid && normalizeJid(chatId) === ownerLid)
+    );
+  const invokesIraText = wakeRx.test(details.text || "") || isSelfChat;
+
+  if (details.quotedHasAudio && details.quotedMsg && invokesIraText) {
     const syntheticQuoted = {
       key: {
         remoteJid: chatId,
@@ -108,18 +120,13 @@ export async function extractLiveMediaAttachments(params: {
     }
   }
 
-  const invokesIraText =
-    /\bira\b/i.test(details.text || "") ||
-    (!isGroup &&
-      ((ownerJid && normalizeJid(chatId) === ownerJid) ||
-        (ownerLid && normalizeJid(chatId) === ownerLid)));
-
   if (invokesIraText) {
     if (details.hasImage) {
       const buf = await downloadMediaBufferSafe(msg, sock, baileysLogger);
       if (buf) {
         imageBase64 = buf.toString("base64");
         imageMimeType = details.imageMimeType;
+        imageSource = "own";
       }
     } else if (details.quotedHasImage && details.quotedMsg) {
       const syntheticQuoted = {
@@ -134,9 +141,10 @@ export async function extractLiveMediaAttachments(params: {
       if (buf) {
         imageBase64 = buf.toString("base64");
         imageMimeType = details.quotedImageMime;
+        imageSource = "quoted";
       }
     }
   }
 
-  return { voiceTranscript, quotedVoiceTranscript, imageBase64, imageMimeType };
+  return { voiceTranscript, quotedVoiceTranscript, imageBase64, imageMimeType, imageSource };
 }

@@ -102,6 +102,27 @@
 
 ---
 
+## ADR-06 — Redis as Single Source of Truth: Lua CAS + Worker Outbox + Zero-Trace Tombstones
+
+**Context:** Vercel serverless instances and the Render worker each kept module-level RAM copies of chat history/meta and wrote whole JSON blobs with `GET`→`SET`. Warm Vercel instances served frozen copies (Ask Ira messages vanished and reappeared on refresh), concurrent writers erased each other's updates, the worker's 12s flush overwrote dashboard dossier edits and resurrected dashboard purges, and a Redis error was cached as `[]` and written back.
+
+### Options Considered
+
+| Option | Correctness | Migration Risk | Cost | Verdict |
+|---|---|---|---|---|
+| **Lua compare-and-swap (GET/SET/HSET only) + pure TS merge + worker outbox + per-chat tombstones** | No lost updates, no resurrection | None (same JSON keys) | ~2 commands per write, ~3 per worker flush | ✅ **Chosen** |
+| JSON merge inside Lua (cjson) | Same | None | Same | ❌ cjson turns `[]` into `{}` |
+| Redis lists (`RPUSH`/`LTRIM`) | Good for appends only | `WRONGTYPE` during deploy; dedup/rekey not atomic | Same | ❌ Rejected |
+| `/purge-chat` worker bridge call | Fixes purge only | Fails when worker is offline | Low | ❌ Rejected |
+
+**Decision & Reason:** RAM is never a read source. Every read-modify-write is an optimistic CAS with retry; the worker batches passive writes in an outbox overlaid on reads; purges write tombstones first so any stale queued op is dropped at flush time.
+
+**Tradeoff Accepted:** Expected value is sent with each CAS (bigger request bodies); history keeps a 60-message JSON array.
+
+**Reversal Trigger:** Move chat history to Postgres if per-chat history needs to exceed a few hundred messages.
+
+---
+
 ## What I'd improve next
 
 - **Persistent Redis TCP connection in the worker** — Eliminates per-command HTTP overhead on rapid Signal key updates under high group activity.
@@ -115,7 +136,7 @@
 | Feature | Why Deferred | Trigger to Build |
 |---|---|---|
 | Multi-user authentication & RBAC | Single-owner architecture keeps privacy and security boundaries tight | Productizing Ira for external users |
-| WebSocket push from worker to Web Dashboard | Visibility-aware 15s polling fits comfortably inside Upstash Redis free tier | Sub-second live dashboard monitoring required |
+| WebSocket push from worker to Web Dashboard | Visibility-aware polling (4s Ask Ira history, 15s snapshot, 2s status only during QR) fits the Upstash free tier | Sub-second live dashboard monitoring required |
 
 ---
 

@@ -1,7 +1,14 @@
 import { callAIJson } from "./ai-client";
+import {
+  memoryExtractionSchema,
+  parseMemoryItems,
+  UNTRUSTED_CHAT_RULE,
+} from "./ai/llm-json-schemas";
+import { wrapUntrustedBlock } from "./brain/schemas";
 import { logger } from "./logger";
 import { getOwnerName } from "./mentions";
-import { getChatHistory, listAllMemories, replaceAllMemories, upsertMemoryNote } from "./store";
+import { getChatHistory, listAllMemories, transformAllMemories, upsertMemoryNote } from "./store";
+import { KEEP } from "./store/cas";
 import { ChatHistoryEntry, MemoryCategory, MemoryNote } from "./types";
 
 // Semantic synonym groups so "trip" finds "flight", "exam" finds "CT/paper", "boss" finds "founder/senior", etc.
@@ -203,6 +210,7 @@ Review the ongoing WhatsApp conversation and extract ONLY genuinely useful, dura
 - Important standalone reference info ("general_notes")
 
 Do NOT save casual chatter, greetings, jokes, or anything already covered in EXISTING MEMORIES.
+${UNTRUSTED_CHAT_RULE}
 Always write in English or Roman Hinglish (NEVER Devanagari).
 Respond ONLY with JSON:
 {
@@ -224,44 +232,29 @@ If nothing durable is worth saving, return { "memories": [] }.`,
 EXISTING MEMORIES:
 ${existingBrief || "(none)"}
 
-ONGOING CONVERSATION:
-${chatSnippet || "(none)"}
+${wrapUntrustedBlock("untrusted_conversation", chatSnippet || "(none)")}
 
-LATEST MESSAGE:
-"${params.commandText}"`,
+${wrapUntrustedBlock("untrusted_latest_message", params.commandText)}`,
       },
     ],
   });
 
-  const extracted = aiRes?.data?.memories;
-  if (!Array.isArray(extracted) || extracted.length === 0) {
-    return 0;
-  }
+  const envelope = memoryExtractionSchema.safeParse(aiRes?.data);
+  const extracted = envelope.success ? parseMemoryItems(envelope.data.memories, 3) : [];
+  if (extracted.length === 0) return 0;
 
   let savedCount = 0;
   const now = new Date().toISOString();
-
-  for (const item of extracted.slice(0, 3)) {
-    if (!item.key || !item.content) continue;
-    const validCategories: MemoryCategory[] = [
-      "owner_profile",
-      "people",
-      "chat_specific",
-      "general_notes",
-    ];
-    const category: MemoryCategory = validCategories.includes(item.category)
-      ? item.category
-      : "general_notes";
-
+  for (const item of extracted) {
     await upsertMemoryNote({
       id: `mem_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
-      category,
-      key: item.key.trim(),
-      content: item.content.trim(),
-      tags: Array.isArray(item.tags) ? item.tags.slice(0, 5) : [],
-      chatId: category === "chat_specific" ? params.chatId : undefined,
-      chatName: category === "chat_specific" ? params.chatName : undefined,
-      personName: item.personName?.trim() || undefined,
+      category: item.category,
+      key: item.key,
+      content: item.content,
+      tags: item.tags || [],
+      chatId: item.category === "chat_specific" ? params.chatId : undefined,
+      chatName: item.category === "chat_specific" ? params.chatName : undefined,
+      personName: item.personName || undefined,
       source: "auto",
       createdAt: now,
       updatedAt: now,
@@ -272,26 +265,13 @@ LATEST MESSAGE:
   return savedCount;
 }
 
-/**
- * 🧠 Memory Hygiene Compactor:
- * Deduplicates near-identical auto-memories, removes low-value noise (empty/generic entries),
- * and keeps all explicit user-saved memories 100% intact!
- */
-export async function compactAndCleanMemories(): Promise<{
-  before: number;
-  after: number;
-  removed: number;
-}> {
-  const all = await listAllMemories();
-  const before = all.length;
-  if (before < 10) return { before, after: before, removed: 0 };
-
+/** Pure dedup/noise filter used by the compactor (explicit memories always survive). */
+export function dedupeMemories(all: MemoryNote[]): MemoryNote[] {
   const seenContent = new Set<string>();
   const seenKeys = new Map<string, MemoryNote>();
   const kept: MemoryNote[] = [];
 
   for (const m of all) {
-    // Always preserve explicit memories saved directly by Tanish
     if (m.source === "explicit") {
       kept.push(m);
       continue;
@@ -309,7 +289,6 @@ export async function compactAndCleanMemories(): Promise<{
 
     const existingSameKey = seenKeys.get(normKey);
     if (existingSameKey) {
-      // Keep the longer/more informative content
       if (m.content.length > existingSameKey.content.length) {
         const idx = kept.indexOf(existingSameKey);
         if (idx !== -1) kept[idx] = m;
@@ -322,14 +301,29 @@ export async function compactAndCleanMemories(): Promise<{
     seenKeys.set(normKey, m);
     kept.push(m);
   }
+  return kept;
+}
 
-  if (kept.length < before) {
-    await replaceAllMemories(kept);
-  }
-
-  return {
-    before,
-    after: kept.length,
-    removed: before - kept.length,
-  };
+/**
+ * 🧠 Memory Hygiene Compactor: atomically deduplicates near-identical auto-memories and
+ * removes low-value noise, keeping every explicit user-saved memory intact.
+ */
+export async function compactAndCleanMemories(): Promise<{
+  before: number;
+  after: number;
+  removed: number;
+}> {
+  let before = 0;
+  let after = 0;
+  await transformAllMemories((all) => {
+    before = all.length;
+    if (before < 10) {
+      after = before;
+      return KEEP;
+    }
+    const kept = dedupeMemories(all);
+    after = kept.length;
+    return kept.length < before ? kept : KEEP;
+  });
+  return { before, after, removed: before - after };
 }

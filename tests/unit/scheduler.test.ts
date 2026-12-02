@@ -76,6 +76,9 @@ describe("Ira scheduler & persistence guards", () => {
       isMention: false,
     });
 
+    // A dashboard poll reading the effective state must NOT consume the expiry transition.
+    expect((await getFocusMode(true)).active).toBe(false);
+
     const ownerJid = "919000000001@s.whatsapp.net";
     expect(await checkAndSendFocusExpiryDigest(ownerJid)).toBe(true);
     expect(sent).toHaveLength(1);

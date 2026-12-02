@@ -1,5 +1,6 @@
 import { getAssistantName, isAssistantOwnOutput } from "../mentions";
 import { ChatHistoryEntry } from "../types";
+import { WAKE_PREFIX_PATTERN } from "../wake-words";
 export { extractSpeakerTargetBurst } from "./transcript";
 
 const STOP_WORDS = new Set(
@@ -43,10 +44,9 @@ export function isIraHistoryEntry(
 
 export function isBareWakeText(text: string, assistantName = getAssistantName()): boolean {
   const escaped = assistantName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(
-    `^(?:(?:hey|hi|hello|yo|oi|ok|okay|sun|suno|bro|bhai|arey|abey)\\s+)?[@/]?${escaped}[.!?\\s]*$`,
-    "i"
-  ).test(text.trim());
+  return new RegExp(`^(?:(?:${WAKE_PREFIX_PATTERN})\\s+)?[@/]?${escaped}[.!?\\s]*$`, "i").test(
+    text.trim()
+  );
 }
 
 /** True for pure emoji reactions or minimal acknowledgements ("😂😂", "💀", "ok", "haha", "bc"). */
@@ -107,17 +107,12 @@ export function extractRecentAssistantRepetition(
   }
 
   const recentEmojis = Array.from(new Set(iraReplies.slice(-3).flatMap((r) => extractEmojis(r))));
-  const lastReplyWords = new Set(
-    iraReplies.length > 0 ? extractContentWords(iraReplies[iraReplies.length - 1]) : []
-  );
-  const overusedStems = Array.from(
-    new Set([
-      ...Array.from(wordCounts.entries())
-        .filter(([, count]) => count >= 2)
-        .map(([w]) => w),
-      ...Array.from(lastReplyWords).slice(0, 8),
-    ])
-  ).slice(0, 14);
+  // Only words Ira genuinely overused (≥2 of her last replies) — never every noun of the
+  // last answer, which would ban the very topic the owner is asking about.
+  const overusedStems = Array.from(wordCounts.entries())
+    .filter(([, count]) => count >= 2)
+    .map(([w]) => w)
+    .slice(0, 14);
 
   return {
     recentReplies: iraReplies,
@@ -125,6 +120,12 @@ export function extractRecentAssistantRepetition(
     usedEmojis: recentEmojis.slice(0, 6),
     overusedStems,
   };
+}
+
+/** Drops "do not recycle" stems that belong to the topic currently being discussed. */
+export function filterStemsForTopic(stems: string[], topicText: string): string[] {
+  const topicWords = new Set(extractContentWords(topicText));
+  return stems.filter((w) => !topicWords.has(w));
 }
 
 export function classifyConversationMode(params: {
@@ -242,9 +243,9 @@ export function inspectDraftQuality(params: {
   }
 
   const wordCount = cleaned.split(/\s+/).filter(Boolean).length;
-  if (params.mode === "banter" && wordCount > 32) {
+  if (params.mode === "banter" && wordCount > 40) {
     issues.push(
-      `Too long for WhatsApp banter (${wordCount} words; keep under 22 words, 1 crisp sentence)`
+      `Too long for WhatsApp banter (${wordCount} words; keep it under 30 words, 1-2 crisp sentences)`
     );
   }
 

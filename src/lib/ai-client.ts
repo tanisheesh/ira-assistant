@@ -4,6 +4,7 @@ import {
   reservePaidCallSlot,
   resetPaidCallCounterForTest,
 } from "./ai/budget";
+import { getAiRequestTimeoutMs } from "./ai/deadline";
 import { analyzeImageWithVision, transcribeAudioWithGroqWhisper } from "./ai/multimodal";
 import { logger } from "./logger";
 
@@ -131,12 +132,15 @@ async function callOpenRouterRaw(
   options: AICallOptions
 ): Promise<{ text: string; modelUsed: string } | null> {
   if (!isOpenRouterConfigured() || Date.now() < openRouterCooldownUntil) return null;
+  if (getAiRequestTimeoutMs(14_000) === null) return null;
 
   const budgetAllowed = await reservePaidCallSlot();
   if (!budgetAllowed) return null;
 
   const apiKey = process.env.OPENROUTER_API_KEY!.trim();
   for (const model of getOpenRouterModelChain()) {
+    const timeoutMs = getAiRequestTimeoutMs(14_000);
+    if (timeoutMs === null) break;
     try {
       const isReasoningHaiku = model.includes("5.5");
       const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
@@ -155,7 +159,7 @@ async function callOpenRouterRaw(
             : Math.min(options.maxTokens ?? 350, 600),
           messages: options.messages,
         }),
-        signal: AbortSignal.timeout(14_000),
+        signal: AbortSignal.timeout(timeoutMs),
       });
 
       if (res.status === 402 || res.status === 403) {
@@ -187,6 +191,7 @@ async function callGeminiRaw(
   jsonMode: boolean
 ): Promise<{ text: string; modelUsed: string } | null> {
   if (!isGeminiConfigured() || Date.now() < geminiCooldownUntil) return null;
+  if (getAiRequestTimeoutMs(14_000) === null) return null;
 
   const budgetAllowed = await reservePaidCallSlot();
   if (!budgetAllowed) return null;
@@ -204,6 +209,8 @@ async function callGeminiRaw(
     }));
 
   for (const model of getGeminiModelChain()) {
+    const timeoutMs = getAiRequestTimeoutMs(14_000);
+    if (timeoutMs === null) break;
     try {
       const body: Record<string, unknown> = {
         contents,
@@ -221,7 +228,7 @@ async function callGeminiRaw(
           method: "POST",
           headers: { "Content-Type": "application/json", "X-goog-api-key": apiKey },
           body: JSON.stringify(body),
-          signal: AbortSignal.timeout(14_000),
+          signal: AbortSignal.timeout(timeoutMs),
         }
       );
 
@@ -256,6 +263,8 @@ async function callGroqRaw(
 
   const baseUrl = (process.env.AI_BASE_URL || "https://api.groq.com/openai/v1").replace(/\/$/, "");
   for (const model of getGroqModelChain(options.mode || "primary")) {
+    const timeoutMs = getAiRequestTimeoutMs(14_000);
+    if (timeoutMs === null) break;
     try {
       const isReasoningGptOss = model.includes("gpt-oss");
       const isQwen = model.includes("qwen");
@@ -286,7 +295,7 @@ async function callGroqRaw(
         method: "POST",
         headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
         body: JSON.stringify(bodyPayload),
-        signal: AbortSignal.timeout(14_000),
+        signal: AbortSignal.timeout(timeoutMs),
       });
       if (!res.ok) continue;
 

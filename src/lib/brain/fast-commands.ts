@@ -1,19 +1,8 @@
 import { analyzeImageWithVision } from "../ai-client";
 import { getLinkedChatJids } from "../contacts";
-import {
-  buildOnDemandPrReviewRequest,
-  getTechTeamChatId,
-  isGitHubAllowedInChat,
-} from "../github-pr";
-import { appendAssistantSignature } from "../mentions";
+import { appendAssistantSignature, normalizeToWhatsAppMarkdown } from "../mentions";
 import { buildPersonaPromptSection, GroupVibe } from "../persona";
-import { dispatchWhatsAppMessage } from "../scheduler";
-import {
-  buildAdminStatusMessage,
-  buildHelpMessage,
-  buildMorningBriefMessage,
-  fetchGitHubPRStatus,
-} from "../skills";
+import { buildAdminStatusMessage, buildHelpMessage, buildMorningBriefMessage } from "../skills";
 import {
   appendActivityLog,
   appendChatHistory,
@@ -30,6 +19,8 @@ import {
   MentionedUser,
   PersonaProfile,
 } from "../types";
+import { tryHandleGitHubFastCommand } from "./fast-github";
+import { buildReplyHistoryId } from "./persist-reply";
 
 export interface FastCommandContext {
   msg: IncomingWhatsAppMessage;
@@ -47,31 +38,39 @@ export interface FastCommandContext {
   groupVibe: GroupVibe;
 }
 
+export interface FastReplyParams {
+  rawReply: string;
+  actionTaken: string;
+  logType: ActivityLog["type"];
+  inputLabel?: string;
+  modelUsed?: string;
+  mentions?: string[];
+  shouldQuoteOriginal?: boolean;
+  skipHistory?: boolean;
+}
+
+export type FinalizeFastReply = (params: FastReplyParams) => Promise<IraProcessResult>;
+
 async function finalizeFastReply(
   ctx: FastCommandContext,
-  params: {
-    rawReply: string;
-    actionTaken: string;
-    logType: ActivityLog["type"];
-    inputLabel?: string;
-    modelUsed?: string;
-    mentions?: string[];
-    shouldQuoteOriginal?: boolean;
-    skipHistory?: boolean;
-  }
+  params: FastReplyParams
 ): Promise<IraProcessResult> {
   const finalReply = appendAssistantSignature(params.rawReply, ctx.assistantName, ctx.ownerName);
+  const replyDisplayText = normalizeToWhatsAppMarkdown(params.rawReply);
+  const replyHistoryId = params.skipHistory ? undefined : buildReplyHistoryId(ctx.msg.messageId);
   const latencyMs = Date.now() - ctx.startTime;
 
-  if (!params.skipHistory) {
+  if (replyHistoryId) {
     await appendChatHistory(
       ctx.msg.chatId,
       {
+        messageId: replyHistoryId,
         senderName: `${ctx.ownerName} (${ctx.assistantName})`,
         senderJid: ctx.msg.senderJid,
-        text: params.rawReply,
+        text: replyDisplayText,
         timestamp: new Date().toISOString(),
         triggerTimestamp: new Date(ctx.msg.timestamp || ctx.startTime).toISOString(),
+        triggerMessageId: ctx.msg.messageId,
         fromMe: true,
         isAssistantReply: true,
       },
@@ -97,6 +96,9 @@ async function finalizeFastReply(
     modelUsed: params.modelUsed,
     shouldQuoteOriginal: params.shouldQuoteOriginal ?? false,
     latencyMs,
+    triggerHistoryId: ctx.msg.messageId,
+    replyHistoryId,
+    replyDisplayText,
   };
 }
 
@@ -107,7 +109,7 @@ async function finalizeFastReply(
 export async function tryHandleFastCommand(
   ctx: FastCommandContext
 ): Promise<IraProcessResult | null> {
-  const { msg, assistantName, ownerName, isGroup, isSelfChat, cleanHumanCommand } = ctx;
+  const { msg, ownerName, isGroup, isSelfChat, cleanHumanCommand } = ctx;
 
   // FAST PATH A: IMAGE / SCREENSHOT VISION ANALYSIS
   if (msg.imageBase64) {
@@ -187,87 +189,10 @@ export async function tryHandleFastCommand(
     });
   }
 
-  if (/^(?:post\s+|send\s+)?(?:request\s+for\s+)?pr\s+review\b/i.test(lowerCmd)) {
-    if (!isGitHubAllowedInChat(msg.chatId, isSelfChat)) {
-      return finalizeFastReply(ctx, {
-        rawReply:
-          "Introbot PR review requests sirf *INT: Introbot Tech Team* aur tumhare Self-Chat mein enabled hain! 🔒",
-        actionTaken: "github_prs",
-        logType: "github",
-      });
-    }
-
-    const wantsCrossPostToTechTeam = isSelfChat && /\bto\s+tech\s*team\b/i.test(lowerCmd);
-    const prReq = await buildOnDemandPrReviewRequest({
-      commandText: cleanHumanCommand,
-      explicitMentions: ctx.mentions,
-      mode: wantsCrossPostToTechTeam ? "whatsapp-socket" : ctx.mode,
-    });
-
-    if (prReq.ok && wantsCrossPostToTechTeam) {
-      const techChatId = getTechTeamChatId();
-      const signedTechMsg = appendAssistantSignature(prReq.text, assistantName, ownerName);
-      const sent = await dispatchWhatsAppMessage({
-        chatId: techChatId,
-        text: signedTechMsg,
-        mentions: prReq.mentionedJids,
-      });
-      const confirm = sent
-        ? `Posted *REQUEST FOR PR REVIEW* for *${prReq.prKey}* to *INT: Introbot Tech Team*! ✅`
-        : `Couldn't send to *INT: Introbot Tech Team* right now — here's the formatted text:\n\n${prReq.displayText}`;
-
-      await appendActivityLog({
-        type: "github",
-        chatId: techChatId,
-        chatName: "INT: Introbot Tech Team",
-        input: cleanHumanCommand,
-        output: appendAssistantSignature(prReq.displayText, assistantName, ownerName),
-        latencyMs: Date.now() - ctx.startTime,
-      });
-
-      return {
-        triggered: true,
-        replyText: appendAssistantSignature(confirm, assistantName, ownerName),
-        mentions: [],
-        actionTaken: "github_prs",
-        latencyMs: Date.now() - ctx.startTime,
-      };
-    }
-
-    return finalizeFastReply(ctx, {
-      rawReply: prReq.text,
-      actionTaken: "github_prs",
-      logType: "github",
-      mentions: prReq.mentionedJids,
-    });
-  }
-
-  // Deterministic GitHub PR status fast-path (prevents LLM router misses & hallucinations!)
-  if (
-    /\b(?:my\s+(?:open\s+)?prs?|open\s+prs?|check\s+(?:my\s+)?(?:github|prs?)|from\s+(?:my\s+)?github|github\s+prs?|pr\s+status|status\s+of\s+pr\b|list\s+(?:my\s+)?prs?)\b/i.test(
-      lowerCmd
-    )
-  ) {
-    if (!isGitHubAllowedInChat(msg.chatId, isSelfChat)) {
-      return finalizeFastReply(ctx, {
-        rawReply:
-          "Introbot GitHub PR checks sirf *INT: Introbot Tech Team* aur tumhare Self-Chat mein enabled hain! 🔒",
-        actionTaken: "github_prs",
-        logType: "github",
-      });
-    }
-    const prNumMatch = cleanHumanCommand.match(/(?:#|\bpr\s+)(\d{1,5})\b/i);
-    const repoMatch = cleanHumanCommand.match(/\bin\s+([a-z0-9_.-]+(?:\/[a-z0-9_.-]+)?)\b/i);
-    const prReport = await fetchGitHubPRStatus({
-      repoQuery: repoMatch?.[1],
-      prNumber: prNumMatch ? Number(prNumMatch[1]) : undefined,
-    });
-    return finalizeFastReply(ctx, {
-      rawReply: prReport,
-      actionTaken: "github_prs",
-      logType: "github",
-    });
-  }
+  const githubResult = await tryHandleGitHubFastCommand(ctx, lowerCmd, (params) =>
+    finalizeFastReply(ctx, params)
+  );
+  if (githubResult) return githubResult;
 
   if (lowerCmd === "morning brief" || lowerCmd === "daily brief" || lowerCmd === "brief") {
     return finalizeFastReply(ctx, {

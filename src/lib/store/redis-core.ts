@@ -1,13 +1,5 @@
 import { logger } from "../logger";
-import {
-  AssistantSettings,
-  FocusModeState,
-  HistorySyncState,
-  MissedPing,
-  MorningBriefConfig,
-  PersonaProfile,
-  WorkerConnectionStatus,
-} from "../types";
+import { execMemoryCommand } from "./memory-backend";
 
 export const STORE_KEYS = {
   reminders: "ira:reminders:v2",
@@ -29,95 +21,67 @@ export const STORE_KEYS = {
   settings: "ira:settings:v2",
   workerLock: "ira:worker:lock:v2",
   chatPrefix: "ira:chat:v2:",
+  chatTombPrefix: "ira:chat:tomb:v2:",
 } as const;
 
-export const DEFAULT_PERSONA: PersonaProfile = {
-  voiceDna:
-    "Warm, sharp urban Indian English with effortless Hinglish cadence—short punchy replies, respectful 'Bhaiya' for seniors, witty banter with peers, zero robotic fluff.",
-  defaultTone: process.env.DEFAULT_TONE === "professional" ? "professional" : "casual",
-  styleSamples: [],
-  samplesSinceAnalysis: 0,
-  lastAnalyzedAt: null,
-  customRules: [
-    "Always write in Latin script (English or Roman Hinglish, never Devanagari).",
-    "Always take Tanish's side in groups and speak with female Hinglish grammar.",
-  ],
-};
+export type RedisCommand = (string | number)[];
 
-export const DEFAULT_WORKER_STATUS: WorkerConnectionStatus = {
-  state: "disconnected",
-  qrDataUrl: null,
-  pairingCode: null,
-  ownerJid: null,
-  ownerLid: null,
-  ownerName: null,
-  lastHeartbeat: new Date().toISOString(),
-  uptimeSeconds: 0,
-  reconnectCount: 0,
-  paused: false,
-  totalMessagesRead: 0,
-  activeChatsCount: 0,
-  lastMessageReadAt: null,
-};
-
-export const DEFAULT_SETTINGS: AssistantSettings = {
-  paused: false,
-  updatedAt: new Date().toISOString(),
-};
-
-export const DEFAULT_FOCUS_MODE: FocusModeState = {
-  active: false,
-  reason: "",
-  untilISO: null,
-  autoReplyInDms: false,
-  startedAt: null,
-};
-
-export const DEFAULT_MORNING_BRIEF: MorningBriefConfig = {
-  enabled: true,
-  hour: 8,
-  minute: 30,
-  lastSentDate: null,
-};
-
-export const DEFAULT_HISTORY_SYNC: HistorySyncState = {
-  phase: "idle",
-  waSyncProgress: 0,
-  totalMessagesReceived: 0,
-  totalChatsDiscovered: 0,
-  chatsQueuedForDigest: 0,
-  chatsDigested: 0,
-  memoriesExtracted: 0,
-  styleSamplesLearned: 0,
-  currentChatBeingRead: null,
-  startedAt: null,
-  completedAt: null,
-  lastUpdatedAt: new Date().toISOString(),
-};
+/** Thrown when Redis could not be reached or rejected a command (never confused with a missing key). */
+export class RedisCommandError extends Error {
+  constructor(
+    message: string,
+    readonly status?: number
+  ) {
+    super(message);
+    this.name = "RedisCommandError";
+  }
+}
 
 export function isRedisConfigured(): boolean {
   return Boolean(process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN);
 }
 
-export async function redisCommand<T = unknown>(command: (string | number)[]): Promise<T | null> {
+/**
+ * Strict Redis executor: returns `null` ONLY for a genuinely missing key and throws
+ * `RedisCommandError` on transport/HTTP/command failures. Falls back to an in-process
+ * emulation when Upstash is not configured (local dev & unit tests).
+ */
+export async function redisExec<T = unknown>(command: RedisCommand): Promise<T | null> {
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token) return null;
+  if (!url || !token) {
+    return (execMemoryCommand(command) ?? null) as T | null;
+  }
 
+  let res: Response;
   try {
-    const res = await fetch(url, {
+    res = await fetch(url, {
       method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
       body: JSON.stringify(command),
       cache: "no-store",
       signal: AbortSignal.timeout(6000),
     });
-    if (!res.ok) return null;
-    const data = (await res.json()) as { result: T };
-    return data.result ?? null;
+  } catch (err) {
+    throw new RedisCommandError(`Redis request failed: ${String(err)}`);
+  }
+
+  const data = (await res.json().catch(() => null)) as { result?: T; error?: string } | null;
+  if (!res.ok || !data || data.error) {
+    throw new RedisCommandError(data?.error || `Redis HTTP ${res.status}`, res.status);
+  }
+  return data.result ?? null;
+}
+
+/**
+ * Best-effort wrapper kept for counters/locks in modules that own their own in-memory
+ * fallback (rate limits, anti-ban, budget, auth keys). Returns `null` when Redis is not
+ * configured or on failure (failure is logged, never silent).
+ */
+export async function redisCommand<T = unknown>(command: RedisCommand): Promise<T | null> {
+  if (!isRedisConfigured()) return null;
+  try {
+    return await redisExec<T>(command);
   } catch (err) {
     logger.error("IraStore", "Redis command failed", err);
     return null;
@@ -131,8 +95,12 @@ export function isSafeRecordKey(key: string): boolean {
 }
 
 const l1Cache = new Map<string, { value: unknown; loadedAt: number }>();
-const memoryKvStore = new Map<string, string>();
 
+/**
+ * Reads + JSON-parses a key with a short L1 cache. On Redis failure it logs and returns the
+ * last good cached value (or the fallback) WITHOUT caching the fallback, so a transient
+ * outage can never be persisted back as an empty list.
+ */
 export async function readKey<T>(
   key: string,
   fallback: T,
@@ -145,27 +113,22 @@ export async function readKey<T>(
     return cached.value as T;
   }
 
-  if (isRedisConfigured()) {
-    const raw = await redisCommand<string>(["GET", key]);
-    if (raw) {
-      try {
-        const parsed = JSON.parse(raw) as T;
-        l1Cache.set(key, { value: parsed, loadedAt: now });
-        return parsed;
-      } catch (err) {
-        logger.warn("IraStore", "Failed to parse Redis payload", { key, err: String(err) });
-      }
-    }
-  } else {
-    const rawMem = memoryKvStore.get(key);
-    if (rawMem) {
-      try {
-        const parsed = JSON.parse(rawMem) as T;
-        l1Cache.set(key, { value: parsed, loadedAt: now });
-        return parsed;
-      } catch (err) {
-        logger.warn("IraStore", "Failed to parse memory store payload", { key, err: String(err) });
-      }
+  let raw: string | null;
+  try {
+    raw = await redisExec<string>(["GET", key]);
+  } catch (err) {
+    logger.warn("IraStore", "readKey failed; serving last known value", { key, err: String(err) });
+    return cached ? (cached.value as T) : structuredClone(fallback);
+  }
+
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw) as T;
+      l1Cache.set(key, { value: parsed, loadedAt: now });
+      return parsed;
+    } catch (err) {
+      logger.warn("IraStore", "Failed to parse stored payload", { key, err: String(err) });
+      return structuredClone(fallback);
     }
   }
 
@@ -174,180 +137,23 @@ export async function readKey<T>(
   return cloned;
 }
 
-export async function writeKey<T>(key: string, value: T): Promise<void> {
-  l1Cache.set(key, { value, loadedAt: Date.now() });
-  const serialized = JSON.stringify(value);
+/** Strict JSON read (no cache): throws on Redis failure, returns fallback only for missing keys. */
+export async function readKeyStrict<T>(key: string, fallback: T): Promise<T> {
+  const raw = await redisExec<string>(["GET", key]);
+  if (!raw) return structuredClone(fallback);
+  return JSON.parse(raw) as T;
+}
 
-  if (isRedisConfigured()) {
-    await redisCommand(["SET", key, serialized]);
-  } else {
-    memoryKvStore.set(key, serialized);
-  }
+export function primeL1Cache(key: string, value: unknown) {
+  l1Cache.set(key, { value, loadedAt: Date.now() });
+}
+
+export async function writeKey<T>(key: string, value: T): Promise<void> {
+  await redisExec(["SET", key, JSON.stringify(value)]);
+  primeL1Cache(key, value);
 }
 
 export async function deleteKey(key: string): Promise<void> {
   l1Cache.delete(key);
-  memoryKvStore.delete(key);
-  if (isRedisConfigured()) {
-    await redisCommand(["DEL", key]);
-  }
-}
-
-export async function acquireWorkerLock(
-  instanceId: string,
-  ttlSeconds = 25
-): Promise<{ acquired: boolean; currentOwner: string | null }> {
-  if (!isRedisConfigured()) {
-    return { acquired: true, currentOwner: instanceId };
-  }
-
-  const res = await redisCommand<string | null>([
-    "SET",
-    STORE_KEYS.workerLock,
-    instanceId,
-    "NX",
-    "EX",
-    ttlSeconds,
-  ]);
-  if (res === "OK") {
-    return { acquired: true, currentOwner: instanceId };
-  }
-
-  const existing = await redisCommand<string | null>(["GET", STORE_KEYS.workerLock]);
-  if (existing === instanceId) {
-    await redisCommand(["EXPIRE", STORE_KEYS.workerLock, ttlSeconds]);
-    return { acquired: true, currentOwner: instanceId };
-  }
-
-  return { acquired: false, currentOwner: existing };
-}
-
-export async function renewWorkerLock(instanceId: string, ttlSeconds = 25): Promise<boolean> {
-  if (!isRedisConfigured()) return true;
-  const existing = await redisCommand<string | null>(["GET", STORE_KEYS.workerLock]);
-  if (!existing || existing === instanceId) {
-    await redisCommand(["SET", STORE_KEYS.workerLock, instanceId, "EX", ttlSeconds]);
-    return true;
-  }
-  return false;
-}
-
-export async function releaseWorkerLock(instanceId: string): Promise<void> {
-  if (!isRedisConfigured()) return;
-  const existing = await redisCommand<string | null>(["GET", STORE_KEYS.workerLock]);
-  if (existing === instanceId) {
-    await redisCommand(["DEL", STORE_KEYS.workerLock]);
-  }
-}
-
-const localRemFireLocks = new Map<string, number>();
-
-export async function acquireReminderFireLock(
-  reminderId: string,
-  ttlSeconds = 60
-): Promise<boolean> {
-  const now = Date.now();
-  const localExp = localRemFireLocks.get(reminderId);
-  if (localExp && localExp > now) return false;
-  localRemFireLocks.set(reminderId, now + ttlSeconds * 1000);
-
-  if (!isRedisConfigured()) return true;
-
-  const res = await redisCommand<string | null>([
-    "SET",
-    `${STORE_KEYS.reminderLockPrefix}${reminderId}`,
-    "1",
-    "NX",
-    "EX",
-    ttlSeconds,
-  ]);
-  return res === "OK";
-}
-
-export async function getAssistantSettings(forceRefresh = false): Promise<AssistantSettings> {
-  return readKey<AssistantSettings>(STORE_KEYS.settings, DEFAULT_SETTINGS, forceRefresh, 3000);
-}
-
-export async function setAssistantPaused(paused: boolean): Promise<AssistantSettings> {
-  const next: AssistantSettings = { paused, updatedAt: new Date().toISOString() };
-  await writeKey(STORE_KEYS.settings, next);
-  return next;
-}
-
-export async function getFocusMode(forceRefresh = false): Promise<FocusModeState> {
-  const state = await readKey<FocusModeState>(
-    STORE_KEYS.focusMode,
-    DEFAULT_FOCUS_MODE,
-    forceRefresh,
-    3000
-  );
-  if (state.active && state.untilISO && new Date(state.untilISO).getTime() <= Date.now()) {
-    const expired: FocusModeState = { ...state, active: false };
-    await writeKey(STORE_KEYS.focusMode, expired);
-    return expired;
-  }
-  return state;
-}
-
-export async function setFocusMode(patch: Partial<FocusModeState>): Promise<FocusModeState> {
-  const cur = await getFocusMode(true);
-  const next: FocusModeState = { ...cur, ...patch };
-  await writeKey(STORE_KEYS.focusMode, next);
-  return next;
-}
-
-export async function listMissedPings(): Promise<MissedPing[]> {
-  return readKey<MissedPing[]>(STORE_KEYS.missedPings, [], true);
-}
-
-export async function addMissedPing(ping: Omit<MissedPing, "id">): Promise<void> {
-  const all = await listMissedPings();
-  all.unshift({ id: `ping_${Date.now().toString(36)}`, ...ping });
-  await writeKey(STORE_KEYS.missedPings, all.slice(0, 60));
-}
-
-export async function clearMissedPings(): Promise<void> {
-  await writeKey(STORE_KEYS.missedPings, []);
-}
-
-export async function deleteMissedPingsByChatIds(chatIds: string[]): Promise<number> {
-  if (chatIds.length === 0) return 0;
-  const targetSet = new Set(chatIds);
-  const all = await listMissedPings();
-  const next = all.filter((p) => !targetSet.has(p.chatId));
-  const removed = all.length - next.length;
-  if (removed > 0) await writeKey(STORE_KEYS.missedPings, next);
-  return removed;
-}
-
-export async function getMorningBriefConfig(forceRefresh = false): Promise<MorningBriefConfig> {
-  return readKey<MorningBriefConfig>(
-    STORE_KEYS.morningBrief,
-    DEFAULT_MORNING_BRIEF,
-    forceRefresh,
-    10_000
-  );
-}
-
-export async function updateMorningBriefConfig(
-  patch: Partial<MorningBriefConfig>
-): Promise<MorningBriefConfig> {
-  const cur = await getMorningBriefConfig(true);
-  const next: MorningBriefConfig = { ...cur, ...patch };
-  await writeKey(STORE_KEYS.morningBrief, next);
-  return next;
-}
-
-export async function getLastMemoryCompactAt(forceRefresh = false): Promise<number> {
-  const raw = await readKey<{ timestamp: number }>(
-    STORE_KEYS.lastMemoryCompactAt,
-    { timestamp: 0 },
-    forceRefresh,
-    60_000
-  );
-  return typeof raw.timestamp === "number" ? raw.timestamp : 0;
-}
-
-export async function setLastMemoryCompactAt(timestamp = Date.now()): Promise<void> {
-  await writeKey(STORE_KEYS.lastMemoryCompactAt, { timestamp });
+  await redisExec(["DEL", key]);
 }
