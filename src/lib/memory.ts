@@ -1,4 +1,10 @@
 import { callAIJson } from "./ai-client";
+import {
+  memoryExtractionSchema,
+  parseMemoryItems,
+  UNTRUSTED_CHAT_RULE,
+} from "./ai/llm-json-schemas";
+import { wrapUntrustedBlock } from "./brain/schemas";
 import { logger } from "./logger";
 import { getOwnerName } from "./mentions";
 import { getChatHistory, listAllMemories, transformAllMemories, upsertMemoryNote } from "./store";
@@ -204,6 +210,7 @@ Review the ongoing WhatsApp conversation and extract ONLY genuinely useful, dura
 - Important standalone reference info ("general_notes")
 
 Do NOT save casual chatter, greetings, jokes, or anything already covered in EXISTING MEMORIES.
+${UNTRUSTED_CHAT_RULE}
 Always write in English or Roman Hinglish (NEVER Devanagari).
 Respond ONLY with JSON:
 {
@@ -225,44 +232,29 @@ If nothing durable is worth saving, return { "memories": [] }.`,
 EXISTING MEMORIES:
 ${existingBrief || "(none)"}
 
-ONGOING CONVERSATION:
-${chatSnippet || "(none)"}
+${wrapUntrustedBlock("untrusted_conversation", chatSnippet || "(none)")}
 
-LATEST MESSAGE:
-"${params.commandText}"`,
+${wrapUntrustedBlock("untrusted_latest_message", params.commandText)}`,
       },
     ],
   });
 
-  const extracted = aiRes?.data?.memories;
-  if (!Array.isArray(extracted) || extracted.length === 0) {
-    return 0;
-  }
+  const envelope = memoryExtractionSchema.safeParse(aiRes?.data);
+  const extracted = envelope.success ? parseMemoryItems(envelope.data.memories, 3) : [];
+  if (extracted.length === 0) return 0;
 
   let savedCount = 0;
   const now = new Date().toISOString();
-
-  for (const item of extracted.slice(0, 3)) {
-    if (!item.key || !item.content) continue;
-    const validCategories: MemoryCategory[] = [
-      "owner_profile",
-      "people",
-      "chat_specific",
-      "general_notes",
-    ];
-    const category: MemoryCategory = validCategories.includes(item.category)
-      ? item.category
-      : "general_notes";
-
+  for (const item of extracted) {
     await upsertMemoryNote({
       id: `mem_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
-      category,
-      key: item.key.trim(),
-      content: item.content.trim(),
-      tags: Array.isArray(item.tags) ? item.tags.slice(0, 5) : [],
-      chatId: category === "chat_specific" ? params.chatId : undefined,
-      chatName: category === "chat_specific" ? params.chatName : undefined,
-      personName: item.personName?.trim() || undefined,
+      category: item.category,
+      key: item.key,
+      content: item.content,
+      tags: item.tags || [],
+      chatId: item.category === "chat_specific" ? params.chatId : undefined,
+      chatName: item.category === "chat_specific" ? params.chatName : undefined,
+      personName: item.personName || undefined,
       source: "auto",
       createdAt: now,
       updatedAt: now,

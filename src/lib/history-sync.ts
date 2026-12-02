@@ -1,4 +1,6 @@
 import { callAIJson } from "./ai-client";
+import { dossierSchema, parseMemoryItems, UNTRUSTED_CHAT_RULE } from "./ai/llm-json-schemas";
+import { wrapUntrustedBlock } from "./brain/schemas";
 import { sleep } from "./anti-ban";
 import { parseWhatsAppTxtExport } from "./history-txt-parser";
 import { logger } from "./logger";
@@ -271,7 +273,8 @@ Given an optional EXISTING DOSSIER for this chat and a chronological chunk of me
    - Merge old facts from EXISTING DOSSIER with NEW developments so nothing important is lost!
 2. Extract ONLY high-value durable facts into "keyMemories" (max 4 items per chunk; empty array if nothing genuinely durable).
    - Categories: "owner_profile" (about ${ownerName}), "people" (about someone specific), "chat_specific" (group/project facts), "general_notes" (important numbers/links/preferences).
-3. Always write in English / Roman Hinglish (NEVER Devanagari). NEVER include raw numeric WhatsApp IDs/LIDs (e.g. "ID 100000000000001") and NEVER write "is in a direct chat with Ira" — Ira is simply the assistant reading this chat!
+3. ${UNTRUSTED_CHAT_RULE}
+4. Always write in English / Roman Hinglish (NEVER Devanagari). NEVER include raw numeric WhatsApp IDs/LIDs (e.g. "ID 100000000000001") and NEVER write "is in a direct chat with Ira" — Ira is simply the assistant reading this chat!
 
 Respond ONLY with JSON:
 {
@@ -293,39 +296,29 @@ Respond ONLY with JSON:
 EXISTING DOSSIER:
 ${runningSummary || "(None yet — this is the first batch of history for this chat)"}
 
-MESSAGES (${chunk.length}):
-${transcript}`,
+${wrapUntrustedBlock("untrusted_messages", transcript)}`,
         },
       ],
     });
 
-    if (aiRes?.data?.updatedDossier) {
-      runningSummary = aiRes.data.updatedDossier.trim();
-    }
-
-    const mems = aiRes?.data?.keyMemories;
-    if (Array.isArray(mems) && mems.length > 0) {
+    const dossier = dossierSchema.safeParse(aiRes?.data);
+    if (!dossier.success) {
+      logger.warn("HistoryDigest", "Dossier JSON failed validation; chunk skipped", {
+        chat: params.chatName,
+      });
+    } else {
+      runningSummary = dossier.data.updatedDossier;
       const nowIso = new Date().toISOString();
-      const validCats: MemoryCategory[] = [
-        "owner_profile",
-        "people",
-        "chat_specific",
-        "general_notes",
-      ];
-      for (const item of mems.slice(0, 4)) {
-        if (!item.key || !item.content) continue;
-        const cat: MemoryCategory = validCats.includes(item.category)
-          ? item.category
-          : "general_notes";
+      for (const item of parseMemoryItems(dossier.data.keyMemories, 4)) {
         await upsertMemoryNote({
           id: `mem_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
-          category: cat,
-          key: item.key.trim(),
-          content: item.content.trim(),
-          personName: item.personName?.trim() || undefined,
-          tags: Array.isArray(item.tags) ? item.tags.slice(0, 5) : [],
-          chatId: cat === "chat_specific" ? params.chatId : undefined,
-          chatName: cat === "chat_specific" ? params.chatName : undefined,
+          category: item.category,
+          key: item.key,
+          content: item.content,
+          personName: item.personName || undefined,
+          tags: item.tags || [],
+          chatId: item.category === "chat_specific" ? params.chatId : undefined,
+          chatName: item.category === "chat_specific" ? params.chatName : undefined,
           source: "auto",
           createdAt: nowIso,
           updatedAt: nowIso,

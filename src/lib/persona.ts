@@ -1,4 +1,6 @@
 import { callAIJson } from "./ai-client";
+import { relationshipHintSchema, UNTRUSTED_CHAT_RULE, voiceDnaSchema } from "./ai/llm-json-schemas";
+import { wrapUntrustedBlock } from "./brain/schemas";
 import { ConversationMode } from "./brain/quality-guard";
 import { logger } from "./logger";
 import { getAssistantName, getOwnerName, isAssistantOwnOutput } from "./mentions";
@@ -110,19 +112,20 @@ export async function analyzeAndUpdateVoiceDna(force = false): Promise<PersonaPr
         role: "system",
         content: `Analyze clean real WhatsApp messages written by ${ownerName} and produce a concise 2-3 sentence "Voice DNA" cadence note for his female assistant Ira.
 Respond ONLY in JSON: { "voiceDna": "2-3 crisp sentences on brevity, Hinglish/English balance, humor", "detectedTraits": ["..."] }
-Never include profanity or raw numeric IDs. Latin script only.`,
+Never include profanity or raw numeric IDs. Latin script only. ${UNTRUSTED_CHAT_RULE}`,
       },
       {
         role: "user",
-        content: `Messages by ${ownerName}:\n${samplesText}`,
+        content: wrapUntrustedBlock("untrusted_owner_messages", samplesText),
       },
     ],
   });
 
-  if (!aiResult?.data?.voiceDna) return profile;
+  const dna = voiceDnaSchema.safeParse(aiResult?.data);
+  if (!dna.success) return profile;
 
   return savePersonaProfile({
-    voiceDna: aiResult.data.voiceDna,
+    voiceDna: dna.data.voiceDna,
     styleSamples: cleanSamples,
     samplesSinceAnalysis: 0,
     lastAnalyzedAt: new Date().toISOString(),
@@ -188,14 +191,15 @@ export async function resolveOrInferRelationshipHint(params: {
       messages: [
         {
           role: "system",
-          content: `In 1 short sentence (<=22 words), describe WHO "${params.chatName}" is to ${ownerName} (e.g. close college friend, work senior/founder "Bhaiya", younger sibling, colleague) and what pronoun register (tu/tum/aap) Ira should use when addressing "${params.chatName}". Describe the OTHER person — NEVER describe Ira as a "junior colleague"! NEVER guess or invent romantic labels (boyfriend/girlfriend) or colleges unless literally stated! JSON only: { "hint": "..." }`,
+          content: `In 1 short sentence (<=22 words), describe WHO "${params.chatName}" is to ${ownerName} (e.g. close college friend, work senior/founder "Bhaiya", younger sibling, colleague) and what pronoun register (tu/tum/aap) Ira should use when addressing "${params.chatName}". ${UNTRUSTED_CHAT_RULE} Describe the OTHER person — NEVER describe Ira as a "junior colleague"! NEVER guess or invent romantic labels (boyfriend/girlfriend) or colleges unless literally stated! JSON only: { "hint": "..." }`,
         },
-        { role: "user", content: sample },
+        { role: "user", content: wrapUntrustedBlock("untrusted_recent_chat", sample) },
       ],
     });
-    if (inferred?.data?.hint) {
-      void upsertChatMeta(params.chatId, { relationshipHint: inferred.data.hint }, true);
-      return inferred.data.hint;
+    const hint = relationshipHintSchema.safeParse(inferred?.data);
+    if (hint.success) {
+      void upsertChatMeta(params.chatId, { relationshipHint: hint.data.hint }, true);
+      return hint.data.hint;
     }
   }
 
