@@ -24,7 +24,12 @@ jobs:
         uses: actions/dependency-review-action@v5
         with:
           fail-on-severity: high
-          deny-licenses: GPL-2.0-only
+          # Licenses that cannot be combined with GPL-3.0 code (FSF incompatibility list
+          # plus source-available / non-commercial licenses). Trim on Private Product or
+          # Client Website repos that are not GPL-licensed.
+          deny-licenses: >-
+            GPL-2.0-only, SSPL-1.0, BUSL-1.1, Elastic-2.0, CDDL-1.0, CDDL-1.1,
+            EPL-1.0, MS-PL, CC-BY-NC-4.0, CC-BY-NC-SA-4.0, CC-BY-NC-ND-4.0
           show-patched-versions: true
           comment-summary-in-pr: on-failure
 
