@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { logger } from "@/lib/logger";
 
 export type SystemHealthState = "checking" | "ok" | "degraded";
 
@@ -16,7 +17,11 @@ export function useSystemHealth(healthEndpoint = "/api/health"): SystemHealthSta
 
   useEffect(() => {
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 5000);
+    let timedOut = false;
+    const timeoutId = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 5000);
 
     async function checkHealth() {
       try {
@@ -32,9 +37,9 @@ export function useSystemHealth(healthEndpoint = "/api/health"): SystemHealthSta
             : undefined;
         setHealth(status === "ok" || status === "healthy" ? "ok" : "degraded");
       } catch (err) {
-        // An unmount/timeout abort is expected; any other failure means the API is unhealthy.
-        if (!controller.signal.aborted) {
-          console.warn("Health check failed", err);
+        // An unmount abort is expected; a timeout or any other failure means the API is unhealthy.
+        if (timedOut || !controller.signal.aborted) {
+          logger.warn("SystemHealth", "Health check failed", { err: String(err) });
           setHealth("degraded");
         }
       } finally {
