@@ -21,7 +21,7 @@ interface ReminderComposerProps {
     recurrence: RecurrenceRule;
     chatId?: string;
     chatName?: string;
-  }) => Promise<void>;
+  }) => Promise<boolean>;
 }
 
 function toLocalDateValue(date: Date): string {
@@ -128,13 +128,14 @@ export function ReminderComposer({ chats, onCreateReminder }: ReminderComposerPr
     setFormError(null);
     try {
       const selectedChat = chats.find((c) => c.chatId === chatId);
-      await onCreateReminder({
+      const saved = await onCreateReminder({
         taskDescription: task.trim(),
         triggerAt: parsed.toISOString(),
         recurrence,
         chatId: selectedChat?.chatId,
         chatName: selectedChat?.name,
       });
+      if (!saved) return;
       setTask("");
       setDateVal("");
       setTimeVal("");

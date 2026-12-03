@@ -9,14 +9,14 @@ import { ExpenseRow } from "./expense-row";
 import { WEB_CONSOLE_CHAT_ID } from "@/lib/web-console";
 
 interface OverviewTabProps {
-  data: DashboardState | null;
+  data: DashboardState;
   allChatsCount: number;
   firingId: string | null;
   onOpenChat: (chatId: string) => void;
   onNavigate: (section: NavSection) => void;
-  onFireReminder: (id: string) => Promise<void>;
-  onToggleTask: (id: string) => Promise<void>;
-  onSettleExpense: (id: string) => Promise<void>;
+  onFireReminder: (id: string) => Promise<unknown>;
+  onToggleTask: (id: string) => Promise<unknown>;
+  onSettleExpense: (id: string) => Promise<unknown>;
 }
 
 function getInitials(name: string): string {
@@ -42,10 +42,11 @@ export function OverviewTab({
 }: OverviewTabProps) {
   const [streamLimit, setStreamLimit] = useState(14);
 
-  const liveFeed = (data?.liveFeed || []).filter((item) => item.chatId !== WEB_CONSOLE_CHAT_ID);
-  const pendingReminders = (data?.reminders || []).filter((r) => r.status === "pending");
-  const openTasks = (data?.tasks || []).filter((t) => t.status === "pending");
-  const openExpenses = (data?.expenses || []).filter((e) => e.status === "open");
+  const liveFeed = data.liveFeed.filter((item) => item.chatId !== WEB_CONSOLE_CHAT_ID);
+  const pendingReminders = data.reminders.filter((r) => r.status === "pending");
+  const openTasks = data.tasks.filter((t) => t.status === "pending");
+  const openExpenses = data.expenses.filter((e) => e.status === "open");
+  const isLive = data.workerStatus.state === "connected";
 
   return (
     <div className="grid grid-cols-1 xl:grid-cols-12">
@@ -53,8 +54,13 @@ export function OverviewTab({
       <div className="xl:col-span-8 flex flex-col min-w-0 xl:border-r border-white/[0.08]">
         <div className="px-4 sm:px-6 h-11 border-b border-white/[0.08] flex items-center justify-between gap-3 bg-panel">
           <div className="inline-flex items-center gap-2 text-xs font-medium tabular-nums text-ink">
-            <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-            <span>Live WhatsApp Stream ({liveFeed.length})</span>
+            <span
+              aria-hidden="true"
+              className={`h-1.5 w-1.5 rounded-full ${isLive ? "bg-emerald-400" : "bg-zinc-500"}`}
+            />
+            <span>
+              {isLive ? "Live" : "Paused"} WhatsApp Stream ({liveFeed.length})
+            </span>
           </div>
 
           <button

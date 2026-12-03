@@ -1,28 +1,31 @@
 "use client";
 
 import { ActionDialogConfig } from "@/components/ui/action-dialog";
+import { DashboardState } from "@/lib/dashboard-state";
 import { DashboardController } from "@/hooks/use-dashboard";
 import type { ChatMeta } from "@/lib/types";
 import { RemindersTab } from "./reminders-tab";
 
 interface PanelProps {
   d: DashboardController;
+  data: DashboardState;
   allChats: ChatMeta[];
   openDialog: (config: ActionDialogConfig) => void;
 }
 
 /** Wires the Reminders tab (reminders, tasks, expenses) to dashboard actions. */
-export function RemindersPanel({ d, allChats, openDialog }: PanelProps) {
+export function RemindersPanel({ d, data, allChats, openDialog }: PanelProps) {
   return (
     <RemindersTab
-      reminders={d.data?.reminders || []}
-      tasks={d.data?.tasks || []}
-      expenses={d.data?.expenses || []}
+      reminders={data.reminders}
+      tasks={data.tasks}
+      expenses={data.expenses}
       chats={allChats}
       firingId={d.firingId}
       onCreateReminder={async (payload) => {
-        await d.patchDashboard("create_reminder", { payload });
-        d.showToast("Reminder scheduled");
+        const ok = await d.patchDashboard("create_reminder", { payload });
+        if (ok) d.showToast("Reminder scheduled");
+        return ok;
       }}
       onEditReminder={(id, currentTask) =>
         openDialog({

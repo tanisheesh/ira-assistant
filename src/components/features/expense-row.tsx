@@ -4,7 +4,7 @@ type ExpenseItem = NonNullable<DashboardState["expenses"]>[number];
 
 interface ExpenseRowProps {
   expense: ExpenseItem;
-  onSettle: (id: string) => Promise<void>;
+  onSettle: (id: string) => Promise<unknown>;
   /** Overview card variant: smaller settle chip and no direction label. */
   compact?: boolean;
 }

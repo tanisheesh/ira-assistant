@@ -7,9 +7,10 @@ import { DashboardState } from "@/lib/dashboard-state";
 
 interface TasksSectionProps {
   tasks: DashboardState["tasks"];
-  onCreateTask: (title: string) => Promise<void>;
-  onToggleTask: (id: string) => Promise<void>;
-  onDeleteTask: (id: string) => Promise<void>;
+  /** Resolves false when the task was not saved (the input keeps its text). */
+  onCreateTask: (title: string) => Promise<boolean>;
+  onToggleTask: (id: string) => Promise<unknown>;
+  onDeleteTask: (id: string) => Promise<unknown>;
 }
 
 /** Master task list with quick add, toggle and delete. */
@@ -20,13 +21,18 @@ export function TasksSection({
   onDeleteTask,
 }: TasksSectionProps) {
   const [newTaskTitle, setNewTaskTitle] = useState("");
+  const [saving, setSaving] = useState(false);
   const pendingTasks = tasks.filter((t) => t.status === "pending");
 
   const handleTaskSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newTaskTitle.trim()) return;
-    await onCreateTask(newTaskTitle.trim());
-    setNewTaskTitle("");
+    if (!newTaskTitle.trim() || saving) return;
+    setSaving(true);
+    try {
+      if (await onCreateTask(newTaskTitle.trim())) setNewTaskTitle("");
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -50,9 +56,10 @@ export function TasksSection({
         />
         <button
           type="submit"
-          className="h-8 rounded bg-ink hover:bg-accent text-canvas font-semibold text-xs px-3 flex items-center gap-1 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+          disabled={saving || !newTaskTitle.trim()}
+          className="h-10 sm:h-8 rounded bg-ink hover:bg-accent text-canvas font-semibold text-xs px-3 flex items-center gap-1 transition-colors cursor-pointer shrink-0 whitespace-nowrap disabled:opacity-40"
         >
-          <Plus className="h-3 w-3" aria-hidden="true" /> Add
+          <Plus className="h-3 w-3" aria-hidden="true" /> {saving ? "Adding..." : "Add"}
         </button>
       </form>
 
@@ -100,7 +107,7 @@ export function TasksSection({
                 type="button"
                 aria-label={`Delete task ${t.title}`}
                 onClick={() => void onDeleteTask(t.id)}
-                className="p-2 -mr-1 text-ink-muted hover:text-rose-400 cursor-pointer shrink-0"
+                className="p-2.5 sm:p-2 -mr-1 text-ink-muted hover:text-rose-400 cursor-pointer shrink-0"
               >
                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
               </button>

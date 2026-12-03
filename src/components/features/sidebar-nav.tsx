@@ -168,7 +168,7 @@ export function SidebarNav({
           >
             <div className="text-xs font-medium text-ink truncate">{ownerEmail || "Owner"}</div>
             <div className="text-[10px] font-mono text-ink-muted truncate mt-0.5">
-              {data?.config?.groqModel || "claude-haiku-4.5"}
+              {data?.config.groqModel ?? "—"}
             </div>
           </button>
           <SidebarCredits className="px-3.5 pb-3.5" />
