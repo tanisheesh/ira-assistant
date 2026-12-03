@@ -52,9 +52,11 @@ export function createBridgeHandlers(
       reconnectCount: ws.totalReconnects,
       antiBan: getAntiBanMetrics(),
       receive: { ...getReceiveHealth(), drops: summarizeReceiveHealth(ws.receive).totals.drops },
-      authStore: (({ readFailures, writeFailures }) => ({ readFailures, writeFailures }))(
-        getAuthStoreStats()
-      ),
+      authStore: (({ readFailures, writeFailures, encrypted }) => ({
+        readFailures,
+        writeFailures,
+        encrypted,
+      }))(getAuthStoreStats()),
       timestamp: new Date().toISOString(),
     }),
     isConnected: () => Boolean(ws.activeSocket?.user),

@@ -1,6 +1,7 @@
 import os from "os";
 import makeWASocket from "@whiskeysockets/baileys";
-import { createBoundedCacheStore, HybridAuthHandle } from "../lib/redis-auth";
+import { createBoundedCacheStore } from "../lib/bounded-cache-store";
+import type { HybridAuthHandle } from "../lib/redis-auth";
 import { createReceiveMonitor, DeafReason } from "./receive-monitor";
 
 export type WorkerSocket = ReturnType<typeof makeWASocket>;

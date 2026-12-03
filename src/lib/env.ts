@@ -38,6 +38,11 @@ const envSchema = z.object({
   VAPID_PRIVATE_KEY: z.string().trim().optional(),
   VAPID_SUBJECT: z.string().trim().default("mailto:hi@tanisheesh.in"),
   WA_WORKER_URL: z.string().trim().optional(),
+  WA_AUTH_ENC_KEY: z
+    .string()
+    .trim()
+    .refine((v) => Buffer.from(v, "base64").length === 32, "must be 32 bytes, base64-encoded")
+    .optional(),
   PORT: z.coerce.number().int().positive().default(4000),
 });
 
@@ -69,6 +74,9 @@ export function validateProductionEnv(target: EnvTarget = "worker"): EnvCheck {
   }
   if (!has("OPENROUTER_API_KEY") && !has("GROQ_API_KEY") && !has("GEMINI_API_KEY")) {
     missing.push("OPENROUTER_API_KEY or GROQ_API_KEY or GEMINI_API_KEY");
+  }
+  if (target === "worker" && !has("WA_AUTH_ENC_KEY")) {
+    missing.push("WA_AUTH_ENC_KEY (WhatsApp auth state is stored unencrypted)");
   }
   if (target === "web") {
     if (!has("AUTH_SECRET")) missing.push("AUTH_SECRET");
