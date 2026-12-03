@@ -5,7 +5,8 @@ WORKDIR /app
 
 RUN apk add --no-cache git && corepack enable
 
-COPY package.json pnpm-lock.yaml ./
+# pnpm-workspace.yaml carries the security overrides + allowBuilds the frozen lockfile was resolved with.
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 RUN pnpm install --prod --frozen-lockfile
 
 COPY tsconfig.json ./
