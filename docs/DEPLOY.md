@@ -53,7 +53,7 @@ Configure all secrets encrypted at rest in both Vercel and Render dashboards (fu
 
 ### B. Render (Dedicated 24/7 WhatsApp Worker)
 
-1. Create a Web Service from `render.yaml` (`singapore` region, Build: `npm install --no-audit --no-fund`, Start: `node --import tsx src/worker/index.ts`, Health Check Path: `/health`).
+1. Create a Web Service from `render.yaml` (`singapore` region, Build: `corepack enable && pnpm install --frozen-lockfile`, Start: `node --import tsx src/worker/index.ts`, Health Check Path: `/health`).
 2. Add the worker environment variables from Section 2 and deploy.
 3. Create an Upstash QStash schedule (`*/10 * * * *`) hitting `https://ira-assistant-worker.onrender.com/health` so Render never spins down.
 
@@ -96,6 +96,8 @@ Run immediately after production deploys:
 # 1. Web & Worker health endpoints must return 200 ok
 curl -fsS https://ira.tanisheesh.in/api/health
 curl -fsS https://ira-assistant-worker.onrender.com/health
+# Worker answers 200 even when degraded: read the verdict and checks
+curl -fsS https://ira-assistant-worker.onrender.com/health | jq '{status, checks, connected, deaf: .receive.deafSuspect, needsRelink: .receive.needsRelink, authStore}'
 
 # 2. Verify security headers are active
 curl -sI https://ira.tanisheesh.in | grep -iE "x-frame-options|x-content-type-options|strict-transport-security|referrer-policy|content-security-policy"
