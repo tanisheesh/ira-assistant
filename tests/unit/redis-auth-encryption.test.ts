@@ -66,6 +66,25 @@ describe("Redis auth state encrypted at rest", () => {
     expect(mapping["919111111111"]).toBe("456");
   });
 
+  it("leaves the migration marker unset when a pass fails, so the next boot retries", async () => {
+    const key = process.env.WA_AUTH_ENC_KEY;
+    delete process.env.WA_AUTH_ENC_KEY;
+    const legacy = await useHybridAuthState();
+    legacy.state.creds.me = { id: "919222222222:3@s.whatsapp.net" };
+    await legacy.saveCreds();
+    await legacy.flushAuthWrites();
+
+    process.env.WA_AUTH_ENC_KEY = key;
+    const auth = await useHybridAuthState();
+    fake.failNextCommands(1);
+    await expect(auth.encryptLegacyValues()).rejects.toThrow();
+    expect(execMemoryCommand(["GET", "ira:wa_auth_meta:v1:encrypted"])).toBeNull();
+    expect(stored(CREDS_KEY)).toContain("919222222222");
+
+    expect(await auth.encryptLegacyValues()).toBe(1);
+    expect(stored(CREDS_KEY)).toMatch(/^enc:v1:/);
+  });
+
   it("refuses to start without the key instead of overwriting encrypted creds", async () => {
     const first = await useHybridAuthState();
     first.state.creds.me = { id: "919000000000:5@s.whatsapp.net" };
