@@ -207,3 +207,6 @@ export function useDashboard(initial?: {
     ...drawer,
   };
 }
+
+/** Everything `useDashboard` returns; tab panels take it to wire their actions. */
+export type DashboardController = ReturnType<typeof useDashboard>;

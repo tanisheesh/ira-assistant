@@ -1,122 +1,22 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import { useState } from "react";
 import { ArrowRight } from "lucide-react";
+import { useLogin } from "@/hooks/use-login";
+import { emptyOtpDigits, OTP_LENGTH } from "@/lib/otp-input";
 import { SiteFooter } from "../ui/site-footer";
+import { LoginHeroPanel } from "./login-hero-panel";
+import { OtpCodeInput } from "./otp-code-input";
 
 interface LoginGateProps {
   onAuthenticated: (email: string) => void;
 }
 
-const OTP_LENGTH = 6;
-
 export function LoginGate({ onAuthenticated }: LoginGateProps) {
-  const [email, setEmail] = useState("");
-  const [digits, setDigits] = useState<string[]>(Array(OTP_LENGTH).fill(""));
-  const [step, setStep] = useState<"email" | "code">("email");
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [info, setInfo] = useState<string | null>(null);
-  const otpRefs = useRef<Array<HTMLInputElement | null>>([]);
-
+  const { email, setEmail, step, loading, error, info, requestOtp, verifyOtp, backToEmail } =
+    useLogin(onAuthenticated);
+  const [digits, setDigits] = useState<string[]>(emptyOtpDigits);
   const code = digits.join("");
-
-  const handleRequestOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!email.trim() || loading) return;
-    setLoading(true);
-    setError(null);
-    setInfo(null);
-    try {
-      const res = await fetch("/api/auth/request-otp", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim() }),
-      });
-      const json = (await res.json()) as { ok?: boolean; message?: string };
-      if (!res.ok || !json.ok) {
-        setError(json.message || "Access restricted to owner email.");
-      } else {
-        setInfo(json.message || "6-digit code sent.");
-        setStep("code");
-        requestAnimationFrame(() => otpRefs.current[0]?.focus());
-      }
-    } catch {
-      setError("Connection error. Try again.");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const submitCode = async (fullCode: string) => {
-    if (fullCode.length !== OTP_LENGTH || loading) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetch("/api/auth/verify-otp", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim(), code: fullCode }),
-      });
-      const json = (await res.json()) as {
-        ok?: boolean;
-        email?: string;
-        message?: string;
-      };
-      if (!res.ok || !json.ok) {
-        setError(json.message || "Invalid code.");
-      } else {
-        onAuthenticated(json.email || email.trim());
-      }
-    } catch {
-      setError("Verification failed. Try again.");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleVerifyOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    await submitCode(code);
-  };
-
-  const handleDigitChange = (index: number, raw: string) => {
-    const clean = raw.replace(/\D/g, "");
-    if (!clean) {
-      const next = [...digits];
-      next[index] = "";
-      setDigits(next);
-      return;
-    }
-
-    if (clean.length > 1) {
-      const next = [...digits];
-      for (let i = 0; i < OTP_LENGTH - index && i < clean.length; i++) {
-        next[index + i] = clean[i];
-      }
-      setDigits(next);
-      const focusIdx = Math.min(index + clean.length, OTP_LENGTH - 1);
-      otpRefs.current[focusIdx]?.focus();
-      return;
-    }
-
-    const next = [...digits];
-    next[index] = clean;
-    setDigits(next);
-    if (index < OTP_LENGTH - 1) {
-      otpRefs.current[index + 1]?.focus();
-    }
-  };
-
-  const handleDigitKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Backspace" && !digits[index] && index > 0) {
-      otpRefs.current[index - 1]?.focus();
-    } else if (e.key === "ArrowLeft" && index > 0) {
-      otpRefs.current[index - 1]?.focus();
-    } else if (e.key === "ArrowRight" && index < OTP_LENGTH - 1) {
-      otpRefs.current[index + 1]?.focus();
-    }
-  };
 
   return (
     <div className="min-h-dvh bg-[#09090B] text-[#F5F4F0] flex flex-col">
@@ -138,34 +38,7 @@ export function LoginGate({ onAuthenticated }: LoginGateProps) {
 
       {/* Full-Viewport 50/50 Architectural Split */}
       <main className="flex-1 grid grid-cols-1 lg:grid-cols-12">
-        {/* Left Studio Portrait Panel (Desktop) */}
-        <section
-          aria-label="Ira studio preview"
-          className="hidden lg:flex lg:col-span-6 flex-col justify-between bg-[#101113] bg-studio-dots border-r border-white/[0.08] relative overflow-hidden"
-        >
-          <div className="flex-1 flex items-end justify-center px-10 pt-10 relative">
-            <div className="relative w-full max-w-[440px] aspect-[3/4] flex items-end justify-center">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src="/ira-hero.webp"
-                alt="Ira, Tanish's personal WhatsApp assistant"
-                className="w-full h-full object-contain object-bottom select-none"
-                style={{
-                  maskImage:
-                    "radial-gradient(ellipse 68% 80% at 50% 54%, black 52%, transparent 94%)",
-                  WebkitMaskImage:
-                    "radial-gradient(ellipse 68% 80% at 50% 54%, black 52%, transparent 94%)",
-                }}
-              />
-            </div>
-          </div>
-
-          <div className="border-t border-white/[0.08] bg-[#0B0B0D]/90 px-8 py-4 flex items-center justify-between font-mono text-[11px] text-[#8B8A84]">
-            <span>Claude Haiku 4.5 + Groq</span>
-            <span>Whisper Voice &amp; Vision</span>
-            <span>6-Layer Anti-Ban</span>
-          </div>
-        </section>
+        <LoginHeroPanel />
 
         {/* Right Clean Sign-In Surface */}
         <section className="lg:col-span-6 flex flex-col justify-center px-4 sm:px-12 py-8 lg:py-16">
@@ -219,7 +92,13 @@ export function LoginGate({ onAuthenticated }: LoginGateProps) {
             ) : null}
 
             {step === "email" ? (
-              <form onSubmit={handleRequestOtp} className="space-y-4">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void requestOtp();
+                }}
+                className="space-y-4"
+              >
                 <div className="space-y-1.5">
                   <label
                     htmlFor="owner-email-input"
@@ -249,41 +128,18 @@ export function LoginGate({ onAuthenticated }: LoginGateProps) {
                 </button>
               </form>
             ) : (
-              <form onSubmit={handleVerifyOtp} className="space-y-4">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (code.length === OTP_LENGTH) void verifyOtp(code);
+                }}
+                className="space-y-4"
+              >
                 <div className="space-y-2">
                   <span className="block text-xs font-medium text-[#B4B2AC]">
                     6-digit verification code
                   </span>
-                  <div
-                    className="grid grid-cols-6 gap-1.5 sm:gap-2"
-                    onPaste={(e) => {
-                      const pasted = e.clipboardData.getData("text").replace(/\D/g, "").slice(0, 6);
-                      if (!pasted) return;
-                      e.preventDefault();
-                      const next = Array(OTP_LENGTH)
-                        .fill("")
-                        .map((_, idx) => pasted[idx] || "");
-                      setDigits(next);
-                      otpRefs.current[Math.min(pasted.length, OTP_LENGTH - 1)]?.focus();
-                    }}
-                  >
-                    {digits.map((digit, idx) => (
-                      <input
-                        key={idx}
-                        ref={(el) => {
-                          otpRefs.current[idx] = el;
-                        }}
-                        type="text"
-                        inputMode="numeric"
-                        aria-label={`Verification digit ${idx + 1}`}
-                        maxLength={6}
-                        value={digit}
-                        onChange={(e) => handleDigitChange(idx, e.target.value)}
-                        onKeyDown={(e) => handleDigitKeyDown(idx, e)}
-                        className="h-12 w-full rounded-md bg-[#141417] border border-white/[0.14] text-center font-mono text-base sm:text-lg font-medium text-[#E8925A] focus:border-[#E8925A] transition-colors"
-                      />
-                    ))}
-                  </div>
+                  <OtpCodeInput digits={digits} onChange={setDigits} />
                 </div>
 
                 <button
@@ -298,10 +154,8 @@ export function LoginGate({ onAuthenticated }: LoginGateProps) {
                 <button
                   type="button"
                   onClick={() => {
-                    setStep("email");
-                    setDigits(Array(OTP_LENGTH).fill(""));
-                    setError(null);
-                    setInfo(null);
+                    setDigits(emptyOtpDigits());
+                    backToEmail();
                   }}
                   className="w-full text-xs text-[#B4B2AC] hover:text-white py-1 transition-colors cursor-pointer"
                 >

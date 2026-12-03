@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { Calendar, Clock, Plus } from "lucide-react";
+import { openNativePicker } from "@/lib/native-picker";
 
 interface ReminderComposerProps {
   chats: Array<{ chatId: string; name: string; isGroup: boolean }>;
@@ -47,16 +48,6 @@ function formatTimeLabel(timeVal: string): string {
     minute: "2-digit",
     hour12: true,
   });
-}
-
-function tryOpenPicker(input: HTMLInputElement) {
-  try {
-    if (typeof input.showPicker === "function") {
-      input.showPicker();
-    }
-  } catch {
-    // Fallback to browser's native input focus behavior
-  }
 }
 
 export function ReminderComposer({ chats, onCreateReminder }: ReminderComposerProps) {
@@ -205,7 +196,7 @@ export function ReminderComposer({ chats, onCreateReminder }: ReminderComposerPr
               type="date"
               value={dateVal}
               onChange={(e) => handleDateChange(e.target.value)}
-              onClick={(e) => tryOpenPicker(e.currentTarget)}
+              onClick={(e) => openNativePicker(e.currentTarget)}
               className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
             />
           </div>
@@ -228,7 +219,7 @@ export function ReminderComposer({ chats, onCreateReminder }: ReminderComposerPr
               type="time"
               value={timeVal}
               onChange={(e) => handleTimeChange(e.target.value)}
-              onClick={(e) => tryOpenPicker(e.currentTarget)}
+              onClick={(e) => openNativePicker(e.currentTarget)}
               className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
             />
           </div>

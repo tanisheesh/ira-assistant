@@ -5,6 +5,7 @@ import { ArrowUpRight, Check, Clock, MessageCircle, Target } from "lucide-react"
 import { EmptyState } from "../ui/empty-state";
 import { DashboardState, NavSection } from "./dashboard-types";
 import { SystemPulse } from "./system-pulse";
+import { ExpenseRow } from "./expense-row";
 
 interface OverviewTabProps {
   data: DashboardState | null;
@@ -236,24 +237,7 @@ export function OverviewTab({
               ))}
 
               {openExpenses.slice(0, 3).map((e) => (
-                <div
-                  key={e.id}
-                  className="flex items-center justify-between gap-2 pt-1.5 border-t border-white/[0.06]"
-                >
-                  <div className="min-w-0">
-                    <div className="text-xs font-medium tabular-nums text-[#F5F4F0] truncate">
-                      ₹{e.amount.toLocaleString("en-IN")} · {e.personName}
-                    </div>
-                    <div className="text-[11px] text-[#8B8A84] truncate">{e.description}</div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => void onSettleExpense(e.id)}
-                    className="font-mono text-[10px] text-emerald-300 hover:text-emerald-200 border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 rounded cursor-pointer shrink-0"
-                  >
-                    Settle
-                  </button>
-                </div>
+                <ExpenseRow key={e.id} expense={e} onSettle={onSettleExpense} compact />
               ))}
             </div>
           )}
