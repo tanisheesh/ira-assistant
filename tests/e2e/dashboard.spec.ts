@@ -74,7 +74,7 @@ test.describe("owner dashboard", () => {
     await page.goto("/", { waitUntil: "domcontentloaded" });
     const skeleton = page.getByRole("status", { name: "Loading dashboard data" });
     await expect(skeleton).toBeVisible({ timeout: 15_000 });
-    await expect(page.locator("main").getByText(/^No |is empty$/)).toHaveCount(0);
+    await expect(page.locator("main").getByText(/^(?:No .*|.* is empty)$/)).toHaveCount(0);
 
     release();
     await expect(skeleton).toHaveCount(0, { timeout: 15_000 });
