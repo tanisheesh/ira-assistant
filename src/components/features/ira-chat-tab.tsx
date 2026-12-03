@@ -84,9 +84,9 @@ export function IraChatTab({
   };
 
   return (
-    <div className="flex flex-col min-h-[calc(100dvh-7rem-env(safe-area-inset-bottom))] lg:min-h-[calc(100dvh-3.25rem)] bg-[#09090B]">
+    <div className="flex flex-col min-h-[calc(100dvh-7rem-env(safe-area-inset-bottom))] lg:min-h-[calc(100dvh-3.25rem)] bg-canvas">
       {/* Compact Conversation Header */}
-      <div className="px-4 sm:px-6 py-3 border-b border-white/[0.08] bg-[#0B0B0E] flex items-center justify-between gap-3">
+      <div className="px-4 sm:px-6 py-3 border-b border-white/[0.08] bg-panel flex items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <div className="relative shrink-0">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -97,16 +97,14 @@ export function IraChatTab({
             />
             <span
               aria-hidden="true"
-              className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-[#0B0B0E] ${
-                thinking ? "bg-[#E8925A]" : isConnected ? "bg-emerald-400" : "bg-amber-400"
+              className={`absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-panel ${
+                thinking ? "bg-accent" : isConnected ? "bg-emerald-400" : "bg-amber-400"
               }`}
             />
           </div>
           <div className="min-w-0">
-            <div className="text-sm font-semibold text-[#F5F4F0] truncate">
-              Private Chat with Ira
-            </div>
-            <div className="font-mono text-[10px] text-[#8B8A84] truncate">
+            <div className="text-sm font-semibold text-ink truncate">Private Chat with Ira</div>
+            <div className="font-mono text-[10px] text-ink-muted truncate">
               {thinking
                 ? "Ira is typing..."
                 : `Persistent console · ${modelName || "claude-haiku-4.5"}`}
@@ -119,7 +117,7 @@ export function IraChatTab({
             type="button"
             disabled={thinking}
             onClick={onClearChat}
-            className="h-8 px-2.5 rounded-md border border-white/[0.1] bg-[#141417] hover:bg-rose-500/15 hover:border-rose-500/30 text-[#B4B2AC] hover:text-rose-200 text-xs font-mono inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 disabled:opacity-40 whitespace-nowrap"
+            className="h-8 px-2.5 rounded-md border border-white/[0.1] bg-surface hover:bg-rose-500/15 hover:border-rose-500/30 text-ink-secondary hover:text-rose-200 text-xs font-mono inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 disabled:opacity-40 whitespace-nowrap"
           >
             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Clear</span>
@@ -151,17 +149,17 @@ export function IraChatTab({
       </div>
 
       {/* Sticky Bottom Composer */}
-      <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] lg:bottom-0 z-20 border-t border-white/[0.08] bg-[#0D0D10]/95 backdrop-blur-md px-4 sm:px-6 py-3">
+      <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] lg:bottom-0 z-20 border-t border-white/[0.08] bg-header/95 backdrop-blur-md px-4 sm:px-6 py-3">
         <div className="max-w-4xl mx-auto space-y-2">
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar -mx-4 px-4 sm:mx-0 sm:px-0 py-0.5">
-            <span className="font-mono text-[10px] text-[#8B8A84] shrink-0 mr-0.5">Quick:</span>
+            <span className="font-mono text-[10px] text-ink-muted shrink-0 mr-0.5">Quick:</span>
             {QUICK_COMMANDS.map((cmd) => (
               <button
                 key={cmd}
                 type="button"
                 disabled={thinking}
                 onClick={() => void onSendMessage(cmd)}
-                className="font-mono text-[11px] sm:text-[10px] text-[#B4B2AC] hover:text-white bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.08] px-2.5 py-1 sm:px-2 sm:py-0.5 rounded transition-colors cursor-pointer disabled:opacity-40 shrink-0 whitespace-nowrap"
+                className="font-mono text-[11px] sm:text-[10px] text-ink-secondary hover:text-white bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.08] px-2.5 py-1 sm:px-2 sm:py-0.5 rounded transition-colors cursor-pointer disabled:opacity-40 shrink-0 whitespace-nowrap"
               >
                 /{cmd}
               </button>
@@ -170,7 +168,7 @@ export function IraChatTab({
 
           <form
             onSubmit={handleSubmit}
-            className="flex items-center gap-2 rounded-md bg-[#141417] border border-white/[0.12] focus-within:border-[#E8925A] focus-within:ring-1 focus-within:ring-[#E8925A]/25 px-3 py-1.5 transition-all"
+            className="flex items-center gap-2 rounded-md bg-surface border border-white/[0.12] focus-within:border-accent focus-within:ring-1 focus-within:ring-accent/25 px-3 py-1.5 transition-all"
           >
             <label htmlFor="ira-chat-input" className="sr-only">
               Message Ira privately
@@ -182,12 +180,12 @@ export function IraChatTab({
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder="Message Ira..."
-              className="flex-1 min-w-0 bg-transparent text-base sm:text-sm text-[#F5F4F0] placeholder:text-[#8B8A84] py-1 focus:outline-none"
+              className="flex-1 min-w-0 bg-transparent text-base sm:text-sm text-ink placeholder:text-ink-muted py-1 focus:outline-none"
             />
             <button
               type="submit"
               disabled={thinking || !input.trim()}
-              className="h-9 sm:h-8 rounded-md bg-[#F5F4F0] hover:bg-[#E8925A] text-[#09090B] font-semibold text-xs px-3.5 sm:px-3 flex items-center gap-1.5 disabled:opacity-35 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+              className="h-9 sm:h-8 rounded-md bg-ink hover:bg-accent text-canvas font-semibold text-xs px-3.5 sm:px-3 flex items-center gap-1.5 disabled:opacity-35 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
             >
               {thinking ? (
                 <Loader2 className="h-3.5 w-3.5 sm:h-3 sm:w-3 animate-spin" aria-hidden="true" />

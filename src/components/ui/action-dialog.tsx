@@ -99,7 +99,7 @@ function ActionDialogInner({
               value={value}
               onChange={(e) => setValue(e.target.value)}
               placeholder={config.placeholder || "Enter value..."}
-              className="w-full rounded-lg bg-[#0B0B0D] border border-white/15 px-3 py-2.5 text-base sm:text-sm text-white placeholder-zinc-400 focus:outline-none focus:border-[#E8925A]"
+              className="w-full rounded-lg bg-[#0B0B0D] border border-white/15 px-3 py-2.5 text-base sm:text-sm text-white placeholder-zinc-400 focus:outline-none focus:border-accent"
             />
           ) : null}
 
@@ -117,7 +117,7 @@ function ActionDialogInner({
               className={`rounded-lg px-4 py-2 text-xs font-semibold transition cursor-pointer disabled:opacity-40 ${
                 config.danger
                   ? "bg-rose-500 text-white hover:bg-rose-400"
-                  : "bg-white text-[#0B0B0D] hover:bg-[#E8925A]"
+                  : "bg-white text-[#0B0B0D] hover:bg-accent"
               }`}
             >
               {submitting ? "Working..." : config.confirmLabel || "Confirm"}

@@ -68,7 +68,7 @@ export function SetupTab({
         onUpdateDefaultTone={onUpdateDefaultTone}
       />
 
-      <div className="xl:col-span-5 bg-[#0B0B0E] border-t xl:border-t-0 border-white/[0.08] divide-y divide-white/[0.08]">
+      <div className="xl:col-span-5 bg-panel border-t xl:border-t-0 border-white/[0.08] divide-y divide-white/[0.08]">
         <SetupControlsSection
           data={data}
           isPaused={isPaused}

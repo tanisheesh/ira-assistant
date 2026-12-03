@@ -19,9 +19,9 @@ export function LoginGate({ onAuthenticated }: LoginGateProps) {
   const code = digits.join("");
 
   return (
-    <div className="min-h-dvh bg-[#09090B] text-[#F5F4F0] flex flex-col">
+    <div className="min-h-dvh bg-canvas text-ink flex flex-col">
       {/* Top Edge Hairline Bar */}
-      <header className="min-h-13 shrink-0 border-b border-white/[0.08] bg-[#0D0D10] px-4 sm:px-8 pt-[env(safe-area-inset-top)] flex items-center justify-between">
+      <header className="min-h-13 shrink-0 border-b border-white/[0.08] bg-header px-4 sm:px-8 pt-[env(safe-area-inset-top)] flex items-center justify-between">
         <div className="flex items-center gap-2.5">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
@@ -29,11 +29,11 @@ export function LoginGate({ onAuthenticated }: LoginGateProps) {
             alt="Ira"
             className="h-6 w-6 rounded-md object-cover border border-white/10"
           />
-          <span className="font-mono text-xs font-medium tracking-[0.2em] uppercase text-[#F5F4F0]">
+          <span className="font-mono text-xs font-medium tracking-[0.2em] uppercase text-ink">
             Ira
           </span>
         </div>
-        <span className="font-mono text-[11px] text-[#8B8A84]">Owner Console</span>
+        <span className="font-mono text-[11px] text-ink-muted">Owner Console</span>
       </header>
 
       {/* Full-Viewport 50/50 Architectural Split */}
@@ -52,21 +52,21 @@ export function LoginGate({ onAuthenticated }: LoginGateProps) {
                 className="h-14 w-14 rounded-lg object-cover border border-white/10 shrink-0"
               />
               <div>
-                <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#E8925A]">
+                <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-accent">
                   Private Access
                 </p>
-                <p className="text-xs text-[#B4B2AC] mt-0.5">24/7 WhatsApp Command Center</p>
+                <p className="text-xs text-ink-secondary mt-0.5">24/7 WhatsApp Command Center</p>
               </div>
             </div>
 
             <div className="space-y-2">
-              <p className="hidden lg:block font-mono text-[11px] uppercase tracking-[0.18em] text-[#E8925A]">
+              <p className="hidden lg:block font-mono text-[11px] uppercase tracking-[0.18em] text-accent">
                 Private Access
               </p>
-              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#F5F4F0] leading-tight">
+              <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-ink leading-tight">
                 Sign in to Ira
               </h1>
-              <p className="text-sm text-[#B4B2AC] leading-relaxed">
+              <p className="text-sm text-ink-secondary leading-relaxed">
                 {step === "email"
                   ? "Enter your authorized owner email to receive a one-time 6-digit code."
                   : `Enter the 6-digit code sent to ${email}.`}
@@ -102,7 +102,7 @@ export function LoginGate({ onAuthenticated }: LoginGateProps) {
                 <div className="space-y-1.5">
                   <label
                     htmlFor="owner-email-input"
-                    className="block text-xs font-medium text-[#B4B2AC]"
+                    className="block text-xs font-medium text-ink-secondary"
                   >
                     Owner Email
                   </label>
@@ -114,14 +114,14 @@ export function LoginGate({ onAuthenticated }: LoginGateProps) {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="name@domain.com"
-                    className="w-full h-11 rounded-md bg-[#141417] border border-white/[0.12] px-3.5 text-base sm:text-sm text-[#F5F4F0] placeholder:text-[#8B8A84] focus:border-[#E8925A] transition-colors"
+                    className="w-full h-11 rounded-md bg-surface border border-white/[0.12] px-3.5 text-base sm:text-sm text-ink placeholder:text-ink-muted focus:border-accent transition-colors"
                   />
                 </div>
 
                 <button
                   type="submit"
                   disabled={loading || !email.trim()}
-                  className="w-full h-11 rounded-md bg-[#F5F4F0] hover:bg-[#E8925A] text-[#09090B] font-semibold text-sm px-4 flex items-center justify-center gap-2 transition-colors disabled:opacity-40 cursor-pointer"
+                  className="w-full h-11 rounded-md bg-ink hover:bg-accent text-canvas font-semibold text-sm px-4 flex items-center justify-center gap-2 transition-colors disabled:opacity-40 cursor-pointer"
                 >
                   <span>{loading ? "Sending code..." : "Send 6-digit login code"}</span>
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -136,7 +136,7 @@ export function LoginGate({ onAuthenticated }: LoginGateProps) {
                 className="space-y-4"
               >
                 <div className="space-y-2">
-                  <span className="block text-xs font-medium text-[#B4B2AC]">
+                  <span className="block text-xs font-medium text-ink-secondary">
                     6-digit verification code
                   </span>
                   <OtpCodeInput digits={digits} onChange={setDigits} />
@@ -145,7 +145,7 @@ export function LoginGate({ onAuthenticated }: LoginGateProps) {
                 <button
                   type="submit"
                   disabled={loading || code.length !== OTP_LENGTH}
-                  className="w-full h-11 rounded-md bg-[#F5F4F0] hover:bg-[#E8925A] text-[#09090B] font-semibold text-sm px-4 flex items-center justify-center gap-2 transition-colors disabled:opacity-40 cursor-pointer"
+                  className="w-full h-11 rounded-md bg-ink hover:bg-accent text-canvas font-semibold text-sm px-4 flex items-center justify-center gap-2 transition-colors disabled:opacity-40 cursor-pointer"
                 >
                   <span>{loading ? "Verifying..." : "Unlock Console"}</span>
                   <ArrowRight className="h-4 w-4" aria-hidden="true" />
@@ -157,14 +157,14 @@ export function LoginGate({ onAuthenticated }: LoginGateProps) {
                     setDigits(emptyOtpDigits());
                     backToEmail();
                   }}
-                  className="w-full text-xs text-[#B4B2AC] hover:text-white py-1 transition-colors cursor-pointer"
+                  className="w-full text-xs text-ink-secondary hover:text-white py-1 transition-colors cursor-pointer"
                 >
                   ← Change email or resend
                 </button>
               </form>
             )}
 
-            <div className="pt-4 border-t border-white/[0.08] font-mono text-[11px] text-[#8B8A84] flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <div className="pt-4 border-t border-white/[0.08] font-mono text-[11px] text-ink-muted flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
               <span>HttpOnly 30d session</span>
               <span>Strict email allowlist</span>
             </div>

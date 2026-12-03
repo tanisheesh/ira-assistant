@@ -21,13 +21,13 @@ export function ExpenseRow({ expense: e, onSettle, compact = false }: ExpenseRow
     >
       <div className="min-w-0">
         <div
-          className={`text-xs tabular-nums text-[#F5F4F0] truncate ${
+          className={`text-xs tabular-nums text-ink truncate ${
             compact ? "font-medium" : "font-semibold"
           }`}
         >
           ₹{e.amount.toLocaleString("en-IN")} · {e.personName}
         </div>
-        <div className="text-[11px] text-[#8B8A84] truncate">
+        <div className="text-[11px] text-ink-muted truncate">
           {compact ? e.description : `${e.description} (${e.direction.replace(/_/g, " ")})`}
         </div>
       </div>

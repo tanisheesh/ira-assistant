@@ -64,7 +64,7 @@ export function CommandCenter({ initialAuthenticated, initialEmail = null }: Com
   };
 
   return (
-    <div className="min-h-dvh bg-[#09090B] text-[#F5F4F0] flex flex-col lg:flex-row">
+    <div className="min-h-dvh bg-canvas text-ink flex flex-col lg:flex-row">
       <SidebarNav
         section={section}
         setSection={setSection}

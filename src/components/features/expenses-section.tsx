@@ -12,7 +12,7 @@ export function ExpensesSection({ expenses, onSettleExpense }: ExpensesSectionPr
   const openExpenses = expenses.filter((e) => e.status === "open");
   return (
     <section className="p-4 sm:p-5 space-y-3">
-      <h2 className="font-mono text-[11px] uppercase tracking-wider tabular-nums text-[#8B8A84]">
+      <h2 className="font-mono text-[11px] uppercase tracking-wider tabular-nums text-ink-muted">
         Open Splits &amp; Expenses ({openExpenses.length})
       </h2>
       {openExpenses.length === 0 ? (

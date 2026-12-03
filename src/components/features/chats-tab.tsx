@@ -86,10 +86,10 @@ export function ChatsTab({
   return (
     <div className="flex flex-col">
       {/* Top Toolbar */}
-      <div className="p-4 sm:px-6 border-b border-white/[0.08] bg-[#0B0B0E] space-y-2.5">
+      <div className="p-4 sm:px-6 border-b border-white/[0.08] bg-panel space-y-2.5">
         <div className="flex flex-col sm:flex-row gap-2.5">
-          <div className="flex-1 flex items-center gap-2 rounded-md bg-[#141417] border border-white/[0.1] focus-within:border-[#E8925A] focus-within:ring-1 focus-within:ring-[#E8925A]/25 px-3 py-1.5 transition-all">
-            <Search className="h-3.5 w-3.5 text-[#8B8A84] shrink-0" aria-hidden="true" />
+          <div className="flex-1 flex items-center gap-2 rounded-md bg-surface border border-white/[0.1] focus-within:border-accent focus-within:ring-1 focus-within:ring-accent/25 px-3 py-1.5 transition-all">
+            <Search className="h-3.5 w-3.5 text-ink-muted shrink-0" aria-hidden="true" />
             <label htmlFor="chats-search-input" className="sr-only">
               Search synced chats
             </label>
@@ -103,7 +103,7 @@ export function ChatsTab({
                 setChatLimit(35);
               }}
               placeholder="Search contacts, groups, or dossiers..."
-              className="flex-1 min-w-0 bg-transparent text-base sm:text-xs text-[#F5F4F0] placeholder:text-[#8B8A84] py-0.5 focus:outline-none"
+              className="flex-1 min-w-0 bg-transparent text-base sm:text-xs text-ink placeholder:text-ink-muted py-0.5 focus:outline-none"
             />
           </div>
 
@@ -125,8 +125,8 @@ export function ChatsTab({
                   }}
                   className={`h-9 sm:h-8 px-3 rounded-md text-xs font-medium cursor-pointer transition-colors whitespace-nowrap ${
                     chatTypeFilter === id
-                      ? "bg-[#F5F4F0] text-[#09090B]"
-                      : "text-[#8B8A84] hover:text-[#F5F4F0] border border-white/[0.08]"
+                      ? "bg-ink text-canvas"
+                      : "text-ink-muted hover:text-ink border border-white/[0.08]"
                   }`}
                 >
                   {label}
@@ -138,7 +138,7 @@ export function ChatsTab({
               type="button"
               disabled={contactsSyncing}
               onClick={onSyncContacts}
-              className="h-9 sm:h-8 px-3 rounded-md text-xs font-mono border border-[#E8925A]/35 bg-[#E8925A]/10 text-[#E8925A] hover:bg-[#E8925A]/20 flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-40 whitespace-nowrap shrink-0"
+              className="h-9 sm:h-8 px-3 rounded-md text-xs font-mono border border-accent/35 bg-accent/10 text-accent hover:bg-accent/20 flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-40 whitespace-nowrap shrink-0"
             >
               <RefreshCw
                 className={`h-3 w-3 shrink-0 ${contactsSyncing ? "animate-spin" : ""}`}
@@ -167,7 +167,7 @@ export function ChatsTab({
           filteredChats.slice(0, chatLimit).map((chat) => {
             const isExpanded = expandedChatId === chat.chatId;
             return (
-              <div key={chat.chatId} className={isExpanded ? "bg-[#0E0E11]" : ""}>
+              <div key={chat.chatId} className={isExpanded ? "bg-rail" : ""}>
                 <ChatRowSummary
                   chat={chat}
                   isExpanded={isExpanded}
@@ -200,7 +200,7 @@ export function ChatsTab({
           <button
             type="button"
             onClick={() => setChatLimit((n) => n + 40)}
-            className="w-full py-2 rounded-md border border-white/[0.08] bg-[#141417] hover:border-[#E8925A]/50 text-xs font-mono tabular-nums text-[#B4B2AC] cursor-pointer"
+            className="w-full py-2 rounded-md border border-white/[0.08] bg-surface hover:border-accent/50 text-xs font-mono tabular-nums text-ink-secondary cursor-pointer"
           >
             Load more ({filteredChats.length - chatLimit} remaining)
           </button>

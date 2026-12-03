@@ -28,26 +28,26 @@ function renderWhatsAppInline(line: string): React.ReactNode[] {
       parts.push(
         <code
           key={key++}
-          className="font-mono text-[11px] bg-white/[0.07] text-[#E8925A] px-1.5 py-0.5 rounded"
+          className="font-mono text-[11px] bg-white/[0.07] text-accent px-1.5 py-0.5 rounded"
         >
           {token.slice(1, -1)}
         </code>
       );
     } else if (token.startsWith("*") && token.endsWith("*")) {
       parts.push(
-        <strong key={key++} className="font-semibold text-[#F5F4F0]">
+        <strong key={key++} className="font-semibold text-ink">
           {token.slice(1, -1)}
         </strong>
       );
     } else if (token.startsWith("_") && token.endsWith("_")) {
       parts.push(
-        <em key={key++} className="italic text-[#B4B2AC]">
+        <em key={key++} className="italic text-ink-secondary">
           {token.slice(1, -1)}
         </em>
       );
     } else if (token.startsWith("~") && token.endsWith("~")) {
       parts.push(
-        <s key={key++} className="line-through text-[#8B8A84]">
+        <s key={key++} className="line-through text-ink-muted">
           {token.slice(1, -1)}
         </s>
       );
@@ -73,7 +73,7 @@ export function renderMessageBody(text: string): React.ReactNode {
           return (
             <div
               key={i}
-              className="mt-2 pt-1.5 border-t border-white/[0.08] text-[11px] font-mono text-[#E8925A]/90"
+              className="mt-2 pt-1.5 border-t border-white/[0.08] text-[11px] font-mono text-accent/90"
             >
               {line.replace(/^>\s*/, "")}
             </div>
@@ -83,7 +83,7 @@ export function renderMessageBody(text: string): React.ReactNode {
           return (
             <blockquote
               key={i}
-              className="pl-2.5 border-l-2 border-[#E8925A]/50 text-[#B4B2AC] text-xs"
+              className="pl-2.5 border-l-2 border-accent/50 text-ink-secondary text-xs"
             >
               {renderWhatsAppInline(line.replace(/^\s*>\s*/, ""))}
             </blockquote>

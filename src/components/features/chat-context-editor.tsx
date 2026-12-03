@@ -48,7 +48,7 @@ export function ChatContextEditor({
     <div className="px-4 sm:px-6 pb-5 pt-2.5 border-t border-white/[0.06] space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div className="flex items-center justify-between gap-2">
-          <span className="font-mono text-[10px] uppercase tracking-wider text-[#E8925A] whitespace-nowrap">
+          <span className="font-mono text-[10px] uppercase tracking-wider text-accent whitespace-nowrap">
             Ira Context &amp; Dossier
           </span>
           <button
@@ -56,7 +56,7 @@ export function ChatContextEditor({
             aria-label="Close chat details"
             title="Close (Esc)"
             onClick={onClose}
-            className="sm:hidden h-8 w-8 rounded-md border border-white/[0.1] text-[#8B8A84] hover:text-white hover:bg-white/[0.06] inline-flex items-center justify-center cursor-pointer shrink-0"
+            className="sm:hidden h-8 w-8 rounded-md border border-white/[0.1] text-ink-muted hover:text-white hover:bg-white/[0.06] inline-flex items-center justify-center cursor-pointer shrink-0"
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -66,7 +66,7 @@ export function ChatContextEditor({
           <button
             type="button"
             onClick={() => setShowMessagesPeek((v) => !v)}
-            className="h-9 sm:h-7 px-3 sm:px-2.5 rounded-md border border-white/[0.1] bg-[#141417] hover:bg-[#1C1C20] text-[11px] font-mono text-[#B4B2AC] hover:text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            className="h-9 sm:h-7 px-3 sm:px-2.5 rounded-md border border-white/[0.1] bg-surface hover:bg-surface-hover text-[11px] font-mono text-ink-secondary hover:text-white inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
           >
             <MessageSquare className="h-3 w-3 shrink-0" aria-hidden="true" />
             <span>{showMessagesPeek ? "Hide msgs" : `Peek msgs (${messages.length})`}</span>
@@ -83,7 +83,7 @@ export function ChatContextEditor({
             type="button"
             disabled={saving}
             onClick={() => void handleSave()}
-            className="h-9 sm:h-7 px-3.5 sm:px-3 rounded-md bg-[#F5F4F0] hover:bg-[#E8925A] text-[#09090B] text-xs font-semibold cursor-pointer transition-colors disabled:opacity-40 whitespace-nowrap"
+            className="h-9 sm:h-7 px-3.5 sm:px-3 rounded-md bg-ink hover:bg-accent text-canvas text-xs font-semibold cursor-pointer transition-colors disabled:opacity-40 whitespace-nowrap"
           >
             {saving ? "Saving..." : "Save"}
           </button>
@@ -92,7 +92,7 @@ export function ChatContextEditor({
             aria-label="Close chat details"
             title="Close (Esc)"
             onClick={onClose}
-            className="hidden sm:inline-flex h-7 w-7 rounded-md border border-white/[0.1] text-[#8B8A84] hover:text-white hover:bg-white/[0.06] items-center justify-center cursor-pointer shrink-0"
+            className="hidden sm:inline-flex h-7 w-7 rounded-md border border-white/[0.1] text-ink-muted hover:text-white hover:bg-white/[0.06] items-center justify-center cursor-pointer shrink-0"
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -103,7 +103,7 @@ export function ChatContextEditor({
         <div className="space-y-1.5">
           <label
             htmlFor={`rel-${chat.chatId}`}
-            className="block font-mono text-[10px] uppercase tracking-wider text-[#8B8A84]"
+            className="block font-mono text-[10px] uppercase tracking-wider text-ink-muted"
           >
             Relationship &amp; Pronoun Register
           </label>
@@ -113,14 +113,14 @@ export function ChatContextEditor({
             value={relationshipDraft}
             onChange={(e) => onChangeRelationship(e.target.value)}
             placeholder="e.g. Younger brother (use tu/chhote) or Senior founder (call Arjun Bhaiya)"
-            className="w-full h-10 sm:h-9 rounded-md bg-[#141417] border border-white/[0.1] px-3 text-base sm:text-xs text-[#F5F4F0] placeholder:text-[#8B8A84] focus:border-[#E8925A]"
+            className="w-full h-10 sm:h-9 rounded-md bg-surface border border-white/[0.1] px-3 text-base sm:text-xs text-ink placeholder:text-ink-muted focus:border-accent"
           />
         </div>
 
         <div className="space-y-1.5">
           <label
             htmlFor={`dossier-${chat.chatId}`}
-            className="block font-mono text-[10px] uppercase tracking-wider text-[#8B8A84]"
+            className="block font-mono text-[10px] uppercase tracking-wider text-ink-muted"
           >
             A-to-Z Chat Dossier
           </label>
@@ -130,7 +130,7 @@ export function ChatContextEditor({
             value={dossierDraft}
             onChange={(e) => onChangeDossier(e.target.value)}
             placeholder="Background context Ira remembers about this chat..."
-            className="w-full rounded-md bg-[#141417] border border-white/[0.1] p-2.5 text-base sm:text-xs text-[#F5F4F0] placeholder:text-[#8B8A84] leading-relaxed focus:border-[#E8925A]"
+            className="w-full rounded-md bg-surface border border-white/[0.1] p-2.5 text-base sm:text-xs text-ink placeholder:text-ink-muted leading-relaxed focus:border-accent"
           />
         </div>
       </div>

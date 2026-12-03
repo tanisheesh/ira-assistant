@@ -121,7 +121,7 @@ const STRUCTURED_DATA = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`dark ${wixMadefor.variable} ${dmMono.variable}`}>
-      <body className="min-h-screen bg-[#09090B] text-[#F5F4F0] font-sans antialiased selection:bg-[#E8925A]/25 selection:text-white">
+      <body className="min-h-screen bg-canvas text-ink font-sans antialiased selection:bg-accent/25 selection:text-white">
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(STRUCTURED_DATA) }}

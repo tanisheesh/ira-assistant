@@ -37,7 +37,7 @@ export function ThreadSkeleton() {
       {[62, 78, 48, 70].map((w, i) => (
         <div key={i} className={`flex ${i % 2 === 0 ? "justify-end" : "justify-start"}`}>
           <div
-            className="h-12 rounded-lg bg-[#141417] border border-white/[0.06] animate-pulse"
+            className="h-12 rounded-lg bg-surface border border-white/[0.06] animate-pulse"
             style={{ width: `${w}%` }}
           />
         </div>
@@ -60,13 +60,13 @@ const OwnerBubble = memo(function OwnerBubble({
     <div className="flex flex-col items-end gap-1">
       <div
         className={`max-w-[85%] sm:max-w-[75%] rounded-lg rounded-tr-sm border px-3.5 py-2.5 space-y-1 ${
-          failed ? "border-rose-500/40 bg-rose-500/[0.06]" : "border-[#E8925A]/25 bg-[#191614]"
+          failed ? "border-rose-500/40 bg-rose-500/[0.06]" : "border-accent/25 bg-[#191614]"
         }`}
       >
-        <p className="text-[13px] text-[#F5F4F0] leading-relaxed break-words whitespace-pre-wrap">
+        <p className="text-[13px] text-ink leading-relaxed break-words whitespace-pre-wrap">
           {cleanOwnerDisplayText(message.text)}
         </p>
-        <div className="text-right font-mono text-[10px] tabular-nums text-[#8B8A84]">
+        <div className="text-right font-mono text-[10px] tabular-nums text-ink-muted">
           {message.status === "pending" ? "sending · " : ""}
           {timeLabelOf(message.timestamp)}
         </div>
@@ -76,7 +76,7 @@ const OwnerBubble = memo(function OwnerBubble({
           type="button"
           onClick={() => onRetry(message.id)}
           disabled={retryDisabled}
-          className="inline-flex items-center gap-1 font-mono text-[10px] text-rose-200 hover:text-white rounded px-1.5 py-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#E8925A] cursor-pointer disabled:opacity-40"
+          className="inline-flex items-center gap-1 font-mono text-[10px] text-rose-200 hover:text-white rounded px-1.5 py-0.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent cursor-pointer disabled:opacity-40"
         >
           <RotateCcw className="h-3 w-3" aria-hidden="true" />
           Not delivered · Retry
@@ -90,11 +90,11 @@ const IraBubble = memo(function IraBubble({ message }: { message: IraChatMessage
   return (
     <div className="flex items-start gap-2.5">
       <IraAvatar />
-      <div className="max-w-[88%] sm:max-w-[80%] rounded-lg rounded-tl-sm border border-white/[0.08] bg-[#141417] px-3.5 py-2.5 space-y-1.5 min-w-0">
-        <div className="text-[13px] text-[#F5F4F0]">
+      <div className="max-w-[88%] sm:max-w-[80%] rounded-lg rounded-tl-sm border border-white/[0.08] bg-surface px-3.5 py-2.5 space-y-1.5 min-w-0">
+        <div className="text-[13px] text-ink">
           {renderMessageBody(stripInternalAssistantFooter(message.text))}
         </div>
-        <div className="flex items-center justify-between gap-3 font-mono text-[10px] tabular-nums text-[#8B8A84]">
+        <div className="flex items-center justify-between gap-3 font-mono text-[10px] tabular-nums text-ink-muted">
           <span>Ira</span>
           <span>
             {message.latencyMs ? `${message.latencyMs}ms · ` : ""}
@@ -130,12 +130,12 @@ export function ThinkingBubble() {
   return (
     <div className="flex items-start gap-2.5" role="status" aria-label="Ira is typing">
       <IraAvatar />
-      <div className="rounded-lg rounded-tl-sm border border-white/[0.08] bg-[#141417] px-3.5 py-3 flex items-center gap-1">
+      <div className="rounded-lg rounded-tl-sm border border-white/[0.08] bg-surface px-3.5 py-3 flex items-center gap-1">
         {[0, 150, 300].map((delay) => (
           <span
             key={delay}
             aria-hidden="true"
-            className="h-1.5 w-1.5 rounded-full bg-[#E8925A] animate-pulse"
+            className="h-1.5 w-1.5 rounded-full bg-accent animate-pulse"
             style={{ animationDelay: `${delay}ms` }}
           />
         ))}

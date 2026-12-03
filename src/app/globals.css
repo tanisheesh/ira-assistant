@@ -5,6 +5,8 @@
   --bg-rail: #0e0e11;
   --bg-surface: #141417;
   --bg-surface-hover: #1c1c20;
+  --bg-panel: #0b0b0e;
+  --bg-header: #0d0d10;
   --border-hairline: rgba(255, 255, 255, 0.08);
   --border-strong: rgba(255, 255, 255, 0.16);
   --ink-primary: #f5f4f0;
@@ -21,6 +23,18 @@
 @theme inline {
   --font-sans: var(--font-wix), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: var(--font-dm-mono), ui-monospace, SFMono-Regular, monospace;
+
+  /* Palette tokens as Tailwind colors: bg-canvas, text-ink-muted, border-accent/30, ... */
+  --color-canvas: var(--bg-canvas);
+  --color-rail: var(--bg-rail);
+  --color-panel: var(--bg-panel);
+  --color-header: var(--bg-header);
+  --color-surface: var(--bg-surface);
+  --color-surface-hover: var(--bg-surface-hover);
+  --color-ink: var(--ink-primary);
+  --color-ink-secondary: var(--ink-secondary);
+  --color-ink-muted: var(--ink-muted);
+  --color-accent: var(--accent);
 }
 
 * {

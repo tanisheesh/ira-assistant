@@ -21,7 +21,7 @@ export function LoginHeroPanel() {
         </div>
       </div>
 
-      <div className="border-t border-white/[0.08] bg-[#0B0B0D]/90 px-8 py-4 flex items-center justify-between font-mono text-[11px] text-[#8B8A84]">
+      <div className="border-t border-white/[0.08] bg-[#0B0B0D]/90 px-8 py-4 flex items-center justify-between font-mono text-[11px] text-ink-muted">
         <span>Claude Haiku 4.5 + Groq</span>
         <span>Whisper Voice &amp; Vision</span>
         <span>6-Layer Anti-Ban</span>

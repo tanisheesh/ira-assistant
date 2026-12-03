@@ -34,15 +34,15 @@ export function SetupControlsSection({
 
   return (
     <section className="p-4 sm:p-6 space-y-4">
-      <h2 className="font-mono text-[11px] uppercase tracking-wider text-[#8B8A84]">
+      <h2 className="font-mono text-[11px] uppercase tracking-wider text-ink-muted">
         Controls &amp; Automations
       </h2>
 
       {/* Assistant Kill Switch */}
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <div className="text-sm font-medium text-[#F5F4F0]">Assistant Status</div>
-          <p className="text-xs text-[#8B8A84] mt-0.5">
+          <div className="text-sm font-medium text-ink">Assistant Status</div>
+          <p className="text-xs text-ink-muted mt-0.5">
             {isPaused
               ? "Paused — Ira ignores all incoming triggers until resumed."
               : "Active — Ira responds to your triggers across WhatsApp."}
@@ -72,8 +72,8 @@ export function SetupControlsSection({
       {/* Focus Mode */}
       <div className="flex items-center justify-between gap-3 pt-3 border-t border-white/[0.06]">
         <div className="min-w-0">
-          <div className="text-sm font-medium text-[#F5F4F0]">Focus / Exam Mode</div>
-          <p className="text-xs text-[#8B8A84] mt-0.5">
+          <div className="text-sm font-medium text-ink">Focus / Exam Mode</div>
+          <p className="text-xs text-ink-muted mt-0.5">
             Silently collects urgent DMs &amp; @mentions while you focus.
           </p>
         </div>
@@ -82,8 +82,8 @@ export function SetupControlsSection({
           onClick={() => void onToggleFocus()}
           className={`h-9 sm:h-8 px-3 rounded-md text-xs font-semibold transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
             data?.focusMode?.active
-              ? "bg-[#E8925A] text-[#09090B]"
-              : "bg-[#141417] border border-white/[0.1] text-[#F5F4F0] hover:bg-[#1C1C20]"
+              ? "bg-accent text-canvas"
+              : "bg-surface border border-white/[0.1] text-ink hover:bg-surface-hover"
           }`}
         >
           {data?.focusMode?.active ? "ON · 2h" : "Turn ON"}
@@ -94,8 +94,8 @@ export function SetupControlsSection({
       <div className="space-y-2.5 pt-3 border-t border-white/[0.06]">
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <div className="text-sm font-medium text-[#F5F4F0]">Daily Morning Brief</div>
-            <p className="text-xs tabular-nums text-[#8B8A84] mt-0.5">
+            <div className="text-sm font-medium text-ink">Daily Morning Brief</div>
+            <p className="text-xs tabular-nums text-ink-muted mt-0.5">
               Auto-sent to Self-Chat at {currentBriefTime} IST
             </p>
           </div>
@@ -105,21 +105,21 @@ export function SetupControlsSection({
             className={`h-9 sm:h-8 px-3 rounded-md text-xs font-semibold transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
               (data?.morningBrief?.enabled ?? true)
                 ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
-                : "bg-[#141417] border border-white/[0.1] text-[#8B8A84]"
+                : "bg-surface border border-white/[0.1] text-ink-muted"
             }`}
           >
             {(data?.morningBrief?.enabled ?? true) ? "Enabled" : "Off"}
           </button>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          <label htmlFor="morning-brief-time" className="font-mono text-[11px] text-[#8B8A84]">
+          <label htmlFor="morning-brief-time" className="font-mono text-[11px] text-ink-muted">
             Time (IST):
           </label>
-          <div className="relative h-9 sm:h-8 min-w-[116px] rounded-md bg-[#141417] border border-white/[0.1] focus-within:border-[#E8925A] px-2.5 flex items-center justify-between gap-2">
-            <span aria-hidden="true" className="text-xs font-mono tabular-nums text-[#F5F4F0]">
+          <div className="relative h-9 sm:h-8 min-w-[116px] rounded-md bg-surface border border-white/[0.1] focus-within:border-accent px-2.5 flex items-center justify-between gap-2">
+            <span aria-hidden="true" className="text-xs font-mono tabular-nums text-ink">
               {effectiveBriefTime}
             </span>
-            <Clock className="h-3.5 w-3.5 text-[#E8925A] shrink-0" aria-hidden="true" />
+            <Clock className="h-3.5 w-3.5 text-accent shrink-0" aria-hidden="true" />
             <input
               id="morning-brief-time"
               data-no-focus-ring="true"
@@ -142,7 +142,7 @@ export function SetupControlsSection({
                   setBriefTimeDraft(null);
                 }
               }}
-              className="h-9 sm:h-8 px-3 rounded-md bg-[#F5F4F0] hover:bg-[#E8925A] text-[#09090B] text-xs font-semibold cursor-pointer"
+              className="h-9 sm:h-8 px-3 rounded-md bg-ink hover:bg-accent text-canvas text-xs font-semibold cursor-pointer"
             >
               Save
             </button>
@@ -152,7 +152,7 @@ export function SetupControlsSection({
 
       <PushNotificationsCard onNotify={onNotify} />
 
-      <p className="font-mono text-[10px] text-[#8B8A84] pt-2 leading-relaxed">
+      <p className="font-mono text-[10px] text-ink-muted pt-2 leading-relaxed">
         Whisper Voice · Vision · Follow-Up Radar · GitHub PRs{" "}
         {data?.config?.githubConfigured ? "ON" : "—"}
       </p>

@@ -58,7 +58,7 @@ export function OtpCodeInput({ digits, onChange }: OtpCodeInputProps) {
             focusBox(update.focusIndex);
           }}
           onKeyDown={(e) => handleKeyDown(idx, e)}
-          className="h-12 w-full rounded-md bg-[#141417] border border-white/[0.14] text-center font-mono text-base sm:text-lg font-medium text-[#E8925A] focus:border-[#E8925A] transition-colors"
+          className="h-12 w-full rounded-md bg-surface border border-white/[0.14] text-center font-mono text-base sm:text-lg font-medium text-accent focus:border-accent transition-colors"
         />
       ))}
     </div>

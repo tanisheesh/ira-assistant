@@ -5,7 +5,7 @@ export function SetupAntiBanSection({ data }: { data: DashboardState | null }) {
   return (
     <section className="p-4 sm:p-6 space-y-3">
       <div className="flex items-center justify-between gap-2 flex-wrap">
-        <h2 className="font-mono text-[11px] uppercase tracking-wider text-[#8B8A84]">
+        <h2 className="font-mono text-[11px] uppercase tracking-wider text-ink-muted">
           6-Layer Anti-Ban Shield
         </h2>
         <span className="font-mono text-[11px] tabular-nums text-emerald-400">
@@ -31,8 +31,8 @@ export function SetupAntiBanSection({ data }: { data: DashboardState | null }) {
             key={k}
             className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1"
           >
-            <span className="text-[#B4B2AC]">{k}</span>
-            <span className="font-mono text-[11px] text-[#8B8A84] break-all">{v}</span>
+            <span className="text-ink-secondary">{k}</span>
+            <span className="font-mono text-[11px] text-ink-muted break-all">{v}</span>
           </div>
         ))}
       </div>
