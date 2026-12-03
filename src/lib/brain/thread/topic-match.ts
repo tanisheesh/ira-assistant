@@ -1,6 +1,7 @@
 import { ChatHistoryEntry } from "../../types";
 import { isBareWakeText } from "../quality-guard";
 import { stripAssistantSignature } from "./thread-format";
+import { escapeRegExp } from "../../regex";
 
 /** Words that never identify a topic (Hinglish + English filler + nudge verbs). */
 const TOPIC_STOPWORDS = new Set(
@@ -37,7 +38,7 @@ export function extractTopicTokens(command: string): string[] {
 }
 
 function tokenMatcher(token: string): RegExp {
-  const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const escaped = escapeRegExp(token);
   // Short tokens must match a whole word ("goa" ≠ "goal"); longer ones allow light inflection.
   return token.length < 4
     ? new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}($|[^\\p{L}\\p{N}])`, "iu")

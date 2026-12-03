@@ -8,10 +8,10 @@ import {
   readJsonSafely,
   ServerHistoryEntry,
 } from "@/lib/ira-chat-merge";
+import { WEB_CONSOLE_CHAT_ID } from "@/lib/web-console";
 
 export type { IraChatMessage } from "@/lib/ira-chat-merge";
 
-const WEB_CONSOLE_CHAT_ID = "web_console@local";
 const HISTORY_POLL_MS = 4_000;
 
 export type IraChatStatus = "loading" | "ready" | "error";

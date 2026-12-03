@@ -1,7 +1,7 @@
 "use client";
 
 import { AlertTriangle, Radio } from "lucide-react";
-import { DashboardState } from "./dashboard-types";
+import { DashboardState } from "@/lib/dashboard-state";
 
 type ReceiveHealth = NonNullable<DashboardState["workerStatus"]["receiveHealth"]>;
 
@@ -26,11 +26,11 @@ function ReceiveHealthRow({ health, heartbeat }: { health?: ReceiveHealth; heart
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums">
-        <span className="inline-flex items-center gap-1.5 text-[#B4B2AC]">
+        <span className="inline-flex items-center gap-1.5 text-ink-secondary">
           <Radio className="w-3 h-3" aria-hidden="true" />
           Last Received
         </span>
-        <span className="text-[#F5F4F0] truncate">
+        <span className="text-ink truncate">
           {formatAgo(health.lastDecodedAt, heartbeat ? Date.parse(heartbeat) : NaN)} ·{" "}
           {health.decodedLastHour}/h
           {health.stubsLastHour > 0 ? ` · ${health.stubsLastHour} failed` : ""}
@@ -66,10 +66,10 @@ export function SystemPulse({
   return (
     <section className="p-4 sm:p-5 space-y-4">
       <div className="flex items-center justify-between gap-2 flex-wrap">
-        <h2 className="font-mono text-[11px] uppercase tracking-wider text-[#8B8A84] shrink-0">
+        <h2 className="font-mono text-[11px] uppercase tracking-wider text-ink-muted shrink-0">
           System Pulse
         </h2>
-        <span className="font-mono text-[10px] text-[#E8925A] truncate max-w-full">
+        <span className="font-mono text-[10px] text-accent truncate max-w-full">
           {data?.config?.groqModel || "claude-haiku-4.5"}
         </span>
       </div>
@@ -81,24 +81,22 @@ export function SystemPulse({
           ["Memories", String(data?.memories?.length || 0)],
         ].map(([label, val]) => (
           <div key={label} className="px-2.5 sm:px-3 py-2.5 min-w-0">
-            <div className="font-mono text-[10px] text-[#8B8A84] truncate">{label}</div>
-            <div className="text-sm font-semibold tabular-nums text-[#F5F4F0] mt-0.5 truncate">
-              {val}
-            </div>
+            <div className="font-mono text-[10px] text-ink-muted truncate">{label}</div>
+            <div className="text-sm font-semibold tabular-nums text-ink mt-0.5 truncate">{val}</div>
           </div>
         ))}
       </div>
 
       <div className="space-y-1.5">
         <div className="flex items-center justify-between text-[11px] font-mono tabular-nums">
-          <span className="text-[#B4B2AC]">Paid AI Today</span>
-          <span className="text-[#F5F4F0]">
+          <span className="text-ink-secondary">Paid AI Today</span>
+          <span className="text-ink">
             {paidUsed} / {paidLimit}
           </span>
         </div>
         <div className="h-1 w-full rounded-full bg-white/[0.08] overflow-hidden">
           <div
-            className="h-full rounded-full bg-[#E8925A] transition-all"
+            className="h-full rounded-full bg-accent transition-all"
             style={{ width: `${paidPct}%` }}
           />
         </div>
@@ -106,7 +104,7 @@ export function SystemPulse({
 
       <div className="space-y-1.5">
         <div className="flex items-center justify-between text-[11px] font-mono tabular-nums">
-          <span className="text-[#B4B2AC]">Anti-Ban Daily</span>
+          <span className="text-ink-secondary">Anti-Ban Daily</span>
           <span className="text-emerald-400">
             {daySent} / {dayMax} · {data?.antiBan?.sentLastMinute ?? 0}/
             {data?.antiBan?.maxPerMinute ?? 5}m

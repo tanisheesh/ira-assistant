@@ -4,6 +4,7 @@ import { transcribeAudioWithGroqWhisper } from "../lib/ai-client";
 import { logger as appLogger } from "../lib/logger";
 import { getAssistantName, normalizeJid } from "../lib/mentions";
 import { ExtractedMessageDetails } from "./message-extractor";
+import { escapeRegExp } from "../lib/regex";
 
 const MAX_MEDIA_BYTES = 12 * 1024 * 1024;
 
@@ -74,7 +75,7 @@ export async function extractLiveMediaAttachments(params: {
   let imageBase64: string | undefined;
   let imageMimeType: string | undefined;
   let imageSource: "own" | "quoted" | undefined;
-  const escapedName = getAssistantName().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const escapedName = escapeRegExp(getAssistantName());
   const wakeRx = new RegExp(`\\b${escapedName}\\b`, "i");
 
   if (details.hasAudio) {

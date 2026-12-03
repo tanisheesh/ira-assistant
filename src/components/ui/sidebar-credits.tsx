@@ -12,13 +12,13 @@ export function SidebarCredits({ className = "" }: { className?: string }) {
   const currentYear = new Date().getFullYear();
 
   return (
-    <div className={`space-y-1 text-[10px] text-[#8B8A84] ${className}`.trim()}>
+    <div className={`space-y-1 text-[10px] text-ink-muted ${className}`.trim()}>
       <a
         href="/api/health"
         target="_blank"
         rel="noopener noreferrer"
         aria-live="polite"
-        className="inline-flex items-center gap-1.5 font-mono text-[#B4B2AC] transition-colors hover:text-white rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E8925A]"
+        className="inline-flex items-center gap-1.5 font-mono text-ink-secondary transition-colors hover:text-white rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
       >
         <span aria-hidden="true" className={`inline-block h-1.5 w-1.5 rounded-full ${dotClass}`} />
         <span>{label}</span>
@@ -29,7 +29,7 @@ export function SidebarCredits({ className = "" }: { className?: string }) {
           href="https://tanisheesh.in"
           target="_blank"
           rel="noopener noreferrer"
-          className="font-medium text-[#F5F4F0] underline-offset-4 transition-colors hover:text-[#E8925A] hover:underline"
+          className="font-medium text-ink underline-offset-4 transition-colors hover:text-accent hover:underline"
         >
           Tanish Poddar
         </a>{" "}

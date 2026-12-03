@@ -142,84 +142,76 @@ function scanKeys(args: string[]): [string, string[]] {
   return ["0", keys];
 }
 
+type CommandHandler = (args: string[]) => unknown;
+
+/** Supported Redis commands (same reply shapes as Upstash REST). */
+const COMMANDS: Record<string, CommandHandler> = {
+  PING: () => "PONG",
+  GET: ([key]) => getString(key),
+  SET: ([key, value, ...opts]) => {
+    const upper = opts.map((o) => o.toUpperCase());
+    const exIdx = upper.indexOf("EX");
+    const ex = exIdx !== -1 ? Number(opts[exIdx + 1]) : undefined;
+    if (upper.includes("NX") && getEntry(key)) return null;
+    setString(key, value, ex);
+    return "OK";
+  },
+  DEL: (keys) => {
+    let removed = 0;
+    for (const key of keys) if (getEntry(key) && db.delete(key)) removed++;
+    return removed;
+  },
+  MGET: (keys) => keys.map((key) => getString(key)),
+  EXPIRE: ([key, seconds]) => {
+    const entry = getEntry(key);
+    if (!entry) return 0;
+    entry.expiresAt = Date.now() + Number(seconds) * 1000;
+    return 1;
+  },
+  INCR: ([key]) => {
+    const current = Number(getString(key) || 0) + 1;
+    const entry = getEntry(key);
+    db.set(key, { data: { kind: "string", value: String(current) }, expiresAt: entry?.expiresAt });
+    return current;
+  },
+  HGET: ([key, field]) => getHash(key)?.get(field) ?? null,
+  HMGET: ([key, ...fields]) => {
+    const hash = getHash(key);
+    return fields.map((f) => hash?.get(f) ?? null);
+  },
+  HSET: ([key, ...pairs]) => {
+    const hash = getHash(key, true);
+    if (!hash) throw new Error(`Memory backend: ${key} holds a non-hash value`);
+    let added = 0;
+    for (let i = 0; i + 1 < pairs.length; i += 2) {
+      if (!hash.has(pairs[i])) added++;
+      hash.set(pairs[i], pairs[i + 1]);
+    }
+    return added;
+  },
+  HDEL: ([key, ...fields]) => {
+    const hash = getHash(key);
+    let removed = 0;
+    for (const f of fields) if (hash?.delete(f)) removed++;
+    return removed;
+  },
+  HGETALL: ([key]) => {
+    const out: string[] = [];
+    for (const [k, v] of getHash(key)?.entries() || []) out.push(k, v);
+    return out;
+  },
+  HLEN: ([key]) => getHash(key)?.size ?? 0,
+  SCAN: (args) => scanKeys(args.slice(1)),
+  EVAL: (args) => runEval(args),
+};
+
 /** Executes one Redis command against the in-memory store (same reply shapes as Upstash REST). */
 export function execMemoryCommand(command: (string | number)[]): unknown {
   const [rawName, ...rawArgs] = command;
   const name = String(rawName).toUpperCase();
-  const args = rawArgs.map(String);
-
-  switch (name) {
-    case "PING":
-      return "PONG";
-    case "GET":
-      return getString(args[0]);
-    case "SET": {
-      const [key, value, ...opts] = args;
-      const upper = opts.map((o) => o.toUpperCase());
-      const exIdx = upper.indexOf("EX");
-      const ex = exIdx !== -1 ? Number(opts[exIdx + 1]) : undefined;
-      if (upper.includes("NX") && getEntry(key)) return null;
-      setString(key, value, ex);
-      return "OK";
-    }
-    case "DEL": {
-      let removed = 0;
-      for (const key of args) if (getEntry(key) && db.delete(key)) removed++;
-      return removed;
-    }
-    case "MGET":
-      return args.map((key) => getString(key));
-    case "EXPIRE": {
-      const entry = getEntry(args[0]);
-      if (!entry) return 0;
-      entry.expiresAt = Date.now() + Number(args[1]) * 1000;
-      return 1;
-    }
-    case "INCR": {
-      const current = Number(getString(args[0]) || 0) + 1;
-      const entry = getEntry(args[0]);
-      db.set(args[0], {
-        data: { kind: "string", value: String(current) },
-        expiresAt: entry?.expiresAt,
-      });
-      return current;
-    }
-    case "HGET":
-      return getHash(args[0])?.get(args[1]) ?? null;
-    case "HMGET": {
-      const hash = getHash(args[0]);
-      return args.slice(1).map((f) => hash?.get(f) ?? null);
-    }
-    case "HSET": {
-      const hash = getHash(args[0], true)!;
-      let added = 0;
-      for (let i = 1; i + 1 < args.length; i += 2) {
-        if (!hash.has(args[i])) added++;
-        hash.set(args[i], args[i + 1]);
-      }
-      return added;
-    }
-    case "HDEL": {
-      const hash = getHash(args[0]);
-      let removed = 0;
-      for (const f of args.slice(1)) if (hash?.delete(f)) removed++;
-      return removed;
-    }
-    case "HGETALL": {
-      const hash = getHash(args[0]);
-      const out: string[] = [];
-      for (const [k, v] of hash?.entries() || []) out.push(k, v);
-      return out;
-    }
-    case "HLEN":
-      return getHash(args[0])?.size ?? 0;
-    case "SCAN":
-      return scanKeys(args.slice(1));
-    case "EVAL":
-      return runEval(args);
-    default:
-      throw new Error(`Memory backend: unsupported command ${name}`);
-  }
+  const handler = Object.hasOwn(COMMANDS, name) ? COMMANDS[name] : undefined;
+  if (!handler) throw new Error(`Memory backend: unsupported command ${name}`);
+  return handler(rawArgs.map(String));
 }
 
 /** Test helper: wipes the in-memory store between test cases. */

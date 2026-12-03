@@ -7,8 +7,26 @@ import {
 import { getAiRequestTimeoutMs } from "./ai/deadline";
 import { clampOutputTokens } from "./ai/tokens";
 import { analyzeImageWithVision, transcribeAudioWithGroqWhisper } from "./ai/multimodal";
+import { parseJsonResilient, stripThinkBlocks } from "./ai/json-parse";
+import {
+  getGeminiModelChain,
+  getGroqModelChain,
+  getOpenRouterModelChain,
+  isGeminiConfigured,
+  isOpenRouterConfigured,
+  PROVIDER_COOLDOWN_MS,
+  providerCooldown,
+} from "./ai/providers";
 import { logger } from "./logger";
 
+export {
+  getFastModelName,
+  getPrimaryModelName,
+  isAIConfigured,
+  isGeminiConfigured,
+  isGroqConfigured,
+  isOpenRouterConfigured,
+} from "./ai/providers";
 export {
   analyzeImageWithVision,
   getDailyPaidCallLimit,
@@ -30,109 +48,10 @@ export interface AICallOptions {
   maxTokens?: number;
 }
 
-const PROVIDER_COOLDOWN_MS = 15 * 60_000;
-let geminiCooldownUntil = 0;
-let openRouterCooldownUntil = 0;
-
-export function isOpenRouterConfigured(): boolean {
-  const key = process.env.OPENROUTER_API_KEY;
-  return Boolean(key && key.trim().length > 10 && !key.includes("your_"));
-}
-
-export function isGeminiConfigured(): boolean {
-  const key = process.env.GEMINI_API_KEY;
-  return Boolean(key && key.trim().length > 10 && !key.includes("your_"));
-}
-
-export function isGroqConfigured(): boolean {
-  const key = process.env.GROQ_API_KEY || process.env.AI_API_KEY;
-  return Boolean(key && !key.includes("your_groq_api_key"));
-}
-
-export function isAIConfigured(): boolean {
-  return isOpenRouterConfigured() || isGeminiConfigured() || isGroqConfigured();
-}
-
-export function getPrimaryModelName(): string {
-  if (isOpenRouterConfigured() && Date.now() >= openRouterCooldownUntil) {
-    return process.env.OPENROUTER_CHAT_MODEL || "anthropic/claude-haiku-4.5";
-  }
-  if (isGeminiConfigured() && Date.now() >= geminiCooldownUntil) {
-    return process.env.GEMINI_MODEL || "gemini-3.8-flash";
-  }
-  return process.env.GROQ_CHAT_MODEL || "openai/gpt-oss-120b";
-}
-
-export function getFastModelName(): string {
-  return process.env.GROQ_FAST_MODEL || "openai/gpt-oss-20b";
-}
-
-function getOpenRouterModelChain(): string[] {
-  const configured = process.env.OPENROUTER_CHAT_MODEL || "anthropic/claude-haiku-4.5";
-  return Array.from(
-    new Set([configured, "anthropic/claude-haiku-4.5", "anthropic/claude-haiku-5.5"])
-  );
-}
-
-function getGeminiModelChain(): string[] {
-  const configured = process.env.GEMINI_MODEL || "gemini-3.8-flash";
-  return Array.from(
-    new Set([configured, "gemini-3.8-flash", "gemini-2.5-flash", "gemini-flash-latest"])
-  );
-}
-
-function getGroqModelChain(mode: "primary" | "fast" | "chat"): string[] {
-  const primary = process.env.GROQ_MODEL || "openai/gpt-oss-120b";
-  const fast = getFastModelName();
-  const chat = process.env.GROQ_CHAT_MODEL || "openai/gpt-oss-120b";
-
-  if (mode === "fast") {
-    return Array.from(new Set([fast, "openai/gpt-oss-20b", primary]));
-  }
-  if (mode === "chat") {
-    return Array.from(
-      new Set([chat, "openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"])
-    );
-  }
-  return Array.from(
-    new Set([primary, "openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"])
-  );
-}
-
-function stripThinkBlocks(raw: string): string {
-  return raw.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
-}
-
-function parseJsonResilient<T>(raw: string): T | null {
-  const noThink = stripThinkBlocks(raw);
-  try {
-    return JSON.parse(noThink) as T;
-  } catch {
-    const cleaned = noThink
-      .replace(/^```(?:json)?\s*/i, "")
-      .replace(/\s*```$/i, "")
-      .trim();
-    try {
-      return JSON.parse(cleaned) as T;
-    } catch {
-      const start = cleaned.indexOf("{");
-      const end = cleaned.lastIndexOf("}");
-      if (start !== -1 && end > start) {
-        try {
-          return JSON.parse(cleaned.slice(start, end + 1)) as T;
-        } catch {
-          return null;
-        }
-      }
-      return null;
-    }
-  }
-}
-
 async function callOpenRouterRaw(
   options: AICallOptions
 ): Promise<{ text: string; modelUsed: string } | null> {
-  if (!isOpenRouterConfigured() || Date.now() < openRouterCooldownUntil) return null;
+  if (!isOpenRouterConfigured() || Date.now() < providerCooldown.openRouterUntil) return null;
   const apiKey = process.env.OPENROUTER_API_KEY!.trim();
   for (const model of getOpenRouterModelChain()) {
     if (getAiRequestTimeoutMs(14_000) === null) break;
@@ -163,7 +82,7 @@ async function callOpenRouterRaw(
       });
 
       if (res.status === 402 || res.status === 403) {
-        openRouterCooldownUntil = Date.now() + PROVIDER_COOLDOWN_MS;
+        providerCooldown.openRouterUntil = Date.now() + PROVIDER_COOLDOWN_MS;
         logger.warn("IraAI", "OpenRouter credit limit hit; pausing 15m", { status: res.status });
         return null;
       }
@@ -190,7 +109,7 @@ async function callGeminiRaw(
   options: AICallOptions,
   jsonMode: boolean
 ): Promise<{ text: string; modelUsed: string } | null> {
-  if (!isGeminiConfigured() || Date.now() < geminiCooldownUntil) return null;
+  if (!isGeminiConfigured() || Date.now() < providerCooldown.geminiUntil) return null;
   const apiKey = process.env.GEMINI_API_KEY!.trim();
   const systemText = options.messages
     .filter((m) => m.role === "system")
@@ -235,7 +154,7 @@ async function callGeminiRaw(
       );
 
       if (res.status === 402 || res.status === 403) {
-        geminiCooldownUntil = Date.now() + PROVIDER_COOLDOWN_MS;
+        providerCooldown.geminiUntil = Date.now() + PROVIDER_COOLDOWN_MS;
         logger.warn("IraAI", "Gemini credits depleted; pausing 15m", { status: res.status });
         return null;
       }

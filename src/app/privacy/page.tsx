@@ -24,31 +24,31 @@ const BREADCRUMB_JSON_LD = {
 
 export default function PrivacyPage() {
   return (
-    <div className="min-h-screen flex flex-col bg-[#09090B] text-[#F5F4F0]">
+    <div className="min-h-screen flex flex-col bg-canvas text-ink">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(BREADCRUMB_JSON_LD) }}
       />
-      <main className="mx-auto w-full max-w-3xl flex-1 px-4 sm:px-6 py-8 sm:py-12 text-sm leading-7 text-[#B4B2AC]">
+      <main className="mx-auto w-full max-w-3xl flex-1 px-4 sm:px-6 py-8 sm:py-12 text-sm leading-7 text-ink-secondary">
         <nav aria-label="Breadcrumb" className="mb-6 flex items-center gap-2 font-mono text-xs">
-          <Link href="/" className="text-[#E8925A] underline-offset-4 hover:underline">
+          <Link href="/" className="text-accent underline-offset-4 hover:underline">
             Home
           </Link>
           <span aria-hidden="true" className="text-white/25">
             /
           </span>
-          <span className="text-[#8B8A84]">Privacy Policy</span>
+          <span className="text-ink-muted">Privacy Policy</span>
         </nav>
 
-        <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-[#F5F4F0]">
+        <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-ink">
           Privacy Policy
         </h1>
-        <p className="mt-2 font-mono text-xs text-[#8B8A84] break-words">
+        <p className="mt-2 font-mono text-xs text-ink-muted break-words">
           Last updated: 2026-12-03 · Applies to Ira (https://ira.tanisheesh.in)
         </p>
 
         <section className="mt-8 space-y-3">
-          <h2 className="text-lg font-semibold text-[#F5F4F0]">1. Information We Process</h2>
+          <h2 className="text-lg font-semibold text-ink">1. Information We Process</h2>
           <p>
             Ira is a strictly single-owner, private WhatsApp AI assistant operated exclusively by
             its allowlisted owner. The Command Center does not accept public account registrations.
@@ -74,7 +74,7 @@ export default function PrivacyPage() {
         </section>
 
         <section className="mt-8 space-y-3">
-          <h2 className="text-lg font-semibold text-[#F5F4F0]">
+          <h2 className="text-lg font-semibold text-ink">
             2. Hosting &amp; Third-Party Processors
           </h2>
           <p>
@@ -91,20 +91,20 @@ export default function PrivacyPage() {
         </section>
 
         <section className="mt-8 space-y-3">
-          <h2 className="text-lg font-semibold text-[#F5F4F0]">3. Cookies &amp; Local Storage</h2>
+          <h2 className="text-lg font-semibold text-ink">3. Cookies &amp; Local Storage</h2>
           <p>
             Ira sets a single essential, HMAC-SHA256 signed{" "}
-            <code className="font-mono text-[#F5F4F0]">HttpOnly</code>,{" "}
-            <code className="font-mono text-[#F5F4F0]">Secure</code>,{" "}
-            <code className="font-mono text-[#F5F4F0]">SameSite=Lax</code> session cookie (30-day
-            TTL) strictly to authenticate the allowlisted owner inside the Command Center. Signing
-            out revokes that session on the server. No advertising, analytics, or cross-site
-            tracking cookies are used.
+            <code className="font-mono text-ink">HttpOnly</code>,{" "}
+            <code className="font-mono text-ink">Secure</code>,{" "}
+            <code className="font-mono text-ink">SameSite=Lax</code> session cookie (30-day TTL)
+            strictly to authenticate the allowlisted owner inside the Command Center. Signing out
+            revokes that session on the server. No advertising, analytics, or cross-site tracking
+            cookies are used.
           </p>
         </section>
 
         <section className="mt-8 space-y-3">
-          <h2 className="text-lg font-semibold text-[#F5F4F0]">4. Data Retention &amp; Contact</h2>
+          <h2 className="text-lg font-semibold text-ink">4. Data Retention &amp; Contact</h2>
           <p>
             Cached messages follow bounded ring buffers (up to 60 messages per chat, 50 live-feed
             entries, 150 activity logs) and are removed immediately upon WhatsApp deletion or manual
@@ -112,7 +112,7 @@ export default function PrivacyPage() {
             email{" "}
             <a
               href="mailto:hi@tanisheesh.in"
-              className="font-medium text-[#F5F4F0] underline underline-offset-4 hover:text-[#E8925A]"
+              className="font-medium text-ink underline underline-offset-4 hover:text-accent"
             >
               hi@tanisheesh.in
             </a>

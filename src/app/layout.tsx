@@ -1,19 +1,23 @@
 import type { Metadata, Viewport } from "next";
-import { DM_Mono, Wix_Madefor_Display } from "next/font/google";
+import localFont from "next/font/local";
 import { pageOpenGraph, SITE_URL } from "@/lib/site-url";
 import "./globals.css";
 
-const wixMadefor = Wix_Madefor_Display({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+// Self-hosted latin subsets (fontsource 5.3.0, SIL OFL 1.1; see src/app/fonts/OFL-*.txt), so
+// builds never depend on fetching Google Fonts.
+const wixMadefor = localFont({
+  src: "./fonts/wix-madefor-display-latin-wght-normal.woff2",
+  weight: "400 800",
   variable: "--font-wix",
   display: "swap",
   preload: false,
 });
 
-const dmMono = DM_Mono({
-  subsets: ["latin"],
-  weight: ["400", "500"],
+const dmMono = localFont({
+  src: [
+    { path: "./fonts/dm-mono-latin-400-normal.woff2", weight: "400" },
+    { path: "./fonts/dm-mono-latin-500-normal.woff2", weight: "500" },
+  ],
   variable: "--font-dm-mono",
   display: "swap",
   preload: false,
@@ -121,7 +125,7 @@ const STRUCTURED_DATA = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`dark ${wixMadefor.variable} ${dmMono.variable}`}>
-      <body className="min-h-screen bg-[#09090B] text-[#F5F4F0] font-sans antialiased selection:bg-[#E8925A]/25 selection:text-white">
+      <body className="min-h-screen bg-canvas text-ink font-sans antialiased selection:bg-accent/25 selection:text-white">
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(STRUCTURED_DATA) }}

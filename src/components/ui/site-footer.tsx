@@ -26,11 +26,11 @@ export function SiteFooter({
 
   const { dotClass, label } = SYSTEM_HEALTH_META[health];
   const linkClass =
-    "text-[#B4B2AC] transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2";
+    "text-ink-secondary transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2";
 
   return (
     <footer
-      className={`border-t border-white/[0.08] bg-[#0D0D10] py-4 sm:py-3.5 px-4 sm:px-6 text-[11px] text-[#8B8A84] shrink-0 ${className}`.trim()}
+      className={`border-t border-white/[0.08] bg-header py-4 sm:py-3.5 px-4 sm:px-6 text-[11px] text-ink-muted shrink-0 ${className}`.trim()}
     >
       <div className="mx-auto flex w-full flex-col items-center justify-between gap-2.5 sm:flex-row">
         <p className="text-center sm:text-left">
@@ -39,7 +39,7 @@ export function SiteFooter({
             href="https://tanisheesh.in"
             target="_blank"
             rel="noopener noreferrer"
-            className="font-medium text-[#F5F4F0] underline-offset-4 transition-colors hover:text-[#E8925A] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+            className="font-medium text-ink underline-offset-4 transition-colors hover:text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
           >
             Tanish Poddar
           </a>{" "}
