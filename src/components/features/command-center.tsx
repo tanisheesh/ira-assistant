@@ -110,19 +110,21 @@ export function CommandCenter({ initialAuthenticated, initialEmail = null }: Com
         >
           {section !== "ira" && !d.data ? (
             d.fetchError ? (
-              <EmptyState
-                title="Dashboard data unavailable"
-                description={d.fetchError}
-                action={
-                  <button
-                    type="button"
-                    onClick={() => void d.fetchDashboard()}
-                    className="h-10 sm:h-8 px-3.5 rounded-md bg-ink hover:bg-accent text-canvas text-xs font-semibold cursor-pointer"
-                  >
-                    Retry
-                  </button>
-                }
-              />
+              <div role="alert">
+                <EmptyState
+                  title="Dashboard data unavailable"
+                  description={d.fetchError}
+                  action={
+                    <button
+                      type="button"
+                      onClick={() => void d.fetchDashboard()}
+                      className="h-10 sm:h-8 px-3.5 rounded-md bg-ink hover:bg-accent text-canvas text-xs font-semibold cursor-pointer"
+                    >
+                      Retry
+                    </button>
+                  }
+                />
+              </div>
             ) : (
               <TabSkeleton />
             )

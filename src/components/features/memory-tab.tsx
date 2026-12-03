@@ -43,6 +43,7 @@ export function MemoryTab({
 }: MemoryTabProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [memKey, setMemKey] = useState("");
+  const [saving, setSaving] = useState(false);
   const [memContent, setMemContent] = useState("");
   const [memCategory, setMemCategory] = useState<MemoryCategory>("people");
   const [memQuery, setMemQuery] = useState("");
@@ -64,15 +65,20 @@ export function MemoryTab({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!memKey.trim() || !memContent.trim()) return;
-    const saved = await onAddMemory({
-      category: memCategory,
-      key: memKey.trim(),
-      content: memContent.trim(),
-    });
-    if (!saved) return;
-    setMemKey("");
-    setMemContent("");
+    if (!memKey.trim() || !memContent.trim() || saving) return;
+    setSaving(true);
+    try {
+      const saved = await onAddMemory({
+        category: memCategory,
+        key: memKey.trim(),
+        content: memContent.trim(),
+      });
+      if (!saved) return;
+      setMemKey("");
+      setMemContent("");
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -165,9 +171,11 @@ export function MemoryTab({
           />
           <button
             type="submit"
-            className="col-span-4 sm:col-span-2 h-10 sm:h-9 rounded-md bg-ink hover:bg-accent text-canvas font-semibold text-xs px-3 flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+            disabled={saving || !memKey.trim() || !memContent.trim()}
+            className="col-span-4 sm:col-span-2 h-10 sm:h-9 rounded-md bg-ink hover:bg-accent text-canvas font-semibold text-xs px-3 flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-40"
           >
-            <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> Save
+            <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{" "}
+            {saving ? "Saving..." : "Save"}
           </button>
         </form>
 
@@ -223,9 +231,23 @@ export function MemoryTab({
       <div className="flex-1 divide-y divide-white/[0.06]">
         {filteredMemories.length === 0 ? (
           <EmptyState
-            title="No memories match your filter"
+            title={memories.length === 0 ? "No memories yet" : "No memories match your filter"}
             description="Save a fact above or tell Ira on WhatsApp:"
             codeHint="ira yaad rakhna ..."
+            action={
+              memories.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMemFilter("all");
+                    setMemQuery("");
+                  }}
+                  className="h-10 sm:h-8 px-3.5 rounded-md border border-white/[0.12] bg-surface hover:bg-surface-hover text-ink text-xs font-medium cursor-pointer"
+                >
+                  Clear filters
+                </button>
+              ) : undefined
+            }
           />
         ) : (
           filteredMemories.slice(0, memLimit).map((m) => (

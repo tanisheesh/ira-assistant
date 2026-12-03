@@ -163,6 +163,18 @@ export function ChatsTab({
           <EmptyState
             title="No matching chats found"
             description="Try clearing your search filter or clicking Sync Contacts."
+            action={
+              <button
+                type="button"
+                onClick={() => {
+                  setChatQuery("");
+                  setChatTypeFilter("all");
+                }}
+                className="h-10 sm:h-8 px-3.5 rounded-md border border-white/[0.12] bg-surface hover:bg-surface-hover text-ink text-xs font-medium cursor-pointer"
+              >
+                Clear filters
+              </button>
+            }
           />
         ) : (
           filteredChats.slice(0, chatLimit).map((chat) => {
