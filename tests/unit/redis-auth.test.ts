@@ -1,10 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  clearStoredAuthState,
-  createBoundedCacheStore,
-  getAuthStoreStats,
-  useHybridAuthState,
-} from "@/lib/redis-auth";
+import { createBoundedCacheStore } from "@/lib/bounded-cache-store";
+import { clearStoredAuthState, getAuthStoreStats, useHybridAuthState } from "@/lib/redis-auth";
 import { execMemoryCommand } from "@/lib/store/memory-backend";
 import { installFakeUpstash } from "../helpers/fake-upstash";
 

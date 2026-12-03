@@ -66,5 +66,8 @@ services:
         sync: false
       - key: BRIDGE_SECRET
         sync: false
+      # 32 random bytes, base64: encrypts the WhatsApp creds/Signal keys in Redis (AES-256-GCM).
+      - key: WA_AUTH_ENC_KEY
+        sync: false
       - key: NEXT_PUBLIC_APP_URL
         value: https://ira.tanisheesh.in

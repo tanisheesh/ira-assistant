@@ -3,7 +3,7 @@ import { getAuthenticBrowserTuple, setWorkerLockOwnerLabel } from "../lib/anti-b
 import { loadContactBook } from "../lib/contacts";
 import { logger as appLogger, sanitizeLogValue } from "../lib/logger";
 import { getAssistantName } from "../lib/mentions";
-import { useHybridAuthState } from "../lib/redis-auth";
+import { HybridAuthHandle, useHybridAuthState } from "../lib/redis-auth";
 import { registerLocalWhatsAppSender } from "../lib/scheduler";
 import { acquireWorkerLock, getHistorySyncState, getWorkerStatus } from "../lib/store";
 import { createBaileysLogger } from "./baileys-logger";
@@ -65,6 +65,17 @@ async function endPreviousSocket() {
 }
 
 /** Creates the WhatsApp socket (one at a time) under the distributed worker lock. */
+/** Background one-shot: encrypts legacy plaintext auth values (CAS-guarded, retried next boot). */
+async function encryptLegacyAuthState(auth: HybridAuthHandle) {
+  try {
+    await auth.encryptLegacyValues();
+  } catch (err) {
+    appLogger.warn("IraAuthStore", "Auth state encryption pass failed; retrying next boot", {
+      err: sanitizeLogValue(err, 160),
+    });
+  }
+}
+
 export async function startWhatsAppWorker(send: (payload: SafeSendPayload) => Promise<boolean>) {
   if (ws.isShuttingDown || ws.isStartingWorker) return;
   clearScheduledReconnect();
@@ -136,6 +147,7 @@ export async function startWhatsAppWorker(send: (payload: SafeSendPayload) => Pr
     });
     ws.activeSocket = sock;
     ws.lastSocketEventAt = Date.now();
+    void encryptLegacyAuthState(auth);
 
     registerLocalWhatsAppSender(({ chatId, text, mentions }) => send({ chatId, text, mentions }));
     sock.ev.on("creds.update", () => {

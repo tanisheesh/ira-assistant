@@ -3,7 +3,6 @@ import {
   AuthenticationCreds,
   AuthenticationState,
   BufferJSON,
-  CacheStore,
   initAuthCreds,
   proto,
   SignalDataTypeMap,
@@ -11,53 +10,35 @@ import {
 } from "@whiskeysockets/baileys";
 import { logger } from "./logger";
 import { isRedisConfigured, redisExec } from "./store";
+import { deleteAuthKeys, scanAuthKeys } from "./redis-auth-keys";
+import { CAS_SCRIPT } from "./store/lua-scripts";
+import {
+  decryptAuthValue,
+  encryptAuthValue,
+  getWaAuthKey,
+  isEncryptedAuthValue,
+  waAuthKeyFingerprint,
+} from "./wa-auth-crypto";
 
 const REDIS_AUTH_PREFIX = "ira:wa_auth:v2:";
-
-/**
- * Lightweight bounded TTL CacheStore for Baileys `msgRetryCounterCache` so
- * Signal retry receipts self-heal decryption hiccups without unbounded RAM growth.
- */
-export function createBoundedCacheStore(maxEntries = 1000, ttlMs = 60 * 60_000): CacheStore {
-  const store = new Map<string, { value: unknown; expiresAt: number }>();
-
-  const prune = () => {
-    const now = Date.now();
-    for (const [k, entry] of store.entries()) {
-      if (entry.expiresAt <= now) store.delete(k);
-    }
-    while (store.size > maxEntries) {
-      const oldest = store.keys().next().value;
-      if (oldest === undefined) break;
-      store.delete(oldest);
-    }
-  };
-
-  return {
-    get<T>(key: string): T | undefined {
-      const entry = store.get(key);
-      if (!entry) return undefined;
-      if (entry.expiresAt <= Date.now()) {
-        store.delete(key);
-        return undefined;
-      }
-      return entry.value as T;
-    },
-    set<T>(key: string, value: T): void {
-      store.set(key, { value, expiresAt: Date.now() + ttlMs });
-      if (store.size > maxEntries) prune();
-    },
-    del(key: string): void {
-      store.delete(key);
-    },
-    flushAll(): void {
-      store.clear();
-    },
-  };
-}
+/** Fingerprint of the key every stored value was last encrypted with (skips repeat migrations). */
+const ENCRYPTED_MARKER_KEY = "ira:wa_auth_meta:v1:encrypted";
 
 /** Auth-store health counters, surfaced in the worker /health payload. */
-const authStats = { readFailures: 0, writeFailures: 0, lastError: null as string | null };
+const authStats = {
+  readFailures: 0,
+  writeFailures: 0,
+  lastError: null as string | null,
+  encrypted: false,
+};
+
+/** Reads `WA_AUTH_ENC_KEY` (throws if malformed) and records whether encryption is active. */
+function loadEncryptionKey(): Buffer | null {
+  const key = getWaAuthKey();
+  authStats.encrypted = Boolean(key);
+  if (!key) logger.warn("IraAuthStore", "WA_AUTH_ENC_KEY not set: auth state stays plaintext");
+  return key;
+}
 
 export function getAuthStoreStats() {
   return { ...authStats };
@@ -68,33 +49,6 @@ function recordAuthFailure(kind: "read" | "write", key: string, err: unknown) {
   else authStats.writeFailures++;
   authStats.lastError = `${kind} ${key.split("-")[0]}: ${String(err).slice(0, 120)}`;
   logger.error("IraAuthStore", `Signal auth ${kind} failed (${key.split("-")[0]})`, err);
-}
-
-async function scanAuthKeys(pattern: string): Promise<string[]> {
-  const matchedKeys: string[] = [];
-  let cursor = "0";
-  let guard = 0;
-  do {
-    const scanRes = await redisExec<[string, string[]]>([
-      "SCAN",
-      cursor,
-      "MATCH",
-      pattern,
-      "COUNT",
-      200,
-    ]);
-    if (!Array.isArray(scanRes) || scanRes.length < 2) break;
-    cursor = String(scanRes[0] ?? "0");
-    if (Array.isArray(scanRes[1])) matchedKeys.push(...scanRes[1]);
-    guard++;
-  } while (cursor !== "0" && guard < 100);
-  return matchedKeys;
-}
-
-async function deleteKeys(keys: string[]) {
-  for (let i = 0; i < keys.length; i += 50) {
-    await redisExec(["DEL", ...keys.slice(i, i + 50)]);
-  }
 }
 
 /**
@@ -110,7 +64,7 @@ export async function clearStoredAuthState(
     return;
   }
   const matchedKeys = await scanAuthKeys(`${REDIS_AUTH_PREFIX}*`);
-  if (matchedKeys.length > 0) await deleteKeys(matchedKeys);
+  if (matchedKeys.length > 0) await deleteAuthKeys(matchedKeys);
   else await redisExec(["DEL", `${REDIS_AUTH_PREFIX}creds`]);
 }
 
@@ -124,6 +78,8 @@ export interface HybridAuthHandle {
   evictSessionByPrefix: (bareIdPrefix: string) => Promise<number>;
   /** Manual repair only: evicts group `sender-key-<groupId>*` keys. */
   evictGroupSenderKeys: (groupChatId: string) => Promise<number>;
+  /** Re-encrypts legacy plaintext values once `WA_AUTH_ENC_KEY` is set; returns how many changed. */
+  encryptLegacyValues: () => Promise<number>;
 }
 
 /**
@@ -145,8 +101,12 @@ export async function useHybridAuthState(
       flushAuthWrites: async () => {},
       evictSessionByPrefix: async () => 0,
       evictGroupSenderKeys: async () => 0,
+      encryptLegacyValues: async () => 0,
     };
   }
+
+  // Throws on a malformed key: the worker must not start writing values it could never read.
+  const encKey = loadEncryptionKey();
 
   const memCache = new Map<string, unknown>();
   const keyWriteChains = new Map<string, Promise<void>>();
@@ -166,7 +126,8 @@ export async function useHybridAuthState(
 
   const writeData = async (key: string, data: unknown) => {
     memCache.set(key, data);
-    const serialized = JSON.stringify(data, BufferJSON.replacer);
+    const json = JSON.stringify(data, BufferJSON.replacer);
+    const serialized = encKey ? encryptAuthValue(json, encKey, key) : json;
     await enqueueKeyOp(key, async () => {
       try {
         await redisExec(["SET", `${REDIS_AUTH_PREFIX}${key}`, serialized]);
@@ -179,15 +140,17 @@ export async function useHybridAuthState(
 
   const readData = async <T = unknown>(key: string): Promise<T | null> => {
     if (memCache.has(key)) return memCache.get(key) as T;
-    let raw: string | null;
+    let json: string;
     try {
-      raw = await redisExec<string>(["GET", `${REDIS_AUTH_PREFIX}${key}`]);
+      const raw = await redisExec<string>(["GET", `${REDIS_AUTH_PREFIX}${key}`]);
+      if (!raw) return null;
+      // A missing/wrong key or tampered value throws: never treated as "absent" (no overwrite).
+      json = decryptAuthValue(raw, encKey, key);
     } catch (err) {
       recordAuthFailure("read", key, err);
       throw err;
     }
-    if (!raw) return null;
-    const parsed = JSON.parse(raw, BufferJSON.reviver) as T;
+    const parsed = JSON.parse(json, BufferJSON.reviver) as T;
     memCache.set(key, parsed);
     return parsed;
   };
@@ -213,12 +176,33 @@ export async function useHybridAuthState(
     for (const p of keyPrefixes) {
       for (const k of await scanAuthKeys(`${REDIS_AUTH_PREFIX}${p}*`)) matched.add(k);
     }
-    await deleteKeys(Array.from(matched));
+    await deleteAuthKeys(Array.from(matched));
     logger.warn("IraAuthStore", "Manually evicted Signal keys", {
       prefix: keyPrefixes[0].slice(0, 40),
       count: matched.size,
     });
     return matched.size;
+  };
+
+  const encryptLegacyValues = async (): Promise<number> => {
+    if (!encKey) return 0;
+    const fingerprint = waAuthKeyFingerprint(encKey);
+    if ((await redisExec<string>(["GET", ENCRYPTED_MARKER_KEY])) === fingerprint) return 0;
+    let migrated = 0;
+    for (const redisKey of await scanAuthKeys(`${REDIS_AUTH_PREFIX}*`)) {
+      const key = redisKey.slice(REDIS_AUTH_PREFIX.length);
+      await enqueueKeyOp(key, async () => {
+        const raw = await redisExec<string>(["GET", redisKey]);
+        if (!raw || isEncryptedAuthValue(raw)) return;
+        // CAS: only replace the exact plaintext we read, never a newer ratchet write.
+        const next = encryptAuthValue(raw, encKey, key);
+        const swapped = await redisExec<number>(["EVAL", CAS_SCRIPT, 1, redisKey, "1", raw, next]);
+        if (swapped === 1) migrated++;
+      });
+    }
+    await redisExec(["SET", ENCRYPTED_MARKER_KEY, fingerprint]);
+    logger.info("IraAuthStore", "WhatsApp auth state encrypted at rest", { migrated });
+    return migrated;
   };
 
   const pendingFlush = async () => {
@@ -230,6 +214,8 @@ export async function useHybridAuthState(
   // Throws on a Redis error (startup is retried); only a genuinely missing key means "new device".
   const creds: AuthenticationCreds =
     (await readData<AuthenticationCreds>("creds")) || initAuthCreds();
+  // Without a key new writes are plaintext, so a key added later must re-run the migration.
+  if (!encKey) await redisExec(["DEL", ENCRYPTED_MARKER_KEY]);
 
   return {
     state: {
@@ -277,6 +263,7 @@ export async function useHybridAuthState(
       await writeData("creds", creds);
     },
     flushAuthWrites: pendingFlush,
+    encryptLegacyValues,
     evictSessionByPrefix: async (bareIdPrefix: string) => {
       const clean = bareIdPrefix.replace(/[^0-9a-zA-Z-]/g, "");
       // Signal addresses are `<user>.<device>` (PN) or `<user>_<n>.<device>` (LID): match only
