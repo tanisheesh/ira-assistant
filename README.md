@@ -73,6 +73,18 @@ https://github.com/user-attachments/assets/afa41524-097b-4b55-a904-9f5d0be7d412
 
 ---
 
+## Live stats
+
+<p align="center">
+  <a href="https://github.com/tanisheesh/ira-assistant/blob/repo-traffic/history.json"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Ftanisheesh%2Fira-assistant%2Frepo-traffic%2Fbadges%2Fviews.json&style=flat-square" alt="Views"></a>
+  <a href="https://github.com/tanisheesh/ira-assistant/blob/repo-traffic/history.json"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Ftanisheesh%2Fira-assistant%2Frepo-traffic%2Fbadges%2Fvisitors.json&style=flat-square" alt="Unique visitors (14 days)"></a>
+  <a href="https://github.com/tanisheesh/ira-assistant/graphs/commit-activity"><img src="https://img.shields.io/github/commit-activity/m/tanisheesh/ira-assistant?style=flat-square&label=commits&color=2563EB" alt="Commits per month"></a>
+</p>
+
+<p align="center"><sub>Views counted from GitHub Traffic since tracking started, refreshed daily. Visitors = unique visitors in the last 14 days.</sub></p>
+
+---
+
 ## Stack
 
 | Layer | Tech |
