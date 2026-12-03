@@ -34,8 +34,8 @@ function ownerJidOrNull(): string | null {
 async function reminderTick() {
   if (!ws.hasWorkerLock || ws.isShuttingDown) return;
   const fired = await processDueReminders();
-  for (const r of fired) {
-    console.log(`⏰ [Reminder Fired] -> ${r.targetChatName || r.chatName}: ${r.taskDescription}`);
+  if (fired.length > 0) {
+    appLogger.info("IraReminders", "Reminders fired", { count: fired.length });
   }
 }
 
@@ -46,7 +46,7 @@ async function lockTick() {
   setAntiBanPausedLocal(settings.paused);
   if (!ws.hasWorkerLock) return;
   if (await renewWorkerLock(ws.instanceId, 25)) return;
-  console.warn("🛡️ Lost distributed worker lock! Closing socket and retrying in standby.");
+  appLogger.warn("IraWorker", "Lost distributed worker lock; closing socket, retrying in standby");
   ws.hasWorkerLock = false;
   ws.connectionOpen = false;
   const retired = ws.activeSocket;
@@ -70,9 +70,10 @@ async function flushTick() {
     );
   }
   if (flushed > 0) {
-    console.log(
-      `👁️ [Continuous Reader] Synced ${flushed} chat(s) • Total read: ${ws.totalMessagesRead}`
-    );
+    appLogger.info("IraReader", "Synced chat histories", {
+      chats: flushed,
+      totalRead: ws.totalMessagesRead,
+    });
   }
 }
 

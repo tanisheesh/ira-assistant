@@ -159,9 +159,12 @@ export async function processLiveMessage(input: LiveMessageInput) {
 
   const assistantName = getAssistantName();
   if (result.triggered && result.replyText) {
-    console.log(
-      `⚡ [${assistantName} Reply in ${result.latencyMs}ms via ${result.modelUsed || "ai"}] -> "${chatName}" (${result.actionTaken})`
-    );
+    appLogger.info("IraReply", `${assistantName} replied`, {
+      latencyMs: result.latencyMs,
+      model: result.modelUsed || "ai",
+      action: result.actionTaken,
+      group: isGroup,
+    });
     // Multi-topic anchor: quote the swiped message, else the focused topic's message.
     const anchorQuoteMsg = buildReplyAnchorQuote({
       result,

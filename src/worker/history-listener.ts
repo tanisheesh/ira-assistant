@@ -1,6 +1,7 @@
 import { jidNormalizedUser } from "@whiskeysockets/baileys";
 import { flushContactBook, registerContactRecord, resolveSavedDisplayName } from "../lib/contacts";
 import { HistoricalMessageRecord, ingestHistoricalBatch } from "../lib/history-sync";
+import { logger as appLogger } from "../lib/logger";
 import {
   getBareIdFromJid,
   getOwnerName,
@@ -96,9 +97,12 @@ export function registerHistoryListener(sock: WorkerSocket) {
       isLatest,
       source: "whatsapp_sync",
     });
-    console.log(
-      `📚 [A-to-Z History] type=${syncType ?? "?"} progress=${progress ?? "?"}% -> ${stats.messagesIngested} msgs across ${stats.chatsTouched} chats`
-    );
+    appLogger.info("IraHistory", "History batch ingested", {
+      type: syncType ?? "?",
+      progress: progress ?? "?",
+      messages: stats.messagesIngested,
+      chats: stats.chatsTouched,
+    });
     if (isLatest) ws.pendingPostPairingHistorySync = false;
   });
 }
