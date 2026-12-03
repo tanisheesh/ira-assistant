@@ -4,7 +4,7 @@ import { useState } from "react";
 import { DashboardState } from "@/lib/dashboard-state";
 
 interface SetupVoiceSectionProps {
-  data: DashboardState | null;
+  data: DashboardState;
   voiceDraft: string;
   voiceDirty: boolean;
   onChangeVoiceDraft: (val: string) => void;
@@ -52,15 +52,15 @@ export function SetupVoiceSection({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-sm font-semibold text-ink">
-            {data?.config?.ownerName || "Tanish"}&apos;s Voice DNA
+            {data.config.ownerName}&apos;s Voice DNA
           </h2>
           <p className="font-mono text-[11px] tabular-nums text-ink-muted mt-0.5">
-            {data?.persona?.styleSamples?.length || 0} / 80 real WhatsApp samples learned
+            {data.persona.styleSamples.length} / 80 real WhatsApp samples learned
           </p>
         </div>
         <select
           aria-label="Default tone"
-          value={data?.persona?.defaultTone || "casual"}
+          value={data.persona.defaultTone}
           onChange={(e) => void onUpdateDefaultTone(e.target.value)}
           className="w-full sm:w-auto h-10 sm:h-8 rounded-md bg-surface border border-white/[0.1] px-2.5 text-base sm:text-xs text-ink"
         >

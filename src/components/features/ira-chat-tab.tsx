@@ -107,7 +107,9 @@ export function IraChatTab({
             <div className="font-mono text-[10px] text-ink-muted truncate">
               {thinking
                 ? "Ira is typing..."
-                : `Persistent console · ${modelName || "claude-haiku-4.5"}`}
+                : modelName
+                  ? `Persistent console · ${modelName}`
+                  : "Persistent console"}
             </div>
           </div>
         </div>

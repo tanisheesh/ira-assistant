@@ -4,7 +4,7 @@ import { Download, LogOut, QrCode, RefreshCw, Unplug } from "lucide-react";
 import { DashboardState } from "@/lib/dashboard-state";
 
 interface SetupSessionSectionProps {
-  data: DashboardState | null;
+  data: DashboardState;
   ownerEmail: string | null;
   syncBusy: boolean;
   awaitingQr: boolean;
@@ -30,8 +30,9 @@ export function SetupSessionSection({
   return (
     <section className="p-4 sm:p-6 space-y-4">
       {(() => {
-        const waState = data?.workerStatus?.state;
-        const qrUrl = data?.workerStatus?.qrDataUrl;
+        const waState = data.workerStatus.state;
+        const qrUrl = data.workerStatus.qrDataUrl;
+        const linkedNumber = data.workerStatus.ownerJid?.split("@")[0];
         const isWaConnected = waState === "connected";
         const isQrReady = !isWaConnected && waState === "qr_ready" && Boolean(qrUrl);
         const isConnecting =
@@ -56,7 +57,7 @@ export function SetupSessionSection({
                 </div>
                 <p className="text-xs text-ink-muted mt-0.5 break-words">
                   {isWaConnected
-                    ? `Connected as ${data?.workerStatus?.ownerName || "Owner"} (${data?.workerStatus?.ownerJid?.split("@")[0] || "online"}).`
+                    ? `Connected as ${[data.workerStatus.ownerName, linkedNumber && `(${linkedNumber})`].filter(Boolean).join(" ") || "the linked account"}.`
                     : isQrReady
                       ? "Scan the QR code below in WhatsApp → Linked Devices → Link a Device."
                       : isConnecting
@@ -150,7 +151,7 @@ export function SetupSessionSection({
             Dashboard Owner Session
           </div>
           <div className="text-sm font-medium text-ink truncate mt-0.5">
-            {ownerEmail || "Authorized Owner"}
+            {ownerEmail ?? data.ownerEmail ?? "—"}
           </div>
         </div>
         <button

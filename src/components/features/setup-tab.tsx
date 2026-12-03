@@ -8,7 +8,7 @@ import { SetupSessionSection } from "./setup-session-section";
 import { SetupVoiceSection } from "./setup-voice-section";
 
 interface SetupTabProps {
-  data: DashboardState | null;
+  data: DashboardState;
   ownerEmail: string | null;
   isPaused: boolean;
   syncBusy: boolean;

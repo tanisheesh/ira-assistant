@@ -1,24 +1,26 @@
 "use client";
 
 import { ActionDialogConfig } from "@/components/ui/action-dialog";
+import { DashboardState } from "@/lib/dashboard-state";
 import { DashboardController } from "@/hooks/use-dashboard";
 import { SetupTab } from "./setup-tab";
 
 interface PanelProps {
   d: DashboardController;
+  data: DashboardState;
   isPaused: boolean;
   openDialog: (config: ActionDialogConfig) => void;
 }
 
 /** Wires the Setup tab: voice DNA, controls, morning brief and WhatsApp pairing. */
-export function SetupPanel({ d, isPaused, openDialog }: PanelProps) {
+export function SetupPanel({ d, data, isPaused, openDialog }: PanelProps) {
   const handleTogglePause = () =>
     d.patchDashboard("toggle_pause", { payload: { paused: !isPaused } });
 
   const handleToggleFocus = () =>
     d.patchDashboard("toggle_focus", {
       payload: {
-        active: !d.data?.focusMode?.active,
+        active: !data.focusMode.active,
         durationMinutes: 120,
         reason: "focusing",
         autoReplyInDms: false,
@@ -27,7 +29,7 @@ export function SetupPanel({ d, isPaused, openDialog }: PanelProps) {
 
   return (
     <SetupTab
-      data={d.data}
+      data={data}
       ownerEmail={d.ownerEmail}
       isPaused={isPaused}
       syncBusy={d.syncBusy}
@@ -61,13 +63,13 @@ export function SetupPanel({ d, isPaused, openDialog }: PanelProps) {
         if (await handleTogglePause()) d.showToast(isPaused ? "Ira resumed" : "Ira paused");
       }}
       onToggleFocus={async () => {
-        const wasActive = Boolean(d.data?.focusMode?.active);
+        const wasActive = data.focusMode.active;
         if (await handleToggleFocus())
           d.showToast(wasActive ? "Focus mode off" : "Focus mode ON (2h)");
       }}
       onToggleMorningBrief={() =>
         d.patchDashboard("update_morning_brief", {
-          payload: { enabled: !(d.data?.morningBrief?.enabled ?? true) },
+          payload: { enabled: !data.morningBrief.enabled },
         })
       }
       onUpdateMorningBriefTime={async (hour, minute) => {

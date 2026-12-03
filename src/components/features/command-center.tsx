@@ -13,8 +13,10 @@ import { SidebarNav, WorkspaceHeader } from "@/components/features/sidebar-nav";
 import { WhatsAppQrBanner } from "@/components/features/whatsapp-qr-banner";
 import { ActionDialog, ActionDialogConfig } from "@/components/ui/action-dialog";
 import { DashboardSkeleton } from "@/components/ui/dashboard-skeleton";
+import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorBanner } from "@/components/ui/error-banner";
 import { SidebarCredits } from "@/components/ui/sidebar-credits";
+import { TabSkeleton } from "@/components/ui/tab-skeleton";
 import { ToastBanner } from "@/components/ui/toast-banner";
 import { useDashboard } from "@/hooks/use-dashboard";
 import { WEB_CONSOLE_CHAT_ID } from "@/lib/web-console";
@@ -88,7 +90,7 @@ export function CommandCenter({ initialAuthenticated, initialEmail = null }: Com
           onRefresh={() => void d.handleManualRefresh()}
         />
 
-        {d.fetchError ? (
+        {d.fetchError && d.data ? (
           <ErrorBanner message={d.fetchError} onRetry={() => void d.fetchDashboard()} />
         ) : null}
 
@@ -106,7 +108,27 @@ export function CommandCenter({ initialAuthenticated, initialEmail = null }: Com
               : "pb-[calc(4.75rem+env(safe-area-inset-bottom))]"
           }`}
         >
-          {section === "overview" ? (
+          {section !== "ira" && !d.data ? (
+            d.fetchError ? (
+              <EmptyState
+                title="Dashboard data unavailable"
+                description={d.fetchError}
+                action={
+                  <button
+                    type="button"
+                    onClick={() => void d.fetchDashboard()}
+                    className="h-10 sm:h-8 px-3.5 rounded-md bg-ink hover:bg-accent text-canvas text-xs font-semibold cursor-pointer"
+                  >
+                    Retry
+                  </button>
+                }
+              />
+            ) : (
+              <TabSkeleton />
+            )
+          ) : null}
+
+          {section === "overview" && d.data ? (
             <OverviewTab
               data={d.data}
               allChatsCount={allChats.length}
@@ -143,18 +165,18 @@ export function CommandCenter({ initialAuthenticated, initialEmail = null }: Com
             />
           ) : null}
 
-          {section === "chats" ? (
+          {section === "chats" && d.data ? (
             <ChatsPanel d={d} allChats={allChats} openDialog={setDialogConfig} />
           ) : null}
 
-          {section === "reminders" ? (
-            <RemindersPanel d={d} allChats={allChats} openDialog={setDialogConfig} />
+          {section === "reminders" && d.data ? (
+            <RemindersPanel d={d} data={d.data} allChats={allChats} openDialog={setDialogConfig} />
           ) : null}
 
-          {section === "memory" ? (
+          {section === "memory" && d.data ? (
             <MemoryTab
-              memories={d.data?.memories || []}
-              historySync={d.data?.historySync}
+              memories={d.data.memories}
+              historySync={d.data.historySync}
               compacting={d.compacting}
               txtUploading={d.txtUploading}
               syncNotice={d.syncNotice}
@@ -165,8 +187,8 @@ export function CommandCenter({ initialAuthenticated, initialEmail = null }: Com
             />
           ) : null}
 
-          {section === "setup" ? (
-            <SetupPanel d={d} isPaused={isPaused} openDialog={setDialogConfig} />
+          {section === "setup" && d.data ? (
+            <SetupPanel d={d} data={d.data} isPaused={isPaused} openDialog={setDialogConfig} />
           ) : null}
           {section === "setup" ? (
             <SidebarCredits className="lg:hidden px-4 sm:px-6 pb-6 text-center" />

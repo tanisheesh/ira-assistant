@@ -2,6 +2,13 @@
 
 import { AlertTriangle, Radio } from "lucide-react";
 import { DashboardState } from "@/lib/dashboard-state";
+import { countOrUnknown } from "@/lib/display-format";
+
+/** Bar width in percent; 0 when either side is unknown. */
+function percentOf(value: number | undefined, max: number | undefined): number {
+  if (!value || !max || max <= 0) return 0;
+  return Math.min(100, Math.round((value / max) * 100));
+}
 
 type ReceiveHealth = NonNullable<DashboardState["workerStatus"]["receiveHealth"]>;
 
@@ -53,15 +60,13 @@ export function SystemPulse({
   data,
   allChatsCount,
 }: {
-  data: DashboardState | null;
+  data: DashboardState;
   allChatsCount: number;
 }) {
-  const paidUsed = data?.paidAiUsage?.used ?? 0;
-  const paidLimit = data?.paidAiUsage?.limit ?? 45;
-  const paidPct = Math.min(100, paidLimit > 0 ? Math.round((paidUsed / paidLimit) * 100) : 0);
-  const daySent = data?.antiBan?.sentToday ?? 0;
-  const dayMax = data?.antiBan?.maxPerDay ?? 150;
-  const dayPct = Math.min(100, dayMax > 0 ? Math.round((daySent / dayMax) * 100) : 0);
+  const { used: paidUsed, limit: paidLimit } = data.paidAiUsage;
+  const paidPct = percentOf(paidUsed, paidLimit);
+  const ab = data.antiBan;
+  const dayPct = percentOf(ab.sentToday, ab.maxPerDay);
 
   return (
     <section className="p-4 sm:p-5 space-y-4">
@@ -70,15 +75,15 @@ export function SystemPulse({
           System Pulse
         </h2>
         <span className="font-mono text-[10px] text-accent truncate max-w-full">
-          {data?.config?.groqModel || "claude-haiku-4.5"}
+          {data.config.groqModel}
         </span>
       </div>
 
       <div className="grid grid-cols-3 border border-white/[0.08] rounded-md divide-x divide-white/[0.08] bg-[#111114]">
         {[
-          ["Messages", (data?.workerStatus?.totalMessagesRead ?? 0).toLocaleString()],
+          ["Messages", (data.workerStatus.totalMessagesRead ?? 0).toLocaleString()],
           ["Chats", String(allChatsCount)],
-          ["Memories", String(data?.memories?.length || 0)],
+          ["Memories", String(data.memories.length)],
         ].map(([label, val]) => (
           <div key={label} className="px-2.5 sm:px-3 py-2.5 min-w-0">
             <div className="font-mono text-[10px] text-ink-muted truncate">{label}</div>
@@ -94,7 +99,14 @@ export function SystemPulse({
             {paidUsed} / {paidLimit}
           </span>
         </div>
-        <div className="h-1 w-full rounded-full bg-white/[0.08] overflow-hidden">
+        <div
+          role="progressbar"
+          aria-label="Paid AI calls used today"
+          aria-valuemin={0}
+          aria-valuemax={paidLimit}
+          aria-valuenow={paidUsed}
+          className="h-1 w-full rounded-full bg-white/[0.08] overflow-hidden"
+        >
           <div
             className="h-full rounded-full bg-accent transition-all"
             style={{ width: `${paidPct}%` }}
@@ -106,11 +118,18 @@ export function SystemPulse({
         <div className="flex items-center justify-between text-[11px] font-mono tabular-nums">
           <span className="text-ink-secondary">Anti-Ban Daily</span>
           <span className="text-emerald-400">
-            {daySent} / {dayMax} · {data?.antiBan?.sentLastMinute ?? 0}/
-            {data?.antiBan?.maxPerMinute ?? 5}m
+            {countOrUnknown(ab.sentToday)} / {countOrUnknown(ab.maxPerDay)} · {ab.sentLastMinute}/
+            {ab.maxPerMinute}m
           </span>
         </div>
-        <div className="h-1 w-full rounded-full bg-white/[0.08] overflow-hidden">
+        <div
+          role="progressbar"
+          aria-label="WhatsApp sends used today"
+          aria-valuemin={0}
+          aria-valuemax={ab.maxPerDay}
+          aria-valuenow={ab.sentToday}
+          className="h-1 w-full rounded-full bg-white/[0.08] overflow-hidden"
+        >
           <div
             className="h-full rounded-full bg-emerald-400 transition-all"
             style={{ width: `${dayPct}%` }}
@@ -119,8 +138,8 @@ export function SystemPulse({
       </div>
 
       <ReceiveHealthRow
-        health={data?.workerStatus?.receiveHealth}
-        heartbeat={data?.workerStatus?.lastHeartbeat}
+        health={data.workerStatus.receiveHealth}
+        heartbeat={data.workerStatus.lastHeartbeat}
       />
     </section>
   );

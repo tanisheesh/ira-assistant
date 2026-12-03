@@ -1,22 +1,13 @@
-import type {
-  ActivityLog,
-  AntiBanMetrics,
-  ChatMeta,
-  ExpenseItem,
-  FocusModeState,
-  HistorySyncState,
-  LiveFeedItem,
-  MemoryNote,
-  MissedPing,
-  MorningBriefConfig,
-  PersonaProfile,
-  ScheduledReminder,
-  TaskItem,
-  WorkerConnectionStatus,
-} from "@/lib/types";
+import type { loadDashboardSnapshot } from "./store/snapshot";
+import type { AntiBanMetrics } from "./types";
 
-/** `GET /api/dashboard` snapshot; nested shapes are the server's own types (all dates are ISO strings). */
-export interface DashboardState {
+type DashboardSnapshot = Awaited<ReturnType<typeof loadDashboardSnapshot>>;
+
+/**
+ * `GET /api/dashboard` payload: the store snapshot (derived from `loadDashboardSnapshot`, so it
+ * cannot drift) plus the route's config, anti-ban and paid-AI fields. All dates are ISO strings.
+ */
+export interface DashboardState extends DashboardSnapshot {
   ownerEmail?: string;
   config: {
     assistantName: string;
@@ -29,28 +20,11 @@ export interface DashboardState {
     redisConfigured: boolean;
     qstashConfigured: boolean;
   };
-  settings: {
-    paused: boolean;
-    updatedAt: string;
-  };
-  focusMode?: FocusModeState;
-  missedPings?: MissedPing[];
-  morningBrief?: MorningBriefConfig;
-  expenses?: ExpenseItem[];
   antiBan: AntiBanMetrics;
-  paidAiUsage?: {
+  paidAiUsage: {
     used: number;
     limit: number;
   };
-  workerStatus: WorkerConnectionStatus;
-  chatsMeta: Record<string, ChatMeta>;
-  historySync?: HistorySyncState;
-  liveFeed: LiveFeedItem[];
-  persona: PersonaProfile;
-  reminders: ScheduledReminder[];
-  tasks: TaskItem[];
-  memories: MemoryNote[];
-  logs: ActivityLog[];
 }
 
 export type NavSection = "overview" | "ira" | "chats" | "reminders" | "memory" | "setup";
