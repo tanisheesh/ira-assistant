@@ -87,7 +87,10 @@ test.describe("smoke, layout, SEO, and accessibility", () => {
 
     const docsRes = await request.get("/api-docs");
     expect(docsRes.status()).toBe(200);
-    expect(await docsRes.text()).toContain("@scalar/api-reference");
+    const docsHtml = await docsRes.text();
+    expect(docsHtml).toContain("@scalar/api-reference@");
+    expect(docsHtml).toContain('<link rel="canonical"');
+    expect(robotsText).toMatch(/^Allow:\s*\/api\/openapi\.json\s*$/m);
 
     for (const assetPath of [
       "/icon.svg",
@@ -97,11 +100,36 @@ test.describe("smoke, layout, SEO, and accessibility", () => {
       "/.well-known/assetlinks.json",
       "/manifest.webmanifest",
       "/opengraph-image",
+      "/twitter-image",
     ]) {
       const assetRes = await request.get(assetPath);
       expect(assetRes.status(), `Expected 200 for ${assetPath}`).toBe(200);
     }
   });
+
+  for (const route of ROUTES) {
+    test(`${route} exposes a working 1200x630 social preview card`, async ({ page, request }) => {
+      await page.goto(route, { waitUntil: "domcontentloaded" });
+      // Next 15 streams metadata for real browsers, so it may land outside <head>.
+      const meta = (selector: string) =>
+        page.locator(`meta[${selector}]`).first().getAttribute("content");
+
+      const ogImage = await meta('property="og:image"');
+      expect(ogImage, "og:image").toBeTruthy();
+      expect(await meta('property="og:image:width"')).toBe("1200");
+      expect(await meta('property="og:image:height"')).toBe("630");
+      expect(await meta('name="twitter:card"')).toBe("summary_large_image");
+      // Each page shares its own title and URL, not the homepage's.
+      expect(await meta('property="og:title"')).toBe(await page.title());
+      expect(new URL((await meta('property="og:url"')) ?? "").pathname).toBe(route);
+
+      for (const imageUrl of [ogImage, await meta('name="twitter:image"')]) {
+        const imageRes = await request.get(new URL(imageUrl ?? "").pathname);
+        expect(imageRes.status(), `Expected 200 for ${imageUrl}`).toBe(200);
+        expect(imageRes.headers()["content-type"]).toMatch(/^image\//);
+      }
+    });
+  }
 
   test("footer renders dynamic year, author, legal, sponsor links, and live status", async ({
     page,

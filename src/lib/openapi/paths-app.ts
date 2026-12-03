@@ -1,4 +1,20 @@
-import { DASHBOARD_PATCH_TYPES } from "../dashboard-action-schemas";
+import {
+  dashboardPatchSchema,
+  pushActionSchema,
+  remindRequestSchema,
+  webhookMessageSchema,
+} from "../validators";
+import {
+  BAD_REQUEST,
+  errorResponse,
+  jsonRequestBody,
+  jsonResponse,
+  OK_RESPONSE_SCHEMA,
+  SERVER_ERROR,
+  UNAUTHORIZED,
+} from "./components";
+
+const BRIDGE_AUTH = [{ CookieAuth: [] }, { BearerAuth: [] }, { BridgeSecretAuth: [] }];
 
 /** OpenAPI paths: dashboard, reminders, push and the webhook/brain bridge. */
 export const APP_PATHS = {
@@ -20,7 +36,7 @@ export const APP_PATHS = {
           name: "chatHistory",
           in: "query",
           required: false,
-          schema: { type: "string" },
+          schema: { type: "string", maxLength: 200 },
           description:
             "Chat JID (or web_console@local for Ask Ira) to fetch the last 60 messages, always read fresh from Redis. Each message carries a stable messageId (replies use <triggerId>:reply).",
         },
@@ -34,47 +50,28 @@ export const APP_PATHS = {
         },
       ],
       responses: {
-        "200": { description: "Dashboard state snapshot or chat thread payload" },
-        "400": { description: "Invalid query parameter" },
-        "401": { description: "Unauthorized — owner email login required" },
-        "429": {
-          description: "Rate limited (status and snapshot 240/min, backup export 5/min)",
-        },
+        "200": jsonResponse("Dashboard state snapshot, chat thread, status view or backup", {
+          type: "object",
+        }),
+        "400": errorResponse("Invalid query parameter"),
+        "401": errorResponse("Unauthorized — owner email login required"),
+        "429": errorResponse("Rate limited (status and snapshot 240/min, backup export 5/min)"),
+        "500": SERVER_ERROR,
       },
     },
     patch: {
       tags: ["Dashboard"],
       summary: "Execute authenticated dashboard action",
+      description:
+        "One of the dashboard actions, discriminated by `type`. Each action's fields, length and range limits come from src/lib/dashboard-action-schemas.ts.",
       security: [{ CookieAuth: [] }],
-      requestBody: {
-        required: true,
-        content: {
-          "application/json": {
-            schema: {
-              type: "object",
-              properties: {
-                type: {
-                  type: "string",
-                  enum: DASHBOARD_PATCH_TYPES,
-                },
-                id: { type: "string", maxLength: 200 },
-                payload: {
-                  type: "object",
-                  description:
-                    "Per-action fields, validated by a Zod discriminated union with length and range limits (see src/lib/dashboard-action-schemas.ts). Unknown fields are ignored.",
-                },
-              },
-              required: ["type"],
-            },
-          },
-        },
-      },
+      requestBody: jsonRequestBody(dashboardPatchSchema),
       responses: {
-        "200": { description: "Mutation applied" },
-        "400": { description: "Validation failed or unknown action" },
-        "401": { description: "Unauthorized" },
-        "429": { description: "Rate limited (60/min)" },
-        "500": { description: "Action failed" },
+        "200": jsonResponse("Mutation applied", OK_RESPONSE_SCHEMA),
+        "400": errorResponse("Validation failed or unknown action"),
+        "401": UNAUTHORIZED,
+        "429": errorResponse("Rate limited (60/min)"),
+        "500": errorResponse("Action failed"),
       },
     },
   },
@@ -82,11 +79,12 @@ export const APP_PATHS = {
     get: {
       tags: ["Reminders"],
       summary: "Process due reminders",
-      security: [{ CookieAuth: [] }, { BearerAuth: [] }, { BridgeSecretAuth: [] }],
+      security: BRIDGE_AUTH,
       responses: {
-        "200": { description: "Processed due reminders with atomic fire lock" },
-        "401": { description: "Unauthorized" },
-        "429": { description: "Rate limited (6/min)" },
+        "200": jsonResponse("Processed due reminders with atomic fire lock", OK_RESPONSE_SCHEMA),
+        "401": UNAUTHORIZED,
+        "429": errorResponse("Rate limited (6/min)"),
+        "500": SERVER_ERROR,
       },
     },
     post: {
@@ -94,30 +92,14 @@ export const APP_PATHS = {
       summary: "Fire a specific reminder or all due reminders",
       description:
         "Authenticated before the body is parsed. QStash callbacks must carry a valid Upstash-Signature; the bridge secret is accepted only in a header.",
-      security: [
-        { CookieAuth: [] },
-        { QStashSignatureAuth: [] },
-        { BearerAuth: [] },
-        { BridgeSecretAuth: [] },
-      ],
-      requestBody: {
-        required: false,
-        content: {
-          "application/json": {
-            schema: {
-              type: "object",
-              properties: {
-                reminderId: { type: "string" },
-              },
-            },
-          },
-        },
-      },
+      security: [...BRIDGE_AUTH.slice(0, 1), { QStashSignatureAuth: [] }, ...BRIDGE_AUTH.slice(1)],
+      requestBody: jsonRequestBody(remindRequestSchema, false),
       responses: {
-        "200": { description: "Reminder execution result" },
-        "400": { description: "Invalid request payload or body over 64 KB" },
-        "401": { description: "Unauthorized" },
-        "429": { description: "Rate limited (30/min)" },
+        "200": jsonResponse("Reminder execution result", OK_RESPONSE_SCHEMA),
+        "400": BAD_REQUEST,
+        "401": UNAUTHORIZED,
+        "429": errorResponse("Rate limited (30/min)"),
+        "500": SERVER_ERROR,
       },
     },
   },
@@ -127,35 +109,25 @@ export const APP_PATHS = {
       summary: "Inspect Web Push VAPID config and subscribed device count",
       security: [{ CookieAuth: [] }],
       responses: {
-        "200": { description: "Push configuration and subscription count" },
-        "401": { description: "Unauthorized" },
+        "200": jsonResponse("Push configuration and subscription count", OK_RESPONSE_SCHEMA),
+        "401": UNAUTHORIZED,
       },
     },
     post: {
       tags: ["Push"],
       summary: "Subscribe device, unsubscribe device, or send a test notification",
+      description:
+        "Subscription endpoints must be https URLs on a browser push service (FCM, Mozilla, Apple, WNS).",
       security: [{ CookieAuth: [] }],
-      requestBody: {
-        required: true,
-        content: {
-          "application/json": {
-            schema: {
-              type: "object",
-              properties: {
-                action: { type: "string", enum: ["subscribe", "unsubscribe", "test"] },
-              },
-              required: ["action"],
-            },
-          },
-        },
-      },
+      requestBody: jsonRequestBody(pushActionSchema),
       responses: {
-        "200": { description: "Push action completed" },
-        "400": {
-          description:
-            "Invalid payload, or a subscription endpoint outside the browser push services (FCM, Mozilla, Apple, WNS)",
-        },
-        "401": { description: "Unauthorized" },
+        "200": jsonResponse("Push action completed", OK_RESPONSE_SCHEMA),
+        "400": errorResponse(
+          "Invalid payload, or a subscription endpoint outside the browser push services"
+        ),
+        "401": UNAUTHORIZED,
+        "429": errorResponse("Rate limited (30/min)"),
+        "500": errorResponse("Push action failed"),
       },
     },
   },
@@ -164,39 +136,19 @@ export const APP_PATHS = {
       tags: ["Webhook"],
       summary: "Process an incoming WhatsApp message or web console command",
       description:
-        "Authenticated before the body is read; the bridge secret is accepted only in a header.",
-      security: [{ CookieAuth: [] }, { BearerAuth: [] }, { BridgeSecretAuth: [] }],
-      requestBody: {
-        required: true,
-        content: {
-          "application/json": {
-            schema: {
-              type: "object",
-              properties: {
-                messageId: {
-                  type: "string",
-                  description:
-                    "Client-generated stable id (UUID). The stored reply uses <messageId>:reply.",
-                },
-                chatId: { type: "string" },
-                text: { type: "string" },
-                chatName: { type: "string" },
-                simulateOnly: { type: "boolean" },
-              },
-              required: ["chatId", "text"],
-            },
-          },
-        },
-      },
+        "Authenticated before the body is read; the bridge secret is accepted only in a header. `messageId` is a client-generated stable id; the stored reply uses <messageId>:reply.",
+      security: BRIDGE_AUTH,
+      requestBody: jsonRequestBody(webhookMessageSchema),
       responses: {
-        "200": {
-          description:
-            "Brain result: triggered, replyText (with signature), replyDisplayText (as stored), triggerHistoryId, replyHistoryId, latencyMs, paused, llmUnavailable.",
-        },
-        "400": { description: "Validation failed or body over 64 KB" },
-        "401": { description: "Unauthorized" },
-        "429": { description: "Rate limited (30/min)" },
+        "200": jsonResponse(
+          "Brain result: triggered, replyText (with signature), replyDisplayText (as stored), triggerHistoryId, replyHistoryId, latencyMs, paused, llmUnavailable.",
+          OK_RESPONSE_SCHEMA
+        ),
+        "400": BAD_REQUEST,
+        "401": UNAUTHORIZED,
+        "429": errorResponse("Rate limited (30/min)"),
+        "500": SERVER_ERROR,
       },
     },
   },
-} as const;
+};

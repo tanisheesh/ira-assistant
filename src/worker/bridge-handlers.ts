@@ -9,6 +9,7 @@ import { WorkerBridgeDeps } from "./http-bridge";
 import { summarizeReceiveHealth } from "./receive-monitor";
 import { clearScheduledReconnect, scheduleWorkerReconnect } from "./reconnect";
 import { SafeSendPayload } from "./send-dispatcher";
+import { summarizeWorkerHealth } from "./health-status";
 import { getReceiveHealth, publishWorkerStatus } from "./worker-status";
 import { uptimeSeconds, ws } from "./worker-state";
 
@@ -40,25 +41,35 @@ export function createBridgeHandlers(
   send: (payload: SafeSendPayload) => Promise<boolean>
 ): WorkerBridgeDeps {
   return {
-    getHealthPayload: () => ({
-      ok: true,
-      service: "ira-whatsapp-worker",
-      instanceId: ws.instanceId,
-      hasWorkerLock: ws.hasWorkerLock,
-      connected: Boolean(ws.activeSocket?.user),
-      totalMessagesRead: ws.totalMessagesRead,
-      lastMessageReadAt: ws.lastMessageReadAt,
-      uptimeSeconds: uptimeSeconds(),
-      reconnectCount: ws.totalReconnects,
-      antiBan: getAntiBanMetrics(),
-      receive: { ...getReceiveHealth(), drops: summarizeReceiveHealth(ws.receive).totals.drops },
-      authStore: (({ readFailures, writeFailures, encrypted }) => ({
-        readFailures,
-        writeFailures,
-        encrypted,
-      }))(getAuthStoreStats()),
-      timestamp: new Date().toISOString(),
-    }),
+    getHealthPayload: () => {
+      const connected = Boolean(ws.activeSocket?.user);
+      const receive = getReceiveHealth();
+      const { readFailures, writeFailures, encrypted } = getAuthStoreStats();
+      return {
+        ok: true,
+        ...summarizeWorkerHealth({
+          connected,
+          hasWorkerLock: ws.hasWorkerLock,
+          deafSuspect: receive.deafSuspect,
+          needsRelink: receive.needsRelink,
+          authReadFailures: readFailures,
+          authWriteFailures: writeFailures,
+          authEncrypted: encrypted,
+        }),
+        service: "ira-whatsapp-worker",
+        instanceId: ws.instanceId,
+        hasWorkerLock: ws.hasWorkerLock,
+        connected,
+        totalMessagesRead: ws.totalMessagesRead,
+        lastMessageReadAt: ws.lastMessageReadAt,
+        uptimeSeconds: uptimeSeconds(),
+        reconnectCount: ws.totalReconnects,
+        antiBan: getAntiBanMetrics(),
+        receive: { ...receive, drops: summarizeReceiveHealth(ws.receive).totals.drops },
+        authStore: { readFailures, writeFailures, encrypted },
+        timestamp: new Date().toISOString(),
+      };
+    },
     isConnected: () => Boolean(ws.activeSocket?.user),
     onSyncContacts: async () => {
       if (!ws.activeSocket) return { synced: false };

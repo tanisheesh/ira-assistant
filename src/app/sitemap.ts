@@ -1,9 +1,5 @@
 import type { MetadataRoute } from "next";
-
-const SITE_URL = (process.env.NEXT_PUBLIC_APP_URL ?? "https://ira.tanisheesh.in").replace(
-  /\/$/,
-  ""
-);
+import { SITE_URL } from "@/lib/site-url";
 
 const STATIC_ROUTES: Array<{
   path: string;
@@ -11,9 +7,9 @@ const STATIC_ROUTES: Array<{
   changeFrequency: MetadataRoute.Sitemap[number]["changeFrequency"];
   priority: number;
 }> = [
-  { path: "/", lastModified: "2026-11-29", changeFrequency: "weekly", priority: 1.0 },
-  { path: "/api-docs", lastModified: "2026-11-29", changeFrequency: "monthly", priority: 0.7 },
-  { path: "/privacy", lastModified: "2026-11-29", changeFrequency: "yearly", priority: 0.3 },
+  { path: "/", lastModified: "2026-12-03", changeFrequency: "weekly", priority: 1.0 },
+  { path: "/api-docs", lastModified: "2026-12-03", changeFrequency: "monthly", priority: 0.7 },
+  { path: "/privacy", lastModified: "2026-12-03", changeFrequency: "yearly", priority: 0.3 },
   { path: "/terms", lastModified: "2026-11-29", changeFrequency: "yearly", priority: 0.3 },
 ];
 
