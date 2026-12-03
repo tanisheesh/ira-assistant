@@ -68,4 +68,34 @@ test.describe("Ask Ira private console", () => {
       a11y.violations.filter((v) => v.impact === "critical" || v.impact === "serious")
     ).toEqual([]);
   });
+
+  test("sending keeps the thread pinned to the newest reply", async ({ page }) => {
+    await openAskIra(page);
+    const input = page.getByLabel("Message Ira privately");
+    await input.fill("help");
+    await input.press("Enter");
+    await expect(page.locator("main").getByText("Quick Commands").last()).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 200
+        )
+      )
+      .toBe(true);
+  });
+
+  test("private dashboard has no page footer; credits and status live in the sidebar", async ({
+    page,
+  }, testInfo) => {
+    await openAskIra(page);
+    await expect(page.locator("footer")).toHaveCount(0);
+    if (testInfo.project.name.startsWith("desktop")) {
+      const sidebar = page.locator("aside");
+      await expect(sidebar).toContainText(/All Systems Functional/i, { timeout: 15_000 });
+      await expect(sidebar).toContainText(String(new Date().getFullYear()));
+      await expect(sidebar.locator('a[href^="https://tanisheesh.in"]')).toBeVisible();
+    }
+  });
 });

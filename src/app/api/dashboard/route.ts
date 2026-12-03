@@ -7,6 +7,7 @@ import {
 } from "@/lib/ai-client";
 import { getAntiBanMetrics } from "@/lib/anti-ban";
 import { getSessionFromRequest } from "@/lib/auth";
+import { IRA_CHAT_HISTORY_WINDOW } from "@/lib/ira-chat-merge";
 import { loadContactBook, resolveFormattedPhone, resolveSavedDisplayName } from "@/lib/contacts";
 import { executeDashboardAction } from "@/lib/dashboard-actions";
 import { logger } from "@/lib/logger";
@@ -73,7 +74,7 @@ export async function GET(req: NextRequest) {
     if (chatHistoryId) {
       const [meta, rawMessages] = await Promise.all([
         getChatMeta(chatHistoryId),
-        getChatHistory(chatHistoryId, 60),
+        getChatHistory(chatHistoryId, IRA_CHAT_HISTORY_WINDOW),
       ]);
       const messages = rawMessages.map((m) => ({
         ...m,

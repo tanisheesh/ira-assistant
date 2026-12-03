@@ -43,6 +43,18 @@ export default defineConfig({
           // Test-only owner session for authenticated dashboard specs (tests/e2e/ask-ira.spec.ts).
           AUTH_SECRET: "e2e-auth-secret-for-playwright-only",
           DASHBOARD_ALLOWED_EMAILS: "owner@e2e.test",
+          // `next start` also reads a local `.env`; blank (defined) values win over it, so a local
+          // e2e run always uses the in-memory store and never touches production services.
+          UPSTASH_REDIS_REST_URL: "",
+          UPSTASH_REDIS_REST_TOKEN: "",
+          QSTASH_TOKEN: "",
+          WA_WORKER_URL: "",
+          BRIDGE_SECRET: "",
+          OPENROUTER_API_KEY: "",
+          GROQ_API_KEY: "",
+          GITHUB_TOKEN: "",
+          SMTP_PASS: "",
+          VAPID_PRIVATE_KEY: "",
         },
       },
 });

@@ -13,7 +13,7 @@ import { SidebarNav, WorkspaceHeader } from "@/components/features/sidebar-nav";
 import { ActionDialog, ActionDialogConfig } from "@/components/ui/action-dialog";
 import { DashboardSkeleton } from "@/components/ui/dashboard-skeleton";
 import { ErrorBanner } from "@/components/ui/error-banner";
-import { SiteFooter } from "@/components/ui/site-footer";
+import { SidebarCredits } from "@/components/ui/sidebar-credits";
 import { ToastBanner } from "@/components/ui/toast-banner";
 import { useDashboard } from "@/hooks/use-dashboard";
 
@@ -130,7 +130,13 @@ export function CommandCenter({ initialAuthenticated, initialEmail = null }: Com
           </div>
         ) : null}
 
-        <main className="flex-1">
+        <main
+          className={`flex-1 lg:pb-0 ${
+            section === "ira"
+              ? "pb-[calc(3.5rem+env(safe-area-inset-bottom))]"
+              : "pb-[calc(4.75rem+env(safe-area-inset-bottom))]"
+          }`}
+        >
           {section === "overview" ? (
             <OverviewTab
               data={d.data}
@@ -337,12 +343,10 @@ export function CommandCenter({ initialAuthenticated, initialEmail = null }: Com
               onLogout={d.handleLogout}
             />
           ) : null}
+          {section === "setup" ? (
+            <SidebarCredits className="lg:hidden px-4 sm:px-6 pb-6 text-center" />
+          ) : null}
         </main>
-
-        <SiteFooter
-          apiDocsHref="/api-docs"
-          className="pb-[calc(4.75rem+env(safe-area-inset-bottom))] lg:pb-3.5"
-        />
       </div>
 
       <ActionDialog config={dialogConfig} onClose={() => setDialogConfig(null)} />
