@@ -1,4 +1,4 @@
-import { findRelevantCrossChatDossiers } from "../history-sync";
+import { findRelevantCrossChatDossiers } from "../history-digest";
 import { retrieveRelevantMemories } from "../memory";
 import {
   detectWakeInvocation,

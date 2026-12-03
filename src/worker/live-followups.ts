@@ -1,5 +1,5 @@
 import { WAMessage } from "@whiskeysockets/baileys";
-import { maybeConnectNewMessagesToDossier } from "../lib/history-sync";
+import { maybeConnectNewMessagesToDossier } from "../lib/history-digest";
 import { logger as appLogger, sanitizeLogValue } from "../lib/logger";
 import { maybeLearnFromPassiveChat } from "../lib/memory";
 import { getChatMeta, getHistorySyncState, upsertChatMeta } from "../lib/store";
