@@ -51,7 +51,7 @@ export function ToastBanner({ toast, onClose }: ToastBannerProps) {
           type="button"
           aria-label="Dismiss notification"
           onClick={onClose}
-          className="p-2 rounded text-ink-muted hover:text-white cursor-pointer"
+          className="p-2.5 sm:p-2 rounded text-ink-muted hover:text-white cursor-pointer"
         >
           <X className="h-3.5 w-3.5" aria-hidden="true" />
         </button>

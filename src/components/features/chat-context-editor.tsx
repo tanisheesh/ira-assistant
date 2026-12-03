@@ -56,7 +56,7 @@ export function ChatContextEditor({
             aria-label="Close chat details"
             title="Close (Esc)"
             onClick={onClose}
-            className="sm:hidden h-8 w-8 rounded-md border border-white/[0.1] text-ink-muted hover:text-white hover:bg-white/[0.06] inline-flex items-center justify-center cursor-pointer shrink-0"
+            className="sm:hidden h-10 w-10 rounded-md border border-white/[0.1] text-ink-muted hover:text-white hover:bg-white/[0.06] inline-flex items-center justify-center cursor-pointer shrink-0"
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />
           </button>

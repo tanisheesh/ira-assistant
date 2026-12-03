@@ -79,8 +79,9 @@ export function RemindersTab({
                   <button
                     key={id}
                     type="button"
+                    aria-pressed={remFilter === id}
                     onClick={() => setRemFilter(id)}
-                    className={`h-7 px-2.5 rounded text-[11px] font-mono tabular-nums transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`h-10 sm:h-7 px-2.5 rounded text-[11px] font-mono tabular-nums transition-colors cursor-pointer whitespace-nowrap ${
                       remFilter === id
                         ? "bg-ink text-canvas font-semibold"
                         : "text-ink-muted hover:text-ink border border-white/[0.08]"
@@ -184,14 +185,14 @@ export function RemindersTab({
                         type="button"
                         disabled={firingId === r.id}
                         onClick={() => void onFireReminder(r.id)}
-                        className="h-9 sm:h-8 rounded-md bg-ink hover:bg-accent text-canvas text-xs font-semibold px-3.5 sm:px-3 transition-colors cursor-pointer whitespace-nowrap"
+                        className="h-10 sm:h-8 rounded-md bg-ink hover:bg-accent text-canvas text-xs font-semibold px-3.5 sm:px-3 transition-colors cursor-pointer whitespace-nowrap"
                       >
                         {firingId === r.id ? "..." : "Send"}
                       </button>
                       <button
                         type="button"
                         onClick={() => void onCancelReminder(r.id)}
-                        className="h-9 sm:h-8 rounded-md border border-white/[0.1] text-ink-muted hover:text-rose-300 text-xs px-3 transition-colors cursor-pointer whitespace-nowrap"
+                        className="h-10 sm:h-8 rounded-md border border-white/[0.1] text-ink-muted hover:text-rose-300 text-xs px-3 transition-colors cursor-pointer whitespace-nowrap"
                       >
                         Cancel
                       </button>

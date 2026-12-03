@@ -71,7 +71,7 @@ export function SetupSessionSection({
                   type="button"
                   disabled={syncBusy}
                   onClick={onDisconnectWhatsApp}
-                  className="w-full sm:w-auto h-9 sm:h-8 px-3 rounded-md border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 shrink-0 whitespace-nowrap"
+                  className="w-full sm:w-auto h-10 sm:h-8 px-3 rounded-md border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 shrink-0 whitespace-nowrap"
                 >
                   <Unplug className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Disconnect</span>
@@ -81,7 +81,7 @@ export function SetupSessionSection({
                   type="button"
                   disabled={syncBusy}
                   onClick={onCancelPairing}
-                  className="w-full sm:w-auto h-9 sm:h-8 px-3 rounded-md border border-white/[0.12] bg-surface hover:bg-surface-hover text-ink-secondary hover:text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 shrink-0 whitespace-nowrap"
+                  className="w-full sm:w-auto h-10 sm:h-8 px-3 rounded-md border border-white/[0.12] bg-surface hover:bg-surface-hover text-ink-secondary hover:text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 shrink-0 whitespace-nowrap"
                 >
                   <span>Cancel</span>
                 </button>
@@ -90,7 +90,7 @@ export function SetupSessionSection({
                   type="button"
                   disabled={syncBusy}
                   onClick={onConnectWhatsApp}
-                  className="w-full sm:w-auto h-9 sm:h-8 px-3.5 rounded-md bg-ink hover:bg-accent text-canvas text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 shrink-0 whitespace-nowrap"
+                  className="w-full sm:w-auto h-10 sm:h-8 px-3.5 rounded-md bg-ink hover:bg-accent text-canvas text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 shrink-0 whitespace-nowrap"
                 >
                   <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Connect WhatsApp</span>
@@ -138,7 +138,7 @@ export function SetupSessionSection({
         <button
           type="button"
           onClick={() => void onExportBackup()}
-          className="w-full sm:w-auto h-9 sm:h-8 px-3 rounded-md border border-white/[0.12] bg-surface hover:bg-surface-hover text-ink text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+          className="w-full sm:w-auto h-10 sm:h-8 px-3 rounded-md border border-white/[0.12] bg-surface hover:bg-surface-hover text-ink text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
         >
           <Download className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
           <span>Export JSON</span>
@@ -157,7 +157,7 @@ export function SetupSessionSection({
         <button
           type="button"
           onClick={() => void onLogout()}
-          className="w-full sm:w-auto h-9 sm:h-8 px-3 rounded-md border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+          className="w-full sm:w-auto h-10 sm:h-8 px-3 rounded-md border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
         >
           <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
           <span>Sign out web</span>

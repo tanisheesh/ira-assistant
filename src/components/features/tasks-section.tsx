@@ -100,7 +100,7 @@ export function TasksSection({
                 type="button"
                 aria-label={`Delete task ${t.title}`}
                 onClick={() => void onDeleteTask(t.id)}
-                className="p-2 -mr-1 text-ink-muted hover:text-rose-400 cursor-pointer shrink-0"
+                className="p-2.5 sm:p-2 -mr-1 text-ink-muted hover:text-rose-400 cursor-pointer shrink-0"
               >
                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
               </button>

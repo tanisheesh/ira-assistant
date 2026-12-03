@@ -56,7 +56,7 @@ export function SetupControlsSection({
         <button
           type="button"
           onClick={() => void onTogglePause()}
-          className={`h-9 sm:h-8 px-3 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
+          className={`h-10 sm:h-8 px-3 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
             isPaused
               ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25"
               : "bg-rose-500/12 text-rose-300 border border-rose-500/30 hover:bg-rose-500/20"
@@ -84,8 +84,9 @@ export function SetupControlsSection({
         </div>
         <button
           type="button"
+          aria-pressed={focusMode.active}
           onClick={() => void onToggleFocus()}
-          className={`h-9 sm:h-8 px-3 rounded-md text-xs font-semibold transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
+          className={`h-10 sm:h-8 px-3 rounded-md text-xs font-semibold transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
             focusMode.active
               ? "bg-accent text-canvas"
               : "bg-surface border border-white/[0.1] text-ink hover:bg-surface-hover"
@@ -106,8 +107,10 @@ export function SetupControlsSection({
           </div>
           <button
             type="button"
+            aria-pressed={morningBrief.enabled}
+            aria-label={`Morning brief: ${morningBrief.enabled ? "Enabled" : "Off"}`}
             onClick={() => void onToggleMorningBrief()}
-            className={`h-9 sm:h-8 px-3 rounded-md text-xs font-semibold transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
+            className={`h-10 sm:h-8 px-3 rounded-md text-xs font-semibold transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
               morningBrief.enabled
                 ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
                 : "bg-surface border border-white/[0.1] text-ink-muted"
@@ -120,7 +123,7 @@ export function SetupControlsSection({
           <label htmlFor="morning-brief-time" className="font-mono text-[11px] text-ink-muted">
             Time ({zone}):
           </label>
-          <div className="relative h-9 sm:h-8 min-w-[116px] rounded-md bg-surface border border-white/[0.1] focus-within:border-accent px-2.5 flex items-center justify-between gap-2">
+          <div className="relative h-10 sm:h-8 min-w-[116px] rounded-md bg-surface border border-white/[0.1] focus-within:border-accent px-2.5 flex items-center justify-between gap-2">
             <span aria-hidden="true" className="text-xs font-mono tabular-nums text-ink">
               {effectiveBriefTime}
             </span>
@@ -147,7 +150,7 @@ export function SetupControlsSection({
                   setBriefTimeDraft(null);
                 }
               }}
-              className="h-9 sm:h-8 px-3 rounded-md bg-ink hover:bg-accent text-canvas text-xs font-semibold cursor-pointer"
+              className="h-10 sm:h-8 px-3 rounded-md bg-ink hover:bg-accent text-canvas text-xs font-semibold cursor-pointer"
             >
               Save
             </button>

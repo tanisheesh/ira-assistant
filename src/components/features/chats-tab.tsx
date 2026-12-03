@@ -119,11 +119,12 @@ export function ChatsTab({
                 <button
                   key={id}
                   type="button"
+                  aria-pressed={chatTypeFilter === id}
                   onClick={() => {
                     setChatTypeFilter(id);
                     setChatLimit(35);
                   }}
-                  className={`h-9 sm:h-8 px-3 rounded-md text-xs font-medium cursor-pointer transition-colors whitespace-nowrap ${
+                  className={`h-10 sm:h-8 px-3 rounded-md text-xs font-medium cursor-pointer transition-colors whitespace-nowrap ${
                     chatTypeFilter === id
                       ? "bg-ink text-canvas"
                       : "text-ink-muted hover:text-ink border border-white/[0.08]"
@@ -138,7 +139,7 @@ export function ChatsTab({
               type="button"
               disabled={contactsSyncing}
               onClick={onSyncContacts}
-              className="h-9 sm:h-8 px-3 rounded-md text-xs font-mono border border-accent/35 bg-accent/10 text-accent hover:bg-accent/20 flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-40 whitespace-nowrap shrink-0"
+              className="h-10 sm:h-8 px-3 rounded-md text-xs font-mono border border-accent/35 bg-accent/10 text-accent hover:bg-accent/20 flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-40 whitespace-nowrap shrink-0"
             >
               <RefreshCw
                 className={`h-3 w-3 shrink-0 ${contactsSyncing ? "animate-spin" : ""}`}

@@ -40,7 +40,7 @@ export function ChatRowSummary({
               aria-label={`Rename ${chat.name}`}
               title="Rename contact"
               onClick={() => onRename(chat.chatId, chat.name)}
-              className="p-1.5 -m-0.5 rounded text-ink-muted hover:text-accent cursor-pointer shrink-0"
+              className="p-2.5 sm:p-1.5 -m-1 sm:-m-0.5 rounded text-ink-muted hover:text-accent cursor-pointer shrink-0"
             >
               <Pencil className="h-3 w-3" aria-hidden="true" />
             </button>
@@ -78,7 +78,7 @@ export function ChatRowSummary({
           aria-label={`Tone for ${chat.name}`}
           value={chat.tone}
           onChange={(e) => onSetTone(chat.chatId, e.target.value)}
-          className="h-9 sm:h-8 rounded-md bg-surface border border-white/[0.1] px-2.5 text-sm sm:text-xs text-ink"
+          className="h-10 sm:h-8 rounded-md bg-surface border border-white/[0.1] px-2.5 text-sm sm:text-xs text-ink"
         >
           <option value="auto">Auto tone</option>
           <option value="casual">Casual Hinglish</option>

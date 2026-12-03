@@ -41,7 +41,7 @@ export function PushNotificationsCard({ onNotify }: PushNotificationsCardProps) 
                 type="button"
                 disabled={busy}
                 onClick={() => void sendTest()}
-                className="flex-1 sm:flex-none h-9 sm:h-8 px-3 rounded-md border border-white/[0.12] bg-surface hover:bg-surface-hover text-ink text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap"
+                className="flex-1 sm:flex-none h-10 sm:h-8 px-3 rounded-md border border-white/[0.12] bg-surface hover:bg-surface-hover text-ink text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap"
               >
                 <Send className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
                 <span>Test</span>
@@ -50,7 +50,7 @@ export function PushNotificationsCard({ onNotify }: PushNotificationsCardProps) 
                 type="button"
                 disabled={busy}
                 onClick={() => void disable()}
-                className="flex-1 sm:flex-none h-9 sm:h-8 px-3 rounded-md border border-white/[0.12] bg-surface hover:bg-rose-500/15 hover:border-rose-500/30 hover:text-rose-200 text-ink-secondary text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap"
+                className="flex-1 sm:flex-none h-10 sm:h-8 px-3 rounded-md border border-white/[0.12] bg-surface hover:bg-rose-500/15 hover:border-rose-500/30 hover:text-rose-200 text-ink-secondary text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap"
               >
                 <BellOff className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Disable</span>
@@ -70,7 +70,7 @@ export function PushNotificationsCard({ onNotify }: PushNotificationsCardProps) 
               type="button"
               disabled={busy || status !== "ready"}
               onClick={() => void enable()}
-              className="w-full sm:w-auto h-9 sm:h-8 px-3 rounded-md bg-ink hover:bg-accent text-canvas text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-35 whitespace-nowrap"
+              className="w-full sm:w-auto h-10 sm:h-8 px-3 rounded-md bg-ink hover:bg-accent text-canvas text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-35 whitespace-nowrap"
             >
               <Bell className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{busy ? "Enabling..." : "Enable Push"}</span>

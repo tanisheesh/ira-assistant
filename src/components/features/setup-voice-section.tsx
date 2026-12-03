@@ -86,7 +86,7 @@ export function SetupVoiceSection({
             type="button"
             disabled={voiceBusy}
             onClick={() => void onReanalyzeStyle()}
-            className="h-9 sm:h-8 text-xs font-mono text-ink-secondary hover:text-white px-3 cursor-pointer"
+            className="h-10 sm:h-8 text-xs font-mono text-ink-secondary hover:text-white px-3 cursor-pointer"
           >
             Re-analyze
           </button>
@@ -94,7 +94,7 @@ export function SetupVoiceSection({
             type="button"
             disabled={voiceBusy || !voiceDirty}
             onClick={() => void handleSave()}
-            className="h-9 sm:h-8 rounded-md bg-ink hover:bg-accent disabled:opacity-30 text-canvas text-xs font-semibold px-3.5 cursor-pointer transition-colors whitespace-nowrap"
+            className="h-10 sm:h-8 rounded-md bg-ink hover:bg-accent disabled:opacity-30 text-canvas text-xs font-semibold px-3.5 cursor-pointer transition-colors whitespace-nowrap"
           >
             Save DNA
           </button>

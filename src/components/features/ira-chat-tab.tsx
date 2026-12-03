@@ -187,7 +187,7 @@ export function IraChatTab({
             <button
               type="submit"
               disabled={thinking || !input.trim()}
-              className="h-9 sm:h-8 rounded-md bg-ink hover:bg-accent text-canvas font-semibold text-xs px-3.5 sm:px-3 flex items-center gap-1.5 disabled:opacity-35 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+              className="h-10 sm:h-8 rounded-md bg-ink hover:bg-accent text-canvas font-semibold text-xs px-3.5 sm:px-3 flex items-center gap-1.5 disabled:opacity-35 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
             >
               {thinking ? (
                 <Loader2 className="h-3.5 w-3.5 sm:h-3 sm:w-3 animate-spin" aria-hidden="true" />

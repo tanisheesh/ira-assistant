@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { Plus, Search, Trash2, Upload } from "lucide-react";
 import { EmptyState } from "../ui/empty-state";
 import { findOptionValue, SelectOption } from "@/lib/select-options";
@@ -41,6 +41,7 @@ export function MemoryTab({
   onAddMemory,
   onDeleteMemory,
 }: MemoryTabProps) {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [memKey, setMemKey] = useState("");
   const [memContent, setMemContent] = useState("");
   const [memCategory, setMemCategory] = useState<MemoryCategory>("people");
@@ -94,25 +95,33 @@ export function MemoryTab({
               type="button"
               disabled={compacting}
               onClick={onCompactMemories}
-              className="h-9 sm:h-8 rounded-md border border-white/[0.1] bg-surface hover:border-accent/50 text-ink text-xs px-3 transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap truncate"
+              className="h-10 sm:h-8 rounded-md border border-white/[0.1] bg-surface hover:border-accent/50 text-ink text-xs px-3 transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap truncate"
             >
               {compacting ? "Compacting..." : "Compact Duplicates"}
             </button>
-            <label className="h-9 sm:h-8 rounded-md border border-white/[0.1] bg-surface text-ink text-xs px-3 flex items-center justify-center gap-1.5 cursor-pointer hover:bg-surface-hover whitespace-nowrap">
+            <button
+              type="button"
+              disabled={txtUploading}
+              onClick={() => fileInputRef.current?.click()}
+              className="h-10 sm:h-8 rounded-md border border-white/[0.1] bg-surface text-ink text-xs px-3 flex items-center justify-center gap-1.5 cursor-pointer hover:bg-surface-hover whitespace-nowrap disabled:opacity-40"
+            >
               <Upload className="h-3 w-3 text-accent shrink-0" aria-hidden="true" />
-              <span>{txtUploading ? "..." : "Import .txt"}</span>
-              <input
-                type="file"
-                accept=".txt"
-                disabled={txtUploading}
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) onUploadTxt(file);
-                  e.target.value = "";
-                }}
-                className="hidden"
-              />
-            </label>
+              <span>{txtUploading ? "Importing..." : "Import .txt"}</span>
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".txt,text/plain"
+              aria-label="WhatsApp chat export (.txt)"
+              tabIndex={-1}
+              disabled={txtUploading}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) onUploadTxt(file);
+                e.target.value = "";
+              }}
+              className="hidden"
+            />
           </div>
         </div>
 
@@ -192,11 +201,12 @@ export function MemoryTab({
               <button
                 key={val}
                 type="button"
+                aria-pressed={memFilter === val}
                 onClick={() => {
                   setMemFilter(val);
                   setMemLimit(35);
                 }}
-                className={`h-8 px-3 rounded-md text-xs font-medium transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
+                className={`h-10 sm:h-8 px-3 rounded-md text-xs font-medium transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
                   memFilter === val
                     ? "bg-ink text-canvas"
                     : "text-ink-muted hover:text-ink border border-white/[0.07]"
@@ -241,7 +251,7 @@ export function MemoryTab({
                 type="button"
                 aria-label={`Delete memory ${m.key}`}
                 onClick={() => void onDeleteMemory(m.id)}
-                className="p-2 -mr-1 text-ink-muted hover:text-rose-400 shrink-0 cursor-pointer"
+                className="p-2.5 sm:p-2 -mr-1 text-ink-muted hover:text-rose-400 shrink-0 cursor-pointer"
               >
                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
