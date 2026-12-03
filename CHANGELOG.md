@@ -31,6 +31,7 @@ This format is based on [Keep a Changelog](https://keepachangelog.com), and rele
 ### 🔒 Security
 - Patched `ws` to 8.23.1 (Baileys socket: unbounded pong replies could exhaust memory) and `cross-spawn` to 7.1.x (dev-only eslint chain: Windows batch-file command injection) via pnpm overrides
 - Test Upstash fake matches its host by exact origin and never echoes error stack traces (CodeQL)
+- Worker `Dockerfile` copies `pnpm-workspace.yaml`, so the frozen install no longer fails on the recorded overrides and actually applies the patched versions
 
 ---
 

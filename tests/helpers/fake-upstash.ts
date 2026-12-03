@@ -32,7 +32,8 @@ export function installFakeUpstash() {
       failNext--;
       return new Response(JSON.stringify({ error: "injected failure" }), { status: 500 });
     }
-    const command = JSON.parse(String(init?.body)) as (string | number)[];
+    const body = init?.body ?? (input instanceof Request ? await input.text() : undefined);
+    const command = JSON.parse(String(body)) as (string | number)[];
     try {
       const result = execMemoryCommand(command);
       return new Response(JSON.stringify({ result: result ?? null }), { status: 200 });
