@@ -2,13 +2,23 @@
 
 import React, { useState } from "react";
 import { Calendar, Clock, Plus } from "lucide-react";
+import { openNativePicker } from "@/lib/native-picker";
+import { findOptionValue, SelectOption } from "@/lib/select-options";
+import type { RecurrenceRule } from "@/lib/types";
+
+const RECURRENCE_OPTIONS: SelectOption<RecurrenceRule>[] = [
+  { value: "none", label: "Once" },
+  { value: "daily", label: "Daily" },
+  { value: "weekdays", label: "Weekdays" },
+  { value: "weekly", label: "Weekly" },
+];
 
 interface ReminderComposerProps {
   chats: Array<{ chatId: string; name: string; isGroup: boolean }>;
   onCreateReminder: (payload: {
     taskDescription: string;
     triggerAt: string;
-    recurrence: "none" | "daily" | "weekdays" | "weekly";
+    recurrence: RecurrenceRule;
     chatId?: string;
     chatName?: string;
   }) => Promise<void>;
@@ -49,21 +59,11 @@ function formatTimeLabel(timeVal: string): string {
   });
 }
 
-function tryOpenPicker(input: HTMLInputElement) {
-  try {
-    if (typeof input.showPicker === "function") {
-      input.showPicker();
-    }
-  } catch {
-    // Fallback to browser's native input focus behavior
-  }
-}
-
 export function ReminderComposer({ chats, onCreateReminder }: ReminderComposerProps) {
   const [task, setTask] = useState("");
   const [dateVal, setDateVal] = useState("");
   const [timeVal, setTimeVal] = useState("");
-  const [recurrence, setRecurrence] = useState<"none" | "daily" | "weekdays" | "weekly">("none");
+  const [recurrence, setRecurrence] = useState<RecurrenceRule>("none");
   const [chatId, setChatId] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -161,7 +161,7 @@ export function ReminderComposer({ chats, onCreateReminder }: ReminderComposerPr
               if (formError) setFormError(null);
             }}
             placeholder="Remind me to..."
-            className="w-full h-10 sm:h-9 rounded-md bg-[#141417] border border-white/[0.1] px-3 text-base sm:text-xs text-[#F5F4F0] placeholder:text-[#8B8A84] focus:border-[#E8925A]"
+            className="w-full h-10 sm:h-9 rounded-md bg-surface border border-white/[0.1] px-3 text-base sm:text-xs text-ink placeholder:text-ink-muted focus:border-accent"
           />
         </div>
 
@@ -173,7 +173,7 @@ export function ReminderComposer({ chats, onCreateReminder }: ReminderComposerPr
             id="rem-chat-select"
             value={chatId}
             onChange={(e) => setChatId(e.target.value)}
-            className="w-full h-10 sm:h-9 rounded-md bg-[#141417] border border-white/[0.1] px-2.5 text-base sm:text-xs text-[#F5F4F0]"
+            className="w-full h-10 sm:h-9 rounded-md bg-surface border border-white/[0.1] px-2.5 text-base sm:text-xs text-ink"
           >
             <option value="">Deliver to: Self-Chat</option>
             {chats.slice(0, 60).map((c) => (
@@ -189,46 +189,46 @@ export function ReminderComposer({ chats, onCreateReminder }: ReminderComposerPr
       {/* Row 2: Cross-Platform Visible Date & Time Pickers + Recurrence + Submit */}
       <div className="grid grid-cols-2 sm:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)_minmax(0,0.95fr)_auto] gap-2">
         <div className="min-w-0">
-          <div className="relative h-10 sm:h-9 rounded-md bg-[#141417] border border-white/[0.1] focus-within:border-[#E8925A] focus-within:ring-1 focus-within:ring-[#E8925A]/25 px-3 flex items-center justify-between gap-2 transition-all">
+          <div className="relative h-10 sm:h-9 rounded-md bg-surface border border-white/[0.1] focus-within:border-accent focus-within:ring-1 focus-within:ring-accent/25 px-3 flex items-center justify-between gap-2 transition-all">
             <span
               aria-hidden="true"
               className={`text-sm sm:text-xs tabular-nums truncate ${
-                dateVal ? "text-[#F5F4F0] font-medium" : "text-[#8B8A84]"
+                dateVal ? "text-ink font-medium" : "text-ink-muted"
               }`}
             >
               {dateVal ? formatDateLabel(dateVal) : "Pick date"}
             </span>
-            <Calendar className="h-3.5 w-3.5 text-[#E8925A] shrink-0" aria-hidden="true" />
+            <Calendar className="h-3.5 w-3.5 text-accent shrink-0" aria-hidden="true" />
             <input
               aria-label="Reminder date"
               data-no-focus-ring="true"
               type="date"
               value={dateVal}
               onChange={(e) => handleDateChange(e.target.value)}
-              onClick={(e) => tryOpenPicker(e.currentTarget)}
+              onClick={(e) => openNativePicker(e.currentTarget)}
               className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
             />
           </div>
         </div>
 
         <div className="min-w-0">
-          <div className="relative h-10 sm:h-9 rounded-md bg-[#141417] border border-white/[0.1] focus-within:border-[#E8925A] focus-within:ring-1 focus-within:ring-[#E8925A]/25 px-3 flex items-center justify-between gap-2 transition-all">
+          <div className="relative h-10 sm:h-9 rounded-md bg-surface border border-white/[0.1] focus-within:border-accent focus-within:ring-1 focus-within:ring-accent/25 px-3 flex items-center justify-between gap-2 transition-all">
             <span
               aria-hidden="true"
               className={`text-sm sm:text-xs tabular-nums truncate ${
-                timeVal ? "text-[#F5F4F0] font-medium" : "text-[#8B8A84]"
+                timeVal ? "text-ink font-medium" : "text-ink-muted"
               }`}
             >
               {timeVal ? formatTimeLabel(timeVal) : "Pick time"}
             </span>
-            <Clock className="h-3.5 w-3.5 text-[#E8925A] shrink-0" aria-hidden="true" />
+            <Clock className="h-3.5 w-3.5 text-accent shrink-0" aria-hidden="true" />
             <input
               aria-label="Reminder time"
               data-no-focus-ring="true"
               type="time"
               value={timeVal}
               onChange={(e) => handleTimeChange(e.target.value)}
-              onClick={(e) => tryOpenPicker(e.currentTarget)}
+              onClick={(e) => openNativePicker(e.currentTarget)}
               className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
             />
           </div>
@@ -238,22 +238,24 @@ export function ReminderComposer({ chats, onCreateReminder }: ReminderComposerPr
           <select
             aria-label="Reminder recurrence"
             value={recurrence}
-            onChange={(e) =>
-              setRecurrence(e.target.value as "none" | "daily" | "weekdays" | "weekly")
-            }
-            className="w-full h-10 sm:h-9 rounded-md bg-[#141417] border border-white/[0.1] px-2.5 text-base sm:text-xs text-[#F5F4F0]"
+            onChange={(e) => {
+              const next = findOptionValue(RECURRENCE_OPTIONS, e.target.value);
+              if (next) setRecurrence(next);
+            }}
+            className="w-full h-10 sm:h-9 rounded-md bg-surface border border-white/[0.1] px-2.5 text-base sm:text-xs text-ink"
           >
-            <option value="none">Once</option>
-            <option value="daily">Daily</option>
-            <option value="weekdays">Weekdays</option>
-            <option value="weekly">Weekly</option>
+            {RECURRENCE_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
           </select>
         </div>
 
         <button
           type="submit"
           disabled={submitting}
-          className="h-10 sm:h-9 rounded-md bg-[#F5F4F0] hover:bg-[#E8925A] disabled:opacity-40 text-[#09090B] font-semibold text-xs px-3.5 flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          className="h-10 sm:h-9 rounded-md bg-ink hover:bg-accent disabled:opacity-40 text-canvas font-semibold text-xs px-3.5 flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0"
         >
           <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>{submitting ? "Saving..." : "Schedule"}</span>
@@ -262,7 +264,7 @@ export function ReminderComposer({ chats, onCreateReminder }: ReminderComposerPr
 
       {/* Quick Time Presets (1-tap mobile scheduling) */}
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar -mx-4 px-4 sm:mx-0 sm:px-0 py-0.5">
-        <span className="font-mono text-[10px] text-[#8B8A84] shrink-0 mr-0.5">When:</span>
+        <span className="font-mono text-[10px] text-ink-muted shrink-0 mr-0.5">When:</span>
         {(
           [
             ["30m", "+30m"],
@@ -275,7 +277,7 @@ export function ReminderComposer({ chats, onCreateReminder }: ReminderComposerPr
             key={id}
             type="button"
             onClick={() => applyPreset(id)}
-            className="font-mono text-[11px] sm:text-[10px] text-[#B4B2AC] hover:text-white bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.08] px-2.5 py-1 sm:px-2 sm:py-0.5 rounded transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+            className="font-mono text-[11px] sm:text-[10px] text-ink-secondary hover:text-white bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.08] px-2.5 py-1 sm:px-2 sm:py-0.5 rounded transition-colors cursor-pointer shrink-0 whitespace-nowrap"
           >
             {label}
           </button>

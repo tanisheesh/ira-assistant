@@ -1,7 +1,7 @@
-import crypto from "crypto";
 import http from "http";
 import { z } from "zod";
 import { logger } from "../lib/logger";
+import { timingSafeEqualString } from "../lib/crypto";
 
 const MAX_BODY_BYTES = 64 * 1024;
 
@@ -40,12 +40,7 @@ function isAuthorizedBridge(req: http.IncomingMessage): boolean {
   const expected = process.env.BRIDGE_SECRET?.trim();
   if (!expected) return false;
 
-  const safeEq = (candidate?: string): boolean => {
-    if (!candidate) return false;
-    const a = Buffer.from(candidate, "utf-8");
-    const b = Buffer.from(expected, "utf-8");
-    return a.length === b.length && crypto.timingSafeEqual(a, b);
-  };
+  const safeEq = (candidate?: string): boolean => timingSafeEqualString(candidate, expected);
 
   const authHeader = typeof req.headers.authorization === "string" ? req.headers.authorization : "";
   const bearerToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";

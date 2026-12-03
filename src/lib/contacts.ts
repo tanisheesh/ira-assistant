@@ -1,7 +1,15 @@
 import { logger } from "./logger";
-import { getBareIdFromJid, normalizeJid } from "./mentions";
+import { getBareIdFromJid, normalizeJid } from "./jid";
 import { isRedisConfigured, redisCommand } from "./store";
 import { updateJsonKey } from "./store/cas";
+import { ContactBookSnapshot, contactState, NameEntry } from "./contacts-state";
+
+export {
+  findContactJidByName,
+  isSavedPhonebookContact,
+  resolveFormattedPhone,
+  resolveSavedDisplayName,
+} from "./contacts-lookup";
 
 /**
  * Persistent Unified WhatsApp Contact & LID Book (`ira:contacts:v2`).
@@ -15,25 +23,6 @@ import { updateJsonKey } from "./store/cas";
 
 const CONTACTS_REDIS_KEY = "ira:contacts:v2";
 
-interface NameEntry {
-  name: string;
-  priority: number; // 3 = phonebook saved name, 2 = verifiedName, 1 = pushName
-}
-
-interface ContactBookSnapshot {
-  names: Record<string, NameEntry>;
-  lidToJid: Record<string, string>;
-  jidToLid: Record<string, string>;
-}
-
-let book: ContactBookSnapshot = {
-  names: {},
-  lidToJid: {},
-  jidToLid: {},
-};
-let loaded = false;
-let loadedAt = 0;
-let dirty = false;
 const CONTACT_BOOK_TTL_MS = 5 * 60_000;
 
 function isUnusableDisplayName(str?: string | null): boolean {
@@ -49,16 +38,16 @@ function isUnusableDisplayName(str?: string | null): boolean {
 
 export async function loadContactBook(force = false): Promise<void> {
   const now = Date.now();
-  if (loaded && !force && now - loadedAt < CONTACT_BOOK_TTL_MS) return;
-  loaded = true;
-  loadedAt = now;
+  if (contactState.loaded && !force && now - contactState.loadedAt < CONTACT_BOOK_TTL_MS) return;
+  contactState.loaded = true;
+  contactState.loadedAt = now;
   if (!isRedisConfigured()) return;
 
   try {
     const raw = await redisCommand<string>(["GET", CONTACTS_REDIS_KEY]);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<ContactBookSnapshot>;
-      book = {
+      contactState.book = {
         names: parsed.names || {},
         lidToJid: parsed.lidToJid || {},
         jidToLid: parsed.jidToLid || {},
@@ -90,22 +79,22 @@ export function mergeContactBooks(
 }
 
 export async function flushContactBook(): Promise<boolean> {
-  if (!dirty) return false;
-  dirty = false;
+  if (!contactState.dirty) return false;
+  contactState.dirty = false;
   if (!isRedisConfigured()) return false;
   try {
-    const localSnapshot = book;
+    const localSnapshot = contactState.book;
     const merged = await updateJsonKey<Partial<ContactBookSnapshot>>(
       CONTACTS_REDIS_KEY,
       {},
       (remote) => mergeContactBooks(remote, localSnapshot)
     );
     // Re-apply local edits made while the flush was in flight (they mutate `localSnapshot`).
-    book = mergeContactBooks(merged, localSnapshot);
+    contactState.book = mergeContactBooks(merged, localSnapshot);
     return true;
   } catch (err) {
     logger.warn("IraContacts", "Failed to flush contact book", { err: String(err) });
-    dirty = true;
+    contactState.dirty = true;
     return false;
   }
 }
@@ -113,11 +102,11 @@ export async function flushContactBook(): Promise<boolean> {
 function storeNameKey(key: string, name: string, priority: number) {
   if (!key || !name || isUnusableDisplayName(name)) return;
   const trimmed = name.trim();
-  const existing = book.names[key];
+  const existing = contactState.book.names[key];
   if (!existing || priority >= existing.priority) {
     if (!existing || existing.name !== trimmed || existing.priority !== priority) {
-      book.names[key] = { name: trimmed, priority };
-      dirty = true;
+      contactState.book.names[key] = { name: trimmed, priority };
+      contactState.dirty = true;
     }
   }
 }
@@ -131,20 +120,22 @@ export function linkLidAndPhone(lid?: string | null, phoneJid?: string | null) {
   const normPn = normalizeJid(phoneJid);
   if (!normLid.endsWith("@lid") || !normPn.endsWith("@s.whatsapp.net")) return;
 
-  if (book.lidToJid[normLid] !== normPn) {
-    book.lidToJid[normLid] = normPn;
-    book.lidToJid[getBareIdFromJid(normLid)] = normPn;
-    dirty = true;
+  if (contactState.book.lidToJid[normLid] !== normPn) {
+    contactState.book.lidToJid[normLid] = normPn;
+    contactState.book.lidToJid[getBareIdFromJid(normLid)] = normPn;
+    contactState.dirty = true;
   }
-  if (book.jidToLid[normPn] !== normLid) {
-    book.jidToLid[normPn] = normLid;
-    book.jidToLid[getBareIdFromJid(normPn)] = normLid;
-    dirty = true;
+  if (contactState.book.jidToLid[normPn] !== normLid) {
+    contactState.book.jidToLid[normPn] = normLid;
+    contactState.book.jidToLid[getBareIdFromJid(normPn)] = normLid;
+    contactState.dirty = true;
   }
 
   // Propagate known saved name across the newly linked pair immediately
-  const lidName = book.names[normLid] || book.names[getBareIdFromJid(normLid)];
-  const pnName = book.names[normPn] || book.names[getBareIdFromJid(normPn)];
+  const lidName =
+    contactState.book.names[normLid] || contactState.book.names[getBareIdFromJid(normLid)];
+  const pnName =
+    contactState.book.names[normPn] || contactState.book.names[getBareIdFromJid(normPn)];
   if (pnName && (!lidName || pnName.priority >= lidName.priority)) {
     storeNameKey(normLid, pnName.name, pnName.priority);
     storeNameKey(getBareIdFromJid(normLid), pnName.name, pnName.priority);
@@ -165,10 +156,10 @@ export function getLinkedChatJids(chatId: string): string[] {
   const bare = getBareIdFromJid(norm);
 
   if (norm.endsWith("@lid")) {
-    const pn = book.lidToJid[norm] || book.lidToJid[bare];
+    const pn = contactState.book.lidToJid[norm] || contactState.book.lidToJid[bare];
     if (pn) out.add(normalizeJid(pn));
   } else if (norm.endsWith("@s.whatsapp.net")) {
-    const lid = book.jidToLid[norm] || book.jidToLid[bare];
+    const lid = contactState.book.jidToLid[norm] || contactState.book.jidToLid[bare];
     if (lid) out.add(normalizeJid(lid));
   }
   return Array.from(out);
@@ -217,150 +208,19 @@ export function registerContactRecord(rec: {
     storeNameKey(getBareIdFromJid(jid), bestName, bestPriority);
 
     // Also propagate via existing lid <-> pn links
-    const linkedPn = book.lidToJid[jid] || book.lidToJid[getBareIdFromJid(jid)];
+    const linkedPn =
+      contactState.book.lidToJid[jid] || contactState.book.lidToJid[getBareIdFromJid(jid)];
     if (linkedPn) {
       storeNameKey(linkedPn, bestName, bestPriority);
       storeNameKey(getBareIdFromJid(linkedPn), bestName, bestPriority);
     }
-    const linkedLid = book.jidToLid[jid] || book.jidToLid[getBareIdFromJid(jid)];
+    const linkedLid =
+      contactState.book.jidToLid[jid] || contactState.book.jidToLid[getBareIdFromJid(jid)];
     if (linkedLid) {
       storeNameKey(linkedLid, bestName, bestPriority);
       storeNameKey(getBareIdFromJid(linkedLid), bestName, bestPriority);
     }
   }
-}
-
-/** Best known name entry for a JID/LID/bare id, following LID <-> PN links. */
-function lookupNameEntry(jidOrId?: string | null): NameEntry | undefined {
-  if (!jidOrId) return undefined;
-  const norm = jidOrId.includes("@") ? normalizeJid(jidOrId) : jidOrId.trim();
-  const bare = getBareIdFromJid(norm);
-
-  const direct = book.names[norm] || book.names[bare];
-  if (direct?.name) return direct;
-
-  const linkedPn = book.lidToJid[norm] || book.lidToJid[bare];
-  if (linkedPn) {
-    const found = book.names[linkedPn] || book.names[getBareIdFromJid(linkedPn)];
-    if (found?.name) return found;
-  }
-
-  const linkedLid = book.jidToLid[norm] || book.jidToLid[bare];
-  if (linkedLid) {
-    const found = book.names[linkedLid] || book.names[getBareIdFromJid(linkedLid)];
-    if (found?.name) return found;
-  }
-
-  return undefined;
-}
-
-/**
- * Resolves ANY JID, LID, or bare numeric ID into the best known display name (saved phonebook
- * name first, then verified business name, then push name).
- */
-export function resolveSavedDisplayName(jidOrId?: string | null): string | undefined {
-  return lookupNameEntry(jidOrId)?.name;
-}
-
-/** True only when the owner actually saved this contact in the phonebook (not a push name). */
-export function isSavedPhonebookContact(jidOrId?: string | null): boolean {
-  return lookupNameEntry(jidOrId)?.priority === 3;
-}
-
-/**
- * Looks up a person's exact WhatsApp JID by name (e.g. "Sam" -> "100000000000013@lid" or "9198...@s.whatsapp.net").
- * Prioritizes `preferredJids` (participants of the current group!) so the returned JID matches
- * the group's exact addressing mode (`@lid` vs `@s.whatsapp.net`) for guaranteed clickable blue tags!
- */
-export function findContactJidByName(
-  nameQuery: string,
-  preferredJids: string[] = [],
-  extraNameMap: Record<string, string> = {}
-): { jid: string; displayName: string } | null {
-  const q = nameQuery.trim().toLowerCase().replace(/^@/, "");
-  if (!q || q.length < 2) return null;
-
-  const scoreMatch = (candidateName: string): number => {
-    const c = candidateName.trim().toLowerCase();
-    if (!c) return 0;
-    if (c === q) return 100;
-    const firstWord = c.split(/\s+/)[0];
-    if (firstWord === q) return 90;
-    if (c.startsWith(q)) return 80;
-    if (c.split(/\s+/).some((w) => w.startsWith(q))) return 70;
-    if (c.includes(q)) return 50;
-    return 0;
-  };
-
-  // 1. Search current group participants FIRST (exact addressing mode guaranteed!)
-  let bestGroup: { jid: string; displayName: string; score: number } | null = null;
-  for (const rawJid of preferredJids) {
-    const jid = normalizeJid(rawJid);
-    const bare = getBareIdFromJid(jid);
-    const displayName = extraNameMap[jid] || extraNameMap[bare] || resolveSavedDisplayName(jid);
-    if (!displayName) continue;
-    const s = scoreMatch(displayName);
-    if (s > 0 && (!bestGroup || s > bestGroup.score)) {
-      bestGroup = { jid, displayName, score: s };
-    }
-  }
-  if (bestGroup) {
-    return { jid: bestGroup.jid, displayName: bestGroup.displayName };
-  }
-
-  // 2. Fallback: search extraNameMap (stored participantNames in ChatMeta)
-  let bestExtra: { jid: string; displayName: string; score: number } | null = null;
-  for (const [k, v] of Object.entries(extraNameMap)) {
-    if (!k.includes("@")) continue;
-    const s = scoreMatch(v);
-    if (s > 0 && (!bestExtra || s > bestExtra.score)) {
-      bestExtra = { jid: normalizeJid(k), displayName: v, score: s };
-    }
-  }
-  if (bestExtra) {
-    return { jid: bestExtra.jid, displayName: bestExtra.displayName };
-  }
-
-  // 3. Fallback: search global saved contact book
-  let bestGlobal: { jid: string; displayName: string; score: number } | null = null;
-  for (const [k, entry] of Object.entries(book.names)) {
-    if (!k.includes("@")) continue;
-    const s = scoreMatch(entry.name) + entry.priority;
-    if (s > 3 && (!bestGlobal || s > bestGlobal.score)) {
-      bestGlobal = { jid: k, displayName: entry.name, score: s };
-    }
-  }
-  if (bestGlobal) {
-    return { jid: bestGlobal.jid, displayName: bestGlobal.displayName };
-  }
-
-  return null;
-}
-
-/**
- * Resolves a human-formatted phone number (e.g. "+91 98652 08017") for an unsaved contact's LID or JID.
- */
-export function resolveFormattedPhone(jidOrId?: string | null): string | undefined {
-  if (!jidOrId) return undefined;
-  const norm = jidOrId.includes("@") ? normalizeJid(jidOrId) : jidOrId.trim();
-  const bare = getBareIdFromJid(norm);
-
-  let pnJid: string | undefined;
-  if (norm.endsWith("@s.whatsapp.net")) {
-    pnJid = norm;
-  } else {
-    pnJid = book.lidToJid[norm] || book.lidToJid[bare];
-  }
-
-  if (!pnJid) return undefined;
-  const digits = getBareIdFromJid(pnJid).replace(/\D/g, "");
-  if (digits.length === 12 && digits.startsWith("91")) {
-    return `+91 ${digits.slice(2, 7)} ${digits.slice(7)}`;
-  }
-  if (digits.length >= 10 && digits.length <= 15) {
-    return `+${digits}`;
-  }
-  return undefined;
 }
 
 /**
@@ -377,10 +237,10 @@ export function getContactBookStats(): {
   savedPhonebookNames: number;
   totalLidLinks: number;
 } {
-  const entries = Object.values(book.names);
+  const entries = Object.values(contactState.book.names);
   return {
     totalNames: entries.length,
     savedPhonebookNames: entries.filter((e) => e.priority >= 3).length,
-    totalLidLinks: Object.keys(book.lidToJid).length,
+    totalLidLinks: Object.keys(contactState.book.lidToJid).length,
   };
 }

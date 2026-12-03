@@ -8,7 +8,7 @@ import {
   setManualContactName,
 } from "./contacts";
 import type { DashboardActionHandlerMap, DashboardActionResult } from "./dashboard-action-schemas";
-import { importWhatsAppTxtExport } from "./history-sync";
+import { importWhatsAppTxtExport } from "./history-import";
 import { logger } from "./logger";
 import { humanizeTextMentions } from "./mentions";
 import {

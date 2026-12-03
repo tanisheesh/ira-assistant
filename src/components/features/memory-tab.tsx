@@ -3,7 +3,16 @@
 import React, { useMemo, useState } from "react";
 import { Plus, Search, Trash2, Upload } from "lucide-react";
 import { EmptyState } from "../ui/empty-state";
-import { DashboardState } from "./dashboard-types";
+import { findOptionValue, SelectOption } from "@/lib/select-options";
+import type { MemoryCategory } from "@/lib/types";
+import { DashboardState } from "@/lib/dashboard-state";
+
+const MEMORY_CATEGORY_OPTIONS: SelectOption<MemoryCategory>[] = [
+  { value: "owner_profile", label: "Owner" },
+  { value: "people", label: "People" },
+  { value: "chat_specific", label: "Chat" },
+  { value: "general_notes", label: "Note" },
+];
 
 interface MemoryTabProps {
   memories: DashboardState["memories"];
@@ -14,7 +23,7 @@ interface MemoryTabProps {
   onCompactMemories: () => void;
   onUploadTxt: (file: File) => void;
   onAddMemory: (payload: {
-    category: "owner_profile" | "people" | "chat_specific" | "general_notes";
+    category: MemoryCategory;
     key: string;
     content: string;
   }) => Promise<void>;
@@ -34,9 +43,7 @@ export function MemoryTab({
 }: MemoryTabProps) {
   const [memKey, setMemKey] = useState("");
   const [memContent, setMemContent] = useState("");
-  const [memCategory, setMemCategory] = useState<
-    "owner_profile" | "people" | "chat_specific" | "general_notes"
-  >("people");
+  const [memCategory, setMemCategory] = useState<MemoryCategory>("people");
   const [memQuery, setMemQuery] = useState("");
   const [memFilter, setMemFilter] = useState("all");
   const [memLimit, setMemLimit] = useState(35);
@@ -69,13 +76,13 @@ export function MemoryTab({
   return (
     <div className="flex flex-col min-h-full">
       {/* Top Toolbar: History Sync + Add Memory + Search */}
-      <div className="p-4 sm:px-6 border-b border-white/[0.08] bg-[#0B0B0E] space-y-3.5">
+      <div className="p-4 sm:px-6 border-b border-white/[0.08] bg-panel space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-0.5">
-            <div className="font-mono text-[10px] uppercase tracking-wider text-[#E8925A]">
+            <div className="font-mono text-[10px] uppercase tracking-wider text-accent">
               A-to-Z Sync · {historySync?.phase || "ready"}
             </div>
-            <p className="text-xs tabular-nums text-[#B4B2AC]">
+            <p className="text-xs tabular-nums text-ink-secondary">
               {historySync?.totalMessagesReceived
                 ? `${historySync.totalMessagesReceived.toLocaleString()} historical msgs · ${historySync.chatsDigested} chats digested · ${historySync.memoriesExtracted} memories`
                 : "Sync WhatsApp chat history or import a .txt export."}
@@ -86,12 +93,12 @@ export function MemoryTab({
               type="button"
               disabled={compacting}
               onClick={onCompactMemories}
-              className="h-9 sm:h-8 rounded-md border border-white/[0.1] bg-[#141417] hover:border-[#E8925A]/50 text-[#F5F4F0] text-xs px-3 transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap truncate"
+              className="h-9 sm:h-8 rounded-md border border-white/[0.1] bg-surface hover:border-accent/50 text-ink text-xs px-3 transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap truncate"
             >
               {compacting ? "Compacting..." : "Compact Duplicates"}
             </button>
-            <label className="h-9 sm:h-8 rounded-md border border-white/[0.1] bg-[#141417] text-[#F5F4F0] text-xs px-3 flex items-center justify-center gap-1.5 cursor-pointer hover:bg-[#1C1C20] whitespace-nowrap">
-              <Upload className="h-3 w-3 text-[#E8925A] shrink-0" aria-hidden="true" />
+            <label className="h-9 sm:h-8 rounded-md border border-white/[0.1] bg-surface text-ink text-xs px-3 flex items-center justify-center gap-1.5 cursor-pointer hover:bg-surface-hover whitespace-nowrap">
+              <Upload className="h-3 w-3 text-accent shrink-0" aria-hidden="true" />
               <span>{txtUploading ? "..." : "Import .txt"}</span>
               <input
                 type="file"
@@ -118,17 +125,17 @@ export function MemoryTab({
           <select
             aria-label="Memory category"
             value={memCategory}
-            onChange={(e) =>
-              setMemCategory(
-                e.target.value as "owner_profile" | "people" | "chat_specific" | "general_notes"
-              )
-            }
-            className="col-span-5 sm:col-span-2 h-10 sm:h-9 rounded-md bg-[#141417] border border-white/[0.1] px-2.5 text-base sm:text-xs text-[#F5F4F0]"
+            onChange={(e) => {
+              const next = findOptionValue(MEMORY_CATEGORY_OPTIONS, e.target.value);
+              if (next) setMemCategory(next);
+            }}
+            className="col-span-5 sm:col-span-2 h-10 sm:h-9 rounded-md bg-surface border border-white/[0.1] px-2.5 text-base sm:text-xs text-ink"
           >
-            <option value="owner_profile">Owner</option>
-            <option value="people">People</option>
-            <option value="chat_specific">Chat</option>
-            <option value="general_notes">Note</option>
+            {MEMORY_CATEGORY_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
           </select>
           <input
             aria-label="Memory label"
@@ -136,7 +143,7 @@ export function MemoryTab({
             value={memKey}
             onChange={(e) => setMemKey(e.target.value)}
             placeholder="Label"
-            className="col-span-7 sm:col-span-3 h-10 sm:h-9 rounded-md bg-[#141417] border border-white/[0.1] px-3 text-base sm:text-xs text-[#F5F4F0] placeholder:text-[#8B8A84] focus:border-[#E8925A]"
+            className="col-span-7 sm:col-span-3 h-10 sm:h-9 rounded-md bg-surface border border-white/[0.1] px-3 text-base sm:text-xs text-ink placeholder:text-ink-muted focus:border-accent"
           />
           <input
             aria-label="Fact to remember"
@@ -144,19 +151,19 @@ export function MemoryTab({
             value={memContent}
             onChange={(e) => setMemContent(e.target.value)}
             placeholder="Fact to remember..."
-            className="col-span-8 sm:col-span-5 h-10 sm:h-9 rounded-md bg-[#141417] border border-white/[0.1] px-3 text-base sm:text-xs text-[#F5F4F0] placeholder:text-[#8B8A84] focus:border-[#E8925A]"
+            className="col-span-8 sm:col-span-5 h-10 sm:h-9 rounded-md bg-surface border border-white/[0.1] px-3 text-base sm:text-xs text-ink placeholder:text-ink-muted focus:border-accent"
           />
           <button
             type="submit"
-            className="col-span-4 sm:col-span-2 h-10 sm:h-9 rounded-md bg-[#F5F4F0] hover:bg-[#E8925A] text-[#09090B] font-semibold text-xs px-3 flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+            className="col-span-4 sm:col-span-2 h-10 sm:h-9 rounded-md bg-ink hover:bg-accent text-canvas font-semibold text-xs px-3 flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
           >
             <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> Save
           </button>
         </form>
 
         <div className="flex flex-col sm:flex-row gap-2">
-          <div className="flex-1 flex items-center gap-2 rounded-md bg-[#141417] border border-white/[0.09] focus-within:border-[#E8925A] focus-within:ring-1 focus-within:ring-[#E8925A]/25 px-3 py-1.5 transition-all">
-            <Search className="h-3.5 w-3.5 text-[#8B8A84] shrink-0" aria-hidden="true" />
+          <div className="flex-1 flex items-center gap-2 rounded-md bg-surface border border-white/[0.09] focus-within:border-accent focus-within:ring-1 focus-within:ring-accent/25 px-3 py-1.5 transition-all">
+            <Search className="h-3.5 w-3.5 text-ink-muted shrink-0" aria-hidden="true" />
             <label htmlFor="memory-search-input" className="sr-only">
               Search saved memories
             </label>
@@ -170,7 +177,7 @@ export function MemoryTab({
                 setMemLimit(35);
               }}
               placeholder={`Search ${memories.length} memories...`}
-              className="flex-1 min-w-0 bg-transparent text-base sm:text-xs text-[#F5F4F0] placeholder:text-[#8B8A84] py-0.5 focus:outline-none"
+              className="flex-1 min-w-0 bg-transparent text-base sm:text-xs text-ink placeholder:text-ink-muted py-0.5 focus:outline-none"
             />
           </div>
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar -mx-4 px-4 sm:mx-0 sm:px-0 py-0.5">
@@ -190,8 +197,8 @@ export function MemoryTab({
                 }}
                 className={`h-8 px-3 rounded-md text-xs font-medium transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
                   memFilter === val
-                    ? "bg-[#F5F4F0] text-[#09090B]"
-                    : "text-[#8B8A84] hover:text-[#F5F4F0] border border-white/[0.07]"
+                    ? "bg-ink text-canvas"
+                    : "text-ink-muted hover:text-ink border border-white/[0.07]"
                 }`}
               >
                 {label}
@@ -217,21 +224,23 @@ export function MemoryTab({
             >
               <div className="space-y-0.5 min-w-0">
                 <div className="flex items-center gap-2 font-mono text-[10px] uppercase tracking-wider">
-                  <span className="text-[#E8925A]">{m.category.replace("_", " ")}</span>
+                  <span className="text-accent">{m.category.replace("_", " ")}</span>
                   <span className="text-white/20">·</span>
-                  <span className="text-[#8B8A84]">{m.source === "auto" ? "Auto" : "Saved"}</span>
+                  <span className="text-ink-muted">{m.source === "auto" ? "Auto" : "Saved"}</span>
                 </div>
-                <div className="text-sm font-medium text-[#F5F4F0] break-words">
+                <div className="text-sm font-medium text-ink break-words">
                   {m.key}
                   {m.personName ? ` — ${m.personName}` : ""}
                 </div>
-                <p className="text-xs text-[#B4B2AC] leading-relaxed break-words">{m.content}</p>
+                <p className="text-xs text-ink-secondary leading-relaxed break-words">
+                  {m.content}
+                </p>
               </div>
               <button
                 type="button"
                 aria-label={`Delete memory ${m.key}`}
                 onClick={() => void onDeleteMemory(m.id)}
-                className="p-2 -mr-1 text-[#8B8A84] hover:text-rose-400 shrink-0 cursor-pointer"
+                className="p-2 -mr-1 text-ink-muted hover:text-rose-400 shrink-0 cursor-pointer"
               >
                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -245,7 +254,7 @@ export function MemoryTab({
           <button
             type="button"
             onClick={() => setMemLimit((n) => n + 40)}
-            className="w-full py-2 rounded-md border border-white/[0.08] bg-[#141417] hover:border-[#E8925A]/50 text-xs font-mono tabular-nums text-[#B4B2AC] cursor-pointer"
+            className="w-full py-2 rounded-md border border-white/[0.08] bg-surface hover:border-accent/50 text-xs font-mono tabular-nums text-ink-secondary cursor-pointer"
           >
             Load more ({filteredMemories.length - memLimit} remaining)
           </button>

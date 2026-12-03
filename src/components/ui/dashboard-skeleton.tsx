@@ -7,9 +7,9 @@ export function DashboardSkeleton() {
     <div
       aria-busy="true"
       aria-label="Loading Ira Console"
-      className="min-h-screen bg-[#09090B] text-[#F5F4F0] flex flex-col lg:flex-row"
+      className="min-h-screen bg-canvas text-ink flex flex-col lg:flex-row"
     >
-      <aside className="hidden lg:flex lg:flex-col lg:w-[232px] lg:h-screen lg:shrink-0 border-r border-white/[0.08] bg-[#0D0D10] p-4 justify-between">
+      <aside className="hidden lg:flex lg:flex-col lg:w-[232px] lg:h-screen lg:shrink-0 border-r border-white/[0.08] bg-header p-4 justify-between">
         <div className="space-y-4">
           <div className="flex items-center gap-3">
             <div className="h-10 w-10 rounded-lg bg-white/[0.06] animate-pulse" />
@@ -34,17 +34,17 @@ export function DashboardSkeleton() {
         </div>
         <div className="flex-1 grid grid-cols-1 xl:grid-cols-12">
           <div className="xl:col-span-8 p-6 space-y-4 border-r border-white/[0.08]">
-            <div className="h-11 rounded-md bg-[#141417] border border-white/[0.06] animate-pulse" />
+            <div className="h-11 rounded-md bg-surface border border-white/[0.06] animate-pulse" />
             {Array.from({ length: 6 }).map((_, i) => (
               <div
                 key={i}
-                className="h-16 rounded-md bg-[#141417]/60 border border-white/[0.05] animate-pulse"
+                className="h-16 rounded-md bg-surface/60 border border-white/[0.05] animate-pulse"
               />
             ))}
           </div>
-          <div className="hidden xl:block xl:col-span-4 p-6 space-y-4 bg-[#0B0B0E]">
-            <div className="h-28 rounded-md bg-[#141417]/70 border border-white/[0.05] animate-pulse" />
-            <div className="h-44 rounded-md bg-[#141417]/70 border border-white/[0.05] animate-pulse" />
+          <div className="hidden xl:block xl:col-span-4 p-6 space-y-4 bg-panel">
+            <div className="h-28 rounded-md bg-surface/70 border border-white/[0.05] animate-pulse" />
+            <div className="h-44 rounded-md bg-surface/70 border border-white/[0.05] animate-pulse" />
           </div>
         </div>
       </div>

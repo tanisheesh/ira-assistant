@@ -16,12 +16,13 @@ import {
   upsertMemoryNote,
 } from "./store";
 import type { ScheduledReminder } from "./types";
+import { WEB_CONSOLE_CHAT_ID } from "./web-console";
 
 /** Reminders, tasks, expenses, memories and persona actions for the owner dashboard. */
 export const contentActionHandlers = {
   async create_reminder({ payload }) {
     const snap = await loadDashboardSnapshot();
-    const targetChatId = payload.chatId || snap.workerStatus.ownerJid || "web_console@local";
+    const targetChatId = payload.chatId || snap.workerStatus.ownerJid || WEB_CONSOLE_CHAT_ID;
     const chatName = payload.chatName || `${getOwnerName()} (Personal)`;
     const reminder: ScheduledReminder = {
       id: `rem_${Date.now().toString(36)}`,

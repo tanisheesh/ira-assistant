@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { DashboardState } from "@/components/features/dashboard-types";
+import { DashboardState } from "@/lib/dashboard-state";
 import { readJsonSafely } from "@/lib/ira-chat-merge";
 import { useChatDrawer } from "./use-chat-drawer";
 import { useDashboardActions } from "./use-dashboard-actions";
 import { useIraChat } from "./use-ira-chat";
+import { WEB_CONSOLE_CHAT_ID } from "@/lib/web-console";
 
 export type { DrawerMessage } from "./use-chat-drawer";
 export type { IraChatMessage } from "./use-ira-chat";
@@ -166,7 +167,7 @@ export function useDashboard(initial?: {
 
   const clearIraChat = useCallback(async () => {
     await patchDashboard("purge_chat", {
-      payload: { chatId: "web_console@local", mode: "delete" },
+      payload: { chatId: WEB_CONSOLE_CHAT_ID, mode: "delete" },
     });
     resetIraChat();
     void reloadIraChat();
@@ -207,3 +208,6 @@ export function useDashboard(initial?: {
     ...drawer,
   };
 }
+
+/** Everything `useDashboard` returns; tab panels take it to wire their actions. */
+export type DashboardController = ReturnType<typeof useDashboard>;
