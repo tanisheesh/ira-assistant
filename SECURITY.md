@@ -51,7 +51,7 @@ This repository runs continuous automated checks to reduce attack surface before
 |---|---|
 | **Static Analysis (SAST)** | GitHub CodeQL scans on pull requests, pushes to `main`, and weekly schedule (`security-extended,security-and-quality`) |
 | **Secret Prevention** | Gitleaks workflow + GitHub Secret Scanning & Push Protection |
-| **Supply Chain** | Dependency Review PR gate (blocking high/critical CVEs & incompatible licenses) + automated Renovate (`Yantra [bot]`) updates |
+| **Supply Chain** | Dependency Review PR gate (blocking high/critical CVEs & incompatible licenses) + automated Renovate (`Yantra [bot]`) updates + pnpm `overrides` in `pnpm-workspace.yaml` pinning patched transitive packages (`ws`, `cross-spawn`) |
 | **Runtime Hardening** | Strict owner-only WhatsApp gate (`fromMe === true`), allowlisted Email OTP (identical answers for unknown emails, the resend cooldown and every verify failure; single-use codes consumed atomically) + HMAC-SHA256 HttpOnly cookie with server-side logout revocation (fails closed when Redis can't be read), dedicated production `AUTH_SECRET`, fail-closed header-only `BRIDGE_SECRET` (`crypto.timingSafeEqual`), QStash `Upstash-Signature` verification, WhatsApp creds/Signal keys encrypted at rest in Redis (AES-256-GCM, fail closed), auth before body parsing, per-action Zod validation at every API/worker/LLM boundary, Upstash fixed-window rate limiting keyed on the platform-set client IP, SSRF allowlists for Web Push and GitHub pagination, prototype-pollution guards (`isSafeRecordKey`), and CSP + 5 HTTP security headers in `vercel.json` |
 
 ---
@@ -63,6 +63,8 @@ This repository runs continuous automated checks to reduce attack surface before
 - Source code and build/workflow configuration in `tanisheesh/ira-assistant`
 - The live deployment at [https://ira.tanisheesh.in](https://ira.tanisheesh.in)
 - Owner OTP authentication, session signing, `/api/*` route handlers, worker HTTP bridge authentication, input validation, LLM prompt-injection boundaries, and Zero-Trace delete sync
+- The worker's authenticated `POST /heal-session` and its public `GET /health` (which must never expose secrets, owner identifiers or message content)
+- Known accepted risk: the CSP still allows `'unsafe-inline'` scripts because Next.js inlines its RSC bootstrap; a nonce-based CSP needs middleware and is tracked as future hardening
 
 ### Out of Scope
 

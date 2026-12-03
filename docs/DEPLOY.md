@@ -35,6 +35,12 @@ Configure all secrets encrypted at rest in both Vercel and Render dashboards (fu
 | `GITHUB_TOKEN`, `GITHUB_ORG`, `GITHUB_USERNAME`, `TECH_TEAM_CHAT_ID` | ❌ | Vercel + Render | High — private `introbotai/*` PR access |
 | `WA_WORKER_URL`, `NEXT_PUBLIC_APP_URL` | ✅ | Vercel (`WA_WORKER_URL`) + both (`NEXT_PUBLIC_APP_URL`) | Low — origin URLs |
 | `INDEXNOW_KEY` | ❌ | Vercel (and GitHub Repo Variable) | Low — serves `/indexnow-key.txt` for Bing/ChatGPT indexing |
+| `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | ❌ | Vercel + Render (the worker sends deaf-socket and reminder pushes) | High (private key) — Web Push |
+| `GEMINI_API_KEY`, `GEMINI_MODEL` | ❌ | Vercel + Render | Medium — optional image/voice extraction fallback |
+| `ANTIBAN_MAX_PER_MIN`, `ANTIBAN_MAX_PER_HOUR`, `ANTIBAN_MAX_PER_DAY`, `ANTIBAN_CHAT_COOLDOWN_MS` | ❌ | Render (+ Vercel so the dashboard shows the same caps) | Low — defaults `5 / 35 / 150 / 4000` |
+| `ASSISTANT_NAME`, `OWNER_NAME`, `TIMEZONE`, `DEFAULT_TONE`, `GITHUB_AUTO_PR_WATCHER`, `GITHUB_REVIEWER_MAP_JSON` | ❌ | Render (declared in `render.yaml`) + Vercel | Low — persona and watcher settings |
+| `RECEIVE_SILENCE_MINUTES`, `BAILEYS_LOG_LEVEL`, `NODE_VERSION` | ❌ | Render | Low — watchdog silence window (`45`), Baileys log level (`warn`), Node `22` |
+| `WA_WORKER_HF_TOKEN` | ❌ | Vercel | High — only when the worker sits behind a private Hugging Face Space proxy |
 
 > Changing an env var does **not** update running deployments — trigger a redeploy after editing env vars.
 
@@ -138,14 +144,28 @@ BASE_URL=https://ira.tanisheesh.in pnpm test:e2e
 | **WhatsApp `401` logged out** | Worker auto-clears Redis auth keys via `SCAN` and publishes a fresh QR in the Command Center — scan once in WhatsApp → Linked Devices |
 | **WhatsApp `440` connection replaced** | Confirm only one worker service holds `UPSTASH_REDIS_REST_URL`; suspend any stray duplicate Render/local worker |
 | **Suspected secret leak** | Rotate key immediately at provider → update Vercel & Render env vars → redeploy both → verify Gitleaks & GitHub Secret Scanning show `0` alerts |
+| **Deaf socket (connected, nothing decodes)** | The watchdog recreates the socket, then restarts the worker (Self-Chat + push alert). After 3 restarts in 6h it stops and `/health` shows `receive.needsRelink: true`: relink once via Settings → **Link / New QR**. For one broken contact use `POST /heal-session` (below) |
+| **`authStore.readFailures` / `writeFailures` > 0 on worker `/health`** | Redis errors or a missing / changed `WA_AUTH_ENC_KEY`. The store fails closed (no overwrite): restore Redis or the original key, then restart the worker. Never "fix" it by clearing keys |
+| **Worker crash loop on boot** | Check Render logs for env validation errors (missing `BRIDGE_SECRET`, Upstash or `WA_AUTH_ENC_KEY`) or `ERR_PNPM_OUTDATED_LOCKFILE` (commit `pnpm-lock.yaml` with `pnpm-workspace.yaml` overrides) |
+| **WhatsApp `405` before the QR appears** | WhatsApp rejected the handshake; update Baileys and redeploy. Never change the browser tuple |
 | **Render worker sleeping / missed reminders** | Verify QStash schedule `*/10 * * * *` is active and `GET https://ira-assistant-worker.onrender.com/health` returns `connected=true` |
+
+Manual Signal repair for one contact or group (never automatic):
+
+```bash
+curl -fsS -X POST https://ira-assistant-worker.onrender.com/heal-session \
+  -H "x-bridge-secret: $BRIDGE_SECRET" -H "content-type: application/json" \
+  -d '{"jid":"91XXXXXXXXXX@s.whatsapp.net"}'
+```
+
+Redis key changes ship expand → contract: write the new versioned key (`…:v3`) while still reading the old one, deploy both hosts, and drop the old key only in a later release.
 
 ---
 
 ## 9. Monitoring & Automated Maintenance
 
-- **Live Telemetry:** Footer health indicator (`/api/health`), Render `/health` JSON, and Dashboard Overview metrics (paid AI calls, anti-ban velocity, total messages read).
-- **Automated Hygiene:** Renovate (`Yantra [bot]`), CodeQL, Gitleaks, Dependency Review, Search Indexing Ping, and Weekly Maintenance Report email run via `.github/workflows/`.
+- **Live Telemetry:** Footer health indicator on public pages and the sidebar status on the dashboard (`/api/health`), Render `/health` JSON, and Dashboard Overview metrics (paid AI calls, anti-ban velocity, total messages read).
+- **Automated Hygiene:** Renovate (`Yantra [bot]`), CodeQL, Gitleaks, Dependency Review, Search Indexing Ping, PR Labeler, AI PR review, dependency auto-merge, daily `repo-traffic.yml` (README Live stats), and the Weekly Maintenance Report email run via `.github/workflows/`.
 
 ---
 

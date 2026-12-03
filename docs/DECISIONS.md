@@ -78,7 +78,7 @@
 
 **Tradeoff Accepted:** No interactive 3D camera rotation on the login screen.
 
-**Reversal Trigger:** None planned; static WebP/AVIF remains optimal for an operational command center.
+**Reversal Trigger:** Reconsider only if the dashboard LCP on a mid-range phone stays under `2.0s` with a 3D avatar budget of `≤ 150 KB` gzipped; until then static WebP/AVIF stays.
 
 ---
 
@@ -119,7 +119,7 @@
 
 **Tradeoff Accepted:** Expected value is sent with each CAS (bigger request bodies); history keeps a 60-message JSON array.
 
-**Reversal Trigger:** Move chat history to Postgres if per-chat history needs to exceed a few hundred messages.
+**Reversal Trigger:** Move chat history to Postgres if per-chat history needs to exceed `500` messages, a single chat key passes `1 MB`, or CAS retries exceed `3` per write on more than `1%` of writes in a day.
 
 ---
 
@@ -129,17 +129,17 @@
 
 ### Options Considered
 
-| Option | Fixes root cause | Recovery when it happens again | Verdict |
-|---|---|---|---|
-| **Baileys 7.0.0 + strict auth store + remove auto-eviction + receive watchdog with process restart** | Yes (protocol + state integrity) | Self-heals in minutes, owner alerted | ✅ **Chosen** |
-| Stay on 6.7.x, only add a watchdog | No | Restarts would loop on corrupted state | ❌ Rejected |
-| Stay on 6.7.x with periodic forced reconnects | No | Blind, increases ban risk | ❌ Rejected |
+| Option | Fixes root cause | Recovery when it happens again | Latency | Cost | Ops | Verdict |
+|---|---|---|---|---|---|---|
+| **Baileys 7.0.0 + strict auth store + remove auto-eviction + receive watchdog with process restart** | Yes (protocol + state integrity) | Self-heals in minutes, owner alerted | Detection `≤ 45 min` silence or `10 min` decrypt failures | `$0` (same Render instance) | Medium (ESM migration, ladder state in Redis) | ✅ **Chosen** |
+| Stay on 6.7.x, only add a watchdog | No | Restarts would loop on corrupted state | Same detection | `$0` | Low, but recurring manual relinks | ❌ Rejected |
+| Stay on 6.7.x with periodic forced reconnects | No | Blind, increases ban risk | Up to one reconnect interval | `$0` | Low | ❌ Rejected |
 
 **Decision & Reason:** Upgrade to the stable Baileys 7 (LID mappings, retry/ACK fixes, offline batching), make every auth read/write strict so failures retry instead of corrupting state, let Baileys own session recovery (`enableAutoSessionRecreation`, `getMessage`, 1h retry cache), and judge receive health continuously. Upstream reports (WhiskeySockets/Baileys#2491) show a process-level restart is the only reliable cure for a deaf session, so the ladder ends in `process.exit(1)` behind a crash-loop cap.
 
 **Tradeoff Accepted:** The project runs as ESM (`"type": "module"`) because Baileys 7 is ESM-only; a quiet chat day can trigger one harmless socket recreate.
 
-**Reversal Trigger:** Tune `RECEIVE_SILENCE_MINUTES` (or move to an active echo probe) if silence-based recoveries fire on genuinely quiet days.
+**Reversal Trigger:** Tune `RECEIVE_SILENCE_MINUTES` (or move to an active echo probe) if more than `2` silence recoveries per week fire while `decodedLastHour = 0` on a healthy, freshly relinked session.
 
 ---
 

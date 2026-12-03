@@ -70,6 +70,16 @@ Managing reminders, follow-ups, split expenses, voice notes, engineering PR revi
 *As the owner, I want deleted messages, cleared chats, and deleted chats on WhatsApp to disappear from Ira automatically.*
 - **Given** a deleted/revoked message, Clear Chat, or Delete Chat action on WhatsApp, **When** Baileys emits `messages.delete`, `messages.update` (`REVOKE`), `clearChatAction`, or `chats.delete`, **Then** the worker purges matching entries from Upstash Redis and writes a 15-minute tombstone across linked `@lid` and `@s.whatsapp.net` JIDs.
 
+### Story 5 — Deaf-Socket Self-Recovery
+*As the owner, I want Ira to notice when WhatsApp is connected but nothing arrives, and fix it without me watching logs.*
+- **Given** the socket is open and, during active hours, no message has decoded for `45` minutes or `≥ 5` messages failed to decrypt within `10` minutes, **When** the 60s watchdog runs, **Then** the worker recreates the socket.
+- **Given** it is still deaf after the recreate, **When** the next check runs, **Then** Ira sends a Self-Chat + push alert and restarts the worker; **And** after `3` restarts in `6h` it stops restarting, sets `needsRelink`, and the dashboard asks for a relink.
+
+### Story 6 — Ask Ira Web Console & Push Alerts
+*As the owner, I want to talk to Ira from the dashboard and get reminders on my phone even when WhatsApp is closed.*
+- **Given** a signed-in owner, **When** they send a message in Ask Ira, **Then** the reply appears in the same thread, survives reloads without duplicates, and nothing is sent to WhatsApp.
+- **Given** push is enabled on a device, **When** a reminder fires or the watchdog alerts, **Then** that device receives a Web Push notification; **And** a failed status check shows an error with Retry instead of a setup hint.
+
 ---
 
 ## 6. Functional Requirements
@@ -99,6 +109,10 @@ Managing reminders, follow-ups, split expenses, voice notes, engineering PR revi
 | Rapid WhatsApp reconnect / container deploy | Close Baileys socket + 350ms settle + `flushAuthWrites()` + outbox/contacts flush + release `25s` lock | Zero `Bad MAC` / `< 3s` handoff |
 | OpenRouter 402/429 or daily `45/day` cap reached | 15-min provider cooldown + automatic fallback to free Groq `gpt-oss-120b` | Seamless reply without outage |
 | WhatsApp `fromMe` phone message arrives as `append` | Fresh post-connect `fromMe` appends (`< 60s`) treated as live; older replays blocked | Instant reply, zero catch-up spam |
+| Duplicate submit or retried request | Reminder fire uses a `SET NX` lock, Ira replies are re-keyed to the WhatsApp id (`:reply`), and the web client dedupes by `messageId` | Exactly one reminder / reply |
+| Connected but deaf WhatsApp socket | Watchdog ladder: recreate → alert + restart → alert-only after 3 restarts in 6h | Self-Chat + push alert; dashboard *Relink needed* |
+| Redis outage during a Signal key write | Strict auth store throws and retries; it never treats keys as missing or overwrites creds | `/health` `authStore.writeFailures` rises; no forced relink |
+| WhatsApp `401` / `405` / `440` disconnect | `401`: clear auth and show a fresh QR · `405`: handshake rejected, logged · `440`: another worker holds the session, standby | QR in Settings / log entry / standby status |
 | Mobile viewport (`375px`) | Responsive single-column flow + bottom mobile nav, zero horizontal scroll | `scrollWidth <= innerWidth` |
 
 ---
