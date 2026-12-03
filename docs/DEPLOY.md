@@ -26,7 +26,7 @@ Configure all secrets encrypted at rest in both Vercel and Render dashboards (fu
 |---|---|---|---|
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | ✅ | Vercel + Render | High — shared state & Baileys Signal keys |
 | `BRIDGE_SECRET` | ✅ | Vercel + Render | High — identical 64-char hex on both hosts |
-| `AUTH_SECRET`, `DASHBOARD_ALLOWED_EMAILS`, `SMTP_USER`, `SMTP_PASS` | ✅ | Vercel | High — owner OTP auth & session signing |
+| `AUTH_SECRET`, `DASHBOARD_ALLOWED_EMAILS`, `SMTP_USER`, `SMTP_PASS` | ✅ | Vercel | High — owner OTP auth & session signing. Production refuses to sign sessions with `BRIDGE_SECRET`; a deployment that relied on that fallback logs everyone out once when it adds a distinct `AUTH_SECRET` (sign in again) |
 | `OPENROUTER_API_KEY`, `OPENROUTER_CHAT_MODEL`, `AI_DAILY_PAID_LIMIT` | ✅ | Vercel + Render | High — capped at `45/day` paid calls |
 | `GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_CHAT_MODEL`, `GROQ_FAST_MODEL` | ✅ | Vercel + Render | High — Stage-1 router, memory, Whisper |
 | `QSTASH_URL`, `QSTASH_TOKEN` | ✅ | Vercel + Render | Medium — scheduled reminder callbacks |

@@ -36,7 +36,7 @@ function signToken(params: {
 }
 
 const verify = (signature: string | null, rawBody: string, keys = [CURRENT, NEXT]) =>
-  verifyQStashSignature({ signature, rawBody, pathSuffix: "/api/remind", keys, nowSeconds: NOW });
+  verifyQStashSignature({ signature, rawBody, expectedUrl: URL_SUB, keys, nowSeconds: NOW });
 
 describe("QStash Upstash-Signature verification", () => {
   const body = JSON.stringify({ reminderId: "rem_1" });
@@ -62,6 +62,22 @@ describe("QStash Upstash-Signature verification", () => {
     expect(verify(signToken({ key: CURRENT, body, nbf: NOW + 120 }), body)).toBe(false);
     expect(
       verify(signToken({ key: CURRENT, body, sub: "https://ira.example.com/api/webhook" }), body)
+    ).toBe(false);
+  });
+
+  it("binds the token to this deployment's exact callback URL", () => {
+    // Signing keys are account-wide: a message published to another host must not replay here.
+    const elsewhere = signToken({ key: CURRENT, body, sub: "https://other.example/api/remind" });
+    expect(verify(elsewhere, body)).toBe(false);
+    expect(verify(signToken({ key: CURRENT, body, sub: "not a url" }), body)).toBe(false);
+    expect(
+      verifyQStashSignature({
+        signature: signToken({ key: CURRENT, body }),
+        rawBody: body,
+        expectedUrl: null,
+        keys: [CURRENT],
+        nowSeconds: NOW,
+      })
     ).toBe(false);
   });
 

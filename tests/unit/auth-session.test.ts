@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   createSessionToken,
   resetSessionRevocationsForTest,
@@ -63,11 +63,34 @@ describe("owner session revocation", () => {
   });
 
   it("does nothing for invalid tokens and drops emails removed from the allowlist", async () => {
-    expect(await revokeSessionToken("garbage.token")).toBe(false);
-    expect(await revokeSessionToken(undefined)).toBe(false);
+    // Nothing to revoke counts as done (logout stays idempotent).
+    expect(await revokeSessionToken("garbage.token")).toBe(true);
+    expect(await revokeSessionToken(undefined)).toBe(true);
 
     const token = createSessionToken("owner@example.com");
     process.env.DASHBOARD_ALLOWED_EMAILS = "someone-else@example.com";
     expect(await resolveSessionToken(token)).toBeNull();
+  });
+
+  it("rejects tokens with extra segments, so a logged-out cookie can't be re-signed", async () => {
+    const token = createSessionToken("owner@example.com");
+    expect(await revokeSessionToken(token)).toBe(true);
+    expect(verifySessionToken(`${token}.anything`)).toBeNull();
+    expect(await resolveSessionToken(`${token}.anything`)).toBeNull();
+    expect(await resolveSessionToken(`x.${token}`)).toBeNull();
+  });
+
+  it("fails closed when the revocation list can't be read, and reports a failed revoke", async () => {
+    const token = createSessionToken("owner@example.com");
+    vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://redis.example.test");
+    vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "test-token");
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("redis down")));
+    try {
+      expect(await resolveSessionToken(token)).toBeNull();
+      expect(await revokeSessionToken(token)).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
   });
 });

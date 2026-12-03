@@ -1,13 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionCookieOptions, revokeSessionToken, SESSION_COOKIE_NAME } from "@/lib/auth";
-import { logger } from "@/lib/logger";
 
-/** Clears the cookie and revokes the token server-side, so a copied cookie stops working too. */
+/** Revokes the token server-side, then clears the cookie, so a copied cookie stops working too. */
 export async function POST(req: NextRequest) {
-  try {
-    await revokeSessionToken(req.cookies.get(SESSION_COOKIE_NAME)?.value);
-  } catch (err) {
-    logger.warn("IraAuth", "Session revocation failed during logout", { err: String(err) });
+  const revoked = await revokeSessionToken(req.cookies.get(SESSION_COOKIE_NAME)?.value);
+  if (!revoked) {
+    // Keep the cookie so the owner can retry: clearing it would hide a token that still works.
+    return NextResponse.json(
+      { ok: false, error: "Could not sign out on the server. Please try again." },
+      { status: 503 }
+    );
   }
   const res = NextResponse.json({ ok: true });
   res.cookies.set({ ...getSessionCookieOptions(), value: "", maxAge: 0 });

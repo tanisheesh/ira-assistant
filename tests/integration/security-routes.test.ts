@@ -1,12 +1,13 @@
 import crypto from "crypto";
 import { NextRequest } from "next/server";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as postLogout } from "@/app/api/auth/logout/route";
 import { POST as postRequestOtp } from "@/app/api/auth/request-otp/route";
 import { GET as getDashboard } from "@/app/api/dashboard/route";
 import { POST as postPush } from "@/app/api/push/route";
 import { POST as postRemind } from "@/app/api/remind/route";
 import { POST as postWebhook } from "@/app/api/webhook/route";
+import { readBodyText } from "@/lib/api/route-guards";
 import {
   createSessionToken,
   resetSessionRevocationsForTest,
@@ -20,6 +21,7 @@ const ENV = [
   "DASHBOARD_ALLOWED_EMAILS",
   "QSTASH_CURRENT_SIGNING_KEY",
   "QSTASH_NEXT_SIGNING_KEY",
+  "NEXT_PUBLIC_APP_URL",
 ] as const;
 const SIGNING_KEY = "sig_integration_current";
 const OWNER = "owner@example.com";
@@ -58,6 +60,7 @@ describe("security hardening of API routes", () => {
     process.env.DASHBOARD_ALLOWED_EMAILS = OWNER;
     process.env.QSTASH_CURRENT_SIGNING_KEY = SIGNING_KEY;
     delete process.env.QSTASH_NEXT_SIGNING_KEY;
+    process.env.NEXT_PUBLIC_APP_URL = "https://ira.example.com/";
     resetMemoryRateLimitsForTest();
     resetSessionRevocationsForTest();
   });
@@ -141,6 +144,40 @@ describe("security hardening of API routes", () => {
     expect(logout.status).toBe(200);
     expect(logout.headers.get("set-cookie")).toContain("Max-Age=0");
     expect((await status()).status).toBe(401);
+  });
+
+  it("keeps the cookie and answers 503 when the revocation can't be stored", async () => {
+    vi.stubEnv("UPSTASH_REDIS_REST_URL", "https://redis.example.test");
+    vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "test-token");
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("redis down")));
+    try {
+      const cookie = `${SESSION_COOKIE_NAME}=${createSessionToken(OWNER)}`;
+      const logout = await postLogout(
+        new NextRequest("http://localhost/api/auth/logout", { method: "POST", headers: { cookie } })
+      );
+      expect(logout.status).toBe(503);
+      expect(logout.headers.get("set-cookie")).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("stops reading a body as soon as it passes 64 KB, even without Content-Length", async () => {
+    const encoder = new TextEncoder();
+    let pulled = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += 1;
+        controller.enqueue(encoder.encode("x".repeat(16 * 1024)));
+        if (pulled > 50) controller.close();
+      },
+    });
+    // `duplex: "half"` is required by undici for streamed request bodies.
+    const init = { method: "POST", body: stream, duplex: "half" as const };
+    const req = new NextRequest("http://localhost/api/remind", init);
+    expect(await readBodyText(req)).toBeNull();
+    expect(pulled).toBeLessThan(10);
   });
 
   it("validates dashboard GET query parameters", async () => {

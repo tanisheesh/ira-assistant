@@ -135,10 +135,12 @@ async function callOpenRouterRaw(
   if (!isOpenRouterConfigured() || Date.now() < openRouterCooldownUntil) return null;
   const apiKey = process.env.OPENROUTER_API_KEY!.trim();
   for (const model of getOpenRouterModelChain()) {
-    const timeoutMs = getAiRequestTimeoutMs(14_000);
-    if (timeoutMs === null) break;
+    if (getAiRequestTimeoutMs(14_000) === null) break;
     // Every model attempt is a separately billed request, so each one reserves its own slot.
     if (!(await reservePaidCallSlot())) return null;
+    // Re-read after the reservation, so its round-trip is not added on top of the deadline.
+    const timeoutMs = getAiRequestTimeoutMs(14_000);
+    if (timeoutMs === null) break;
     try {
       const isReasoningHaiku = model.includes("5.5");
       const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
@@ -202,9 +204,11 @@ async function callGeminiRaw(
     }));
 
   for (const model of getGeminiModelChain()) {
+    if (getAiRequestTimeoutMs(14_000) === null) break;
+    if (!(await reservePaidCallSlot())) return null;
+    // Re-read after the reservation, so its round-trip is not added on top of the deadline.
     const timeoutMs = getAiRequestTimeoutMs(14_000);
     if (timeoutMs === null) break;
-    if (!(await reservePaidCallSlot())) return null;
     try {
       const body: Record<string, unknown> = {
         contents,

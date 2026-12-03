@@ -81,10 +81,11 @@ export async function analyzeImageWithVision(params: {
   systemPrompt: string;
   userPrompt: string;
 }): Promise<{ text: string; modelUsed: string } | null> {
-  const openRouterTimeoutMs = getAiRequestTimeoutMs(20_000);
-  if (isOpenRouterAvailable() && openRouterTimeoutMs !== null) {
+  if (isOpenRouterAvailable() && getAiRequestTimeoutMs(20_000) !== null) {
     const allowed = await reservePaidCallSlot();
-    if (allowed) {
+    // Read after the reservation, so its round-trip is not added on top of the deadline.
+    const openRouterTimeoutMs = allowed ? getAiRequestTimeoutMs(20_000) : null;
+    if (openRouterTimeoutMs !== null) {
       const apiKey = process.env.OPENROUTER_API_KEY!.trim();
       const model = process.env.OPENROUTER_CHAT_MODEL || "anthropic/claude-haiku-4.5";
       try {
@@ -134,10 +135,12 @@ export async function analyzeImageWithVision(params: {
   if (isGeminiAvailable() && Date.now() >= visionGeminiCooldownUntil) {
     const apiKey = process.env.GEMINI_API_KEY!.trim();
     for (const model of getGeminiVisionModels()) {
-      const timeoutMs = getAiRequestTimeoutMs(18_000);
-      if (timeoutMs === null) break;
+      if (getAiRequestTimeoutMs(18_000) === null) break;
       // One paid slot per billed attempt (each fallback model is a separate request).
       if (!(await reservePaidCallSlot())) break;
+      // Re-read after the reservation, so its round-trip is not added on top of the deadline.
+      const timeoutMs = getAiRequestTimeoutMs(18_000);
+      if (timeoutMs === null) break;
       try {
         const res = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,

@@ -32,11 +32,29 @@ function normalizeB64(value: string): string {
   return value.replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
 }
 
+/** `/api/remind` callback URL that `scheduleQStashCallback` publishes to (null when not public). */
+export function getRemindCallbackUrl(): string | null {
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL?.trim();
+  if (!appUrl || appUrl.includes("localhost") || appUrl.includes("127.0.0.1")) return null;
+  return `${appUrl.replace(/\/$/, "")}/api/remind`;
+}
+
+function sameUrl(a: string, b: string): boolean {
+  try {
+    return new URL(a).href === new URL(b).href;
+  } catch {
+    return false; // a malformed `sub` claim can never match
+  }
+}
+
 export interface QStashVerifyInput {
   signature: string | null;
   rawBody: string;
-  /** Expected destination path suffix, e.g. `/api/remind`. */
-  pathSuffix: string;
+  /**
+   * Exact destination URL this deployment publishes to. Signing keys are account-wide, so the
+   * `sub` claim is what binds a token to this endpoint (not to another destination of the account).
+   */
+  expectedUrl: string | null;
   keys?: string[];
   nowSeconds?: number;
 }
@@ -73,13 +91,7 @@ export function verifyQStashSignature(input: QStashVerifyInput): boolean {
   if (claims.data.exp + CLOCK_TOLERANCE_SECONDS < now) return false;
   if (claims.data.nbf - CLOCK_TOLERANCE_SECONDS > now) return false;
 
-  let subPath: string;
-  try {
-    subPath = new URL(claims.data.sub).pathname;
-  } catch {
-    return false;
-  }
-  if (!subPath.endsWith(input.pathSuffix)) return false;
+  if (!input.expectedUrl || !sameUrl(claims.data.sub, input.expectedUrl)) return false;
 
   return timingSafeEqualString(
     normalizeB64(claims.data.body),

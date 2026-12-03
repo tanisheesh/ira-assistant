@@ -24,7 +24,7 @@ import {
   updateReminderStatus,
 } from "./store";
 import { RecurrenceRule, ScheduledReminder } from "./types";
-import { getQStashSigningKeys } from "./qstash-signature";
+import { getQStashSigningKeys, getRemindCallbackUrl } from "./qstash-signature";
 
 type DirectWhatsAppSender = (payload: {
   chatId: string;
@@ -160,11 +160,9 @@ export async function dispatchWhatsAppMessage(payload: {
 
 export async function scheduleQStashCallback(reminder: ScheduledReminder): Promise<string | null> {
   const qstashToken = process.env.QSTASH_TOKEN;
-  const appUrl = process.env.NEXT_PUBLIC_APP_URL;
-
-  if (!qstashToken || !appUrl || appUrl.includes("localhost") || appUrl.includes("127.0.0.1")) {
-    return null;
-  }
+  // Same URL /api/remind expects in the signature's `sub` claim.
+  const targetEndpoint = getRemindCallbackUrl();
+  if (!qstashToken || !targetEndpoint) return null;
   if (getQStashSigningKeys().length === 0) {
     logger.warn(
       "IraScheduler",
@@ -173,7 +171,6 @@ export async function scheduleQStashCallback(reminder: ScheduledReminder): Promi
   }
 
   const qstashBase = (process.env.QSTASH_URL || "https://qstash.upstash.io").replace(/\/$/, "");
-  const targetEndpoint = `${appUrl.replace(/\/$/, "")}/api/remind`;
   const notBeforeUnix = Math.floor(new Date(reminder.triggerAt).getTime() / 1000);
 
   try {

@@ -8,7 +8,11 @@ import {
 } from "@/lib/api/route-guards";
 import { getSessionFromRequest, hasValidBridgeSecret } from "@/lib/auth";
 import { logger } from "@/lib/logger";
-import { getQStashSigningKeys, verifyQStashSignature } from "@/lib/qstash-signature";
+import {
+  getQStashSigningKeys,
+  getRemindCallbackUrl,
+  verifyQStashSignature,
+} from "@/lib/qstash-signature";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { fireReminderById, processDueReminders } from "@/lib/scheduler";
 import { remindRequestSchema } from "@/lib/validators";
@@ -28,7 +32,7 @@ function hasValidQStashSignature(req: NextRequest, rawBody: string): boolean {
     logger.error("RemindAPI", "QStash call rejected: QSTASH_*_SIGNING_KEY not configured");
     return false;
   }
-  return verifyQStashSignature({ signature, rawBody, pathSuffix: "/api/remind" });
+  return verifyQStashSignature({ signature, rawBody, expectedUrl: getRemindCallbackUrl() });
 }
 
 export async function POST(req: NextRequest) {

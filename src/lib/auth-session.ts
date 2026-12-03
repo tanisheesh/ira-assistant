@@ -3,7 +3,7 @@ import { NextRequest } from "next/server";
 import { z } from "zod";
 import { hmacSha256Base64Url, sha256Hex, timingSafeEqualString } from "./crypto";
 import { logger } from "./logger";
-import { isRedisConfigured, redisCommand } from "./store";
+import { isRedisConfigured, redisExec } from "./store";
 
 export const SESSION_COOKIE_NAME = "ira_session";
 export const SESSION_TTL_SECONDS = 30 * 24 * 3600; // 30 days
@@ -11,7 +11,8 @@ export const SESSION_TTL_SECONDS = 30 * 24 * 3600; // 30 days
  * How long one serverless instance trusts a "not revoked" answer before asking Redis again. Bounds
  * how long a logged-out cookie can still work on another warm instance (~1 Redis GET/min/instance).
  */
-const REVOCATION_CACHE_MS = 60_000;
+/** How long one instance trusts a "not revoked" answer before asking Redis again (logout on another instance). */
+const NOT_REVOKED_CACHE_MS = 5_000;
 const REVOKED_KEY_PREFIX = "ira:auth:revoked:v1:";
 
 const sessionPayloadSchema = z.object({
@@ -89,8 +90,11 @@ function getVerificationSecret(): string | null {
 
 /** Signature + expiry + allowlist check (synchronous; does not consult the revocation list). */
 export function verifySessionToken(token?: string | null): SessionPayload | null {
-  if (!token || !token.includes(".")) return null;
-  const [payloadB64, providedSig] = token.split(".");
+  if (!token) return null;
+  // Exactly `payload.signature`: extra segments would change the revocation id of a valid token.
+  const parts = token.split(".");
+  if (parts.length !== 2) return null;
+  const [payloadB64, providedSig] = parts;
   if (!payloadB64 || !providedSig) return null;
   const secret = getVerificationSecret();
   if (!secret || !timingSafeEqualString(providedSig, hmacSha256Base64Url(secret, payloadB64))) {
@@ -121,13 +125,18 @@ function revocationId(token: string): string {
 
 async function isRevoked(id: string): Promise<boolean> {
   const cached = revocationCache.get(id);
-  if (cached && (cached.revoked || Date.now() - cached.checkedAt < REVOCATION_CACHE_MS)) {
+  if (cached && (cached.revoked || Date.now() - cached.checkedAt < NOT_REVOKED_CACHE_MS)) {
     return cached.revoked;
   }
   let revoked = memoryRevoked.has(id);
   if (!revoked && isRedisConfigured()) {
-    // Best-effort read: a Redis blip must not lock the owner out (logout already cleared the cookie).
-    revoked = (await redisCommand<string>(["GET", `${REVOKED_KEY_PREFIX}${id}`])) !== null;
+    try {
+      revoked = (await redisExec<string>(["GET", `${REVOKED_KEY_PREFIX}${id}`])) !== null;
+    } catch (err) {
+      // Fail closed and don't cache: an unreadable revocation list never proves a session is live.
+      logger.error("IraAuth", "Session revocation check failed", err);
+      return true;
+    }
   }
   revocationCache.set(id, { revoked, checkedAt: Date.now() });
   return revoked;
@@ -144,18 +153,28 @@ export async function getSessionFromRequest(req: NextRequest): Promise<SessionPa
   return resolveSessionToken(req.cookies.get(SESSION_COOKIE_NAME)?.value);
 }
 
-/** Revokes one session token until its natural expiry (logout). */
+/**
+ * Revokes one session token until its natural expiry (logout). Returns false only when the shared
+ * revocation could not be written, so the caller can ask the owner to retry; a missing or invalid
+ * token has nothing to revoke and counts as done.
+ */
 export async function revokeSessionToken(token?: string | null): Promise<boolean> {
   const session = verifySessionToken(token);
-  if (!session || !token) return false;
+  if (!session || !token) return true;
   const id = revocationId(token);
-  const ttl = Math.max(1, session.exp - Math.floor(Date.now() / 1000));
+  // +1: the token is accepted through the whole `exp` second.
+  const ttl = Math.max(1, session.exp + 1 - Math.floor(Date.now() / 1000));
   memoryRevoked.add(id);
   revocationCache.set(id, { revoked: true, checkedAt: Date.now() });
-  if (isRedisConfigured()) {
-    await redisCommand(["SET", `${REVOKED_KEY_PREFIX}${id}`, "1", "EX", ttl]);
+  if (!isRedisConfigured()) return true;
+  try {
+    return (
+      (await redisExec<string>(["SET", `${REVOKED_KEY_PREFIX}${id}`, "1", "EX", ttl])) === "OK"
+    );
+  } catch (err) {
+    logger.error("IraAuth", "Session revocation write failed", err);
+    return false;
   }
-  return true;
 }
 
 /** Worker / server-to-server auth: bridge secret in `x-bridge-secret` or `Authorization: Bearer`. */
