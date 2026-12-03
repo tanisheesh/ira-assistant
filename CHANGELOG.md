@@ -17,6 +17,7 @@ This format is based on [Keep a Changelog](https://keepachangelog.com), and rele
 - `GET /api/dashboard?view=status` lightweight connection status for QR polling
 - **Receive watchdog:** detects a connected-but-deaf WhatsApp socket and recovers on its own (socket recreate → Self-Chat/push alert + worker restart → "relink needed" after 3 restarts in 6h); dashboard System Pulse shows "Last Received" and a warning
 - Worker `/health` reports receive counters, undecryptable-message reasons and auth-store failures; authenticated `POST /heal-session` for manual Signal repair
+- Daily `repo-traffic.yml` snapshot (views + 14-day visitors) feeding the README Live stats badges; AI PR review workflow synced with the toolkit (newer default models, overrides)
 
 ### 🐛 Fixed
 - **Ask Ira chat smoothness:** sending no longer trims the top of the thread mid-scroll (layout jump), quiet polls no longer re-render the thread, opening the tab jumps straight to the newest message, and new replies only pull the view down when you are already at the end
@@ -26,9 +27,12 @@ This format is based on [Keep a Changelog](https://keepachangelog.com), and rele
 - Focus Mode expiry digest is no longer swallowed by dashboard polling; worker lock renew/release are atomic
 - Third-party chats never get a generic filler reply when every LLM fails (owner gets a Self-Chat note instead)
 - GitHub fast path no longer hijacks reminders/tasks mentioning PRs; refusals no longer name the private team group; failures explain token/SSO/rate-limit causes
+- Renovate (`Yantra [bot]`) runs again: the workflow pinned a non-existent `renovatebot/github-action@v46`, now `v48.0.1`
+- PR Labeler runs on `pull_request` (GitHub now blocks `pull_request_target` on public repos by default); dependency auto-merge falls back to GitHub auto-merge while the required CodeQL check is still running
 - Dashboard polling reduced to fit the Upstash free tier; Sync button and mobile navigation accessible names (WCAG 2.5.3)
 
 ### 🔒 Security
+- Dependency Review denies GPL-3.0-incompatible licenses (SSPL, BUSL, Elastic, CDDL, EPL-1.0, MS-PL, CC-BY-NC*) in addition to GPL-2.0-only
 - Patched `ws` to 8.23.1 (Baileys socket: unbounded pong replies could exhaust memory) and `cross-spawn` to 7.1.x (dev-only eslint chain: Windows batch-file command injection) via pnpm overrides
 - Test Upstash fake matches its host by exact origin and never echoes error stack traces (CodeQL)
 - Worker `Dockerfile` copies `pnpm-workspace.yaml`, so the frozen install no longer fails on the recorded overrides and actually applies the patched versions

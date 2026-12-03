@@ -2,7 +2,8 @@
   TANISH'S SETUP TOOLKIT · tanisheesh.in
   PR template. Goes to: <repo>/.github/PULL_REQUEST_TEMPLATE.md
   Works as-is in any repo, no placeholders to fill.
-  Use a plain-English past-tense PR title (no emojis or issue tags).
+  PR title = the squash commit on main, so use the commit format:
+  <emoji> [#issue] [scope:] <present tense lowercase message>.
   Comments like this one are hidden in the rendered PR.
 -->
 
