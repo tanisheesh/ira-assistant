@@ -1,19 +1,9 @@
 import { logger } from "../logger";
 import { reservePaidCallSlot } from "./budget";
+import { isGeminiConfigured, isOpenRouterConfigured, PROVIDER_COOLDOWN_MS } from "./providers";
 import { getAiRequestTimeoutMs } from "./deadline";
 
-const PROVIDER_COOLDOWN_MS = 15 * 60_000;
 let visionGeminiCooldownUntil = 0;
-
-function isOpenRouterAvailable(): boolean {
-  const key = process.env.OPENROUTER_API_KEY;
-  return Boolean(key && key.trim().length > 10 && !key.includes("your_"));
-}
-
-function isGeminiAvailable(): boolean {
-  const key = process.env.GEMINI_API_KEY;
-  return Boolean(key && key.trim().length > 10 && !key.includes("your_"));
-}
 
 function getGeminiVisionModels(): string[] {
   const configured = process.env.GEMINI_MODEL || "gemini-3.8-flash";
@@ -81,7 +71,7 @@ export async function analyzeImageWithVision(params: {
   systemPrompt: string;
   userPrompt: string;
 }): Promise<{ text: string; modelUsed: string } | null> {
-  if (isOpenRouterAvailable() && getAiRequestTimeoutMs(20_000) !== null) {
+  if (isOpenRouterConfigured() && getAiRequestTimeoutMs(20_000) !== null) {
     const allowed = await reservePaidCallSlot();
     // Read after the reservation, so its round-trip is not added on top of the deadline.
     const openRouterTimeoutMs = allowed ? getAiRequestTimeoutMs(20_000) : null;
@@ -132,7 +122,7 @@ export async function analyzeImageWithVision(params: {
     }
   }
 
-  if (isGeminiAvailable() && Date.now() >= visionGeminiCooldownUntil) {
+  if (isGeminiConfigured() && Date.now() >= visionGeminiCooldownUntil) {
     const apiKey = process.env.GEMINI_API_KEY!.trim();
     for (const model of getGeminiVisionModels()) {
       if (getAiRequestTimeoutMs(18_000) === null) break;
