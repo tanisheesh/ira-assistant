@@ -10,11 +10,25 @@
   "minimumReleaseAge": "3 days",
   "osvVulnerabilityAlerts": true,
   "commitMessagePrefix": "👆",
+  "commitMessageAction": "update",
   "vulnerabilityAlerts": {
     "labels": ["dependencies", "security"],
-    "commitMessagePrefix": "🔒"
+    "commitMessagePrefix": "🔒",
+    "commitMessageSuffix": ""
   },
   "packageRules": [
+    {
+      "matchUpdateTypes": ["pin", "pinDigest"],
+      "commitMessageAction": "pin"
+    },
+    {
+      "matchUpdateTypes": ["rollback"],
+      "commitMessageAction": "roll back"
+    },
+    {
+      "matchUpdateTypes": ["replacement"],
+      "commitMessageAction": "replace"
+    },
     {
       "matchManagers": ["github-actions"],
       "commitMessagePrefix": "👷",
