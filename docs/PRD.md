@@ -129,7 +129,7 @@ Managing reminders, follow-ups, split expenses, voice notes, engineering PR revi
 
 | Metric | Target | How Measured |
 |---|---|---|
-| Live uptime & worker connectivity | `connected=true`, `hasWorkerLock=true` | `GET /api/health` + Render `/health` + footer status dot |
+| Live uptime & worker connectivity | `connected=true`, `hasWorkerLock=true` | `GET /api/health` + Render `/health` + footer / dashboard sidebar status dot |
 | Automated regression gates | `0` lint/type/test/a11y/CodeQL/secret alerts | GitHub Actions (`CI`, `CodeQL`, `Secret Scan`) |
 | Reply latency (conversational turn) | `< 3s` typical end-to-end | Activity log `latencyMs` telemetry |
 | Paid AI budget compliance | `<= 45` paid calls/day | Redis `ira:ai:paid:count:YYYY-MM-DD` counter on Overview |

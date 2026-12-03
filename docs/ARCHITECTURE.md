@@ -41,7 +41,7 @@ src/
     privacy/, terms/        # Grounded legal pages
     llms.txt/, indexnow-key.txt/
   components/
-    ui/                     # Pure primitives (SiteFooter, ActionDialog, ToastBanner, ErrorBanner, EmptyState, DashboardSkeleton)
+    ui/                     # Pure primitives (SiteFooter for public pages, SidebarCredits for the dashboard, ActionDialog, ToastBanner, ErrorBanner, EmptyState, DashboardSkeleton)
     features/               # Domain views (CommandCenter, OverviewTab, ChatsTab, RemindersTab, MemoryTab, SetupTab, LoginGate)
   hooks/                    # use-dashboard (15s snapshot / 2s QR status), use-ira-chat (4s id-merged history), use-chat-drawer, use-dashboard-actions
   lib/

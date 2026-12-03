@@ -181,12 +181,17 @@ export function useIraChat(params: {
     [loadHistory, onError, ownerName, setThinkingState]
   );
 
+  // Stable identity (reads the latest thread via a ref) so memoized bubbles don't re-render.
+  const messagesRef = useRef(messages);
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
   const retry = useCallback(
     (failedId: string) => {
-      const failed = messages.find((m) => m.id === failedId && m.status === "failed");
+      const failed = messagesRef.current.find((m) => m.id === failedId && m.status === "failed");
       if (failed?.retryPrompt) void send(failed.retryPrompt, failed.id);
     },
-    [messages, send]
+    [send]
   );
 
   const reset = useCallback(() => {
