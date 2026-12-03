@@ -24,6 +24,7 @@ import {
   formatTranscriptLine,
   getCurrentTimezoneContext,
 } from "./transcript";
+import { WEB_CONSOLE_CHAT_ID } from "../web-console";
 
 export function detectIsSelfChat(msg: IncomingWhatsAppMessage, isGroup: boolean): boolean {
   if (isGroup) return false;
@@ -38,7 +39,7 @@ export function detectIsSelfChat(msg: IncomingWhatsAppMessage, isGroup: boolean)
     const normLid = normalizeJid(msg.ownerLid);
     if (normChat === normLid || bareChat === getBareIdFromJid(normLid)) return true;
   }
-  return msg.chatId === "web_console@local";
+  return msg.chatId === WEB_CONSOLE_CHAT_ID;
 }
 
 export async function loadBrainChatContext(params: {
@@ -150,7 +151,7 @@ export async function loadMemoryAndDossierContext(params: {
       : "";
 
   const liveLines = liveFeed
-    .filter((f) => f.chatId !== "web_console@local")
+    .filter((f) => f.chatId !== WEB_CONSOLE_CHAT_ID)
     .slice(0, 8)
     .map((f) => {
       const tag = formatRelativeTimeTag(f.timestamp, nowMs, tz);

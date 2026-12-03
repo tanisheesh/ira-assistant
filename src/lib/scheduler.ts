@@ -21,6 +21,7 @@ import { ScheduledReminder } from "./types";
 import { getQStashSigningKeys, getRemindCallbackUrl } from "./qstash-signature";
 import { computeNextRecurrenceISO } from "./recurrence";
 import { dispatchWhatsAppMessage } from "./whatsapp-dispatch";
+import { WEB_CONSOLE_CHAT_ID } from "./web-console";
 
 export { computeNextRecurrenceISO } from "./recurrence";
 export { checkAndSendFocusExpiryDigest, checkAndSendMorningBrief } from "./daily-briefs";
@@ -98,7 +99,7 @@ export async function fireReminderById(
     isScheduled: true,
   });
 
-  if (!delivered && destinationChatId !== "web_console@local") {
+  if (!delivered && destinationChatId !== WEB_CONSOLE_CHAT_ID) {
     logger.warn(
       "IraScheduler",
       "Reminder delivery failed/refused — preserving pending occurrence for retry",

@@ -9,10 +9,11 @@ import { getAntiBanMetrics } from "@/lib/anti-ban";
 import { rateLimitedResponse, unauthorizedResponse } from "@/lib/api/route-guards";
 import { getSessionFromRequest } from "@/lib/auth";
 import { IRA_CHAT_HISTORY_WINDOW } from "@/lib/ira-chat-merge";
-import { loadContactBook, resolveFormattedPhone, resolveSavedDisplayName } from "@/lib/contacts";
+import { loadContactBook } from "@/lib/contacts";
 import { executeDashboardAction } from "@/lib/dashboard-actions";
+import { healChatMessages, healChatsMeta, healLiveFeed, healReminders } from "@/lib/dashboard-heal";
 import { logger } from "@/lib/logger";
-import { getAssistantName, getOwnerName, humanizeTextMentions } from "@/lib/mentions";
+import { getAssistantName, getOwnerName } from "@/lib/mentions";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import {
   getChatHistory,
@@ -22,8 +23,6 @@ import {
   loadDashboardSnapshot,
 } from "@/lib/store";
 import { dashboardPatchSchema, dashboardQuerySchema } from "@/lib/validators";
-
-const isNumericLabel = (s?: string) => !s || /^\+?\d{7,}$/.test(s.replace(/[\s\-()]/g, ""));
 
 const OWNER_LOGIN_REQUIRED = "Unauthorized — owner email login required";
 
@@ -100,16 +99,7 @@ export async function GET(req: NextRequest) {
         getChatMeta(chatHistoryId),
         getChatHistory(chatHistoryId, IRA_CHAT_HISTORY_WINDOW),
       ]);
-      const messages = rawMessages.map((m) => ({
-        ...m,
-        senderName:
-          !m.fromMe && isNumericLabel(m.senderName)
-            ? resolveSavedDisplayName(m.senderJid) ||
-              resolveFormattedPhone(m.senderJid) ||
-              m.senderName
-            : m.senderName,
-        text: humanizeTextMentions(m.text, meta?.participantNames),
-      }));
+      const messages = healChatMessages(rawMessages, meta);
       return NextResponse.json({ ok: true, chatId: chatHistoryId, meta, messages });
     }
 
@@ -117,62 +107,7 @@ export async function GET(req: NextRequest) {
       loadDashboardSnapshot(),
       getPaidAiUsageToday(),
     ]);
-    const healedChatsMeta: typeof snapshot.chatsMeta = Object.create(null);
-
-    for (const [cid, meta] of Object.entries(snapshot.chatsMeta)) {
-      const resolved = !meta.isGroup
-        ? resolveSavedDisplayName(cid) || resolveFormattedPhone(cid)
-        : undefined;
-      const finalName =
-        resolved && (isNumericLabel(meta.name) || meta.name === "Direct Chat")
-          ? resolved
-          : meta.name;
-
-      const isEmptyGhostLid =
-        !meta.isGroup &&
-        isNumericLabel(finalName) &&
-        !meta.historySummary &&
-        !meta.lastMessagePreview &&
-        (!meta.messageCount || meta.messageCount === 0);
-      if (isEmptyGhostLid) continue;
-
-      healedChatsMeta[cid] = {
-        ...meta,
-        name: finalName,
-        historySummary: meta.historySummary
-          ? humanizeTextMentions(meta.historySummary, meta.participantNames)
-          : undefined,
-        lastMessagePreview: meta.lastMessagePreview
-          ? humanizeTextMentions(meta.lastMessagePreview, meta.participantNames)
-          : undefined,
-      };
-    }
-
-    const healedLiveFeed = snapshot.liveFeed.map((item) => {
-      const meta = healedChatsMeta[item.chatId];
-      const resolvedChat =
-        (!item.isGroup &&
-          (resolveSavedDisplayName(item.chatId) || resolveFormattedPhone(item.chatId))) ||
-        (meta?.name && !isNumericLabel(meta.name) ? meta.name : undefined) ||
-        item.chatName;
-      const resolvedSender =
-        !item.fromMe && isNumericLabel(item.senderName)
-          ? resolveSavedDisplayName(item.senderName) ||
-            resolveFormattedPhone(item.senderName) ||
-            item.senderName
-          : item.senderName;
-      return {
-        ...item,
-        chatName: resolvedChat,
-        senderName: resolvedSender,
-        text: humanizeTextMentions(item.text, meta?.participantNames),
-      };
-    });
-
-    const healedReminders = snapshot.reminders.map((r) => ({
-      ...r,
-      reminderMessage: humanizeTextMentions(r.reminderMessage, r.mentionNames),
-    }));
+    const healedChatsMeta = healChatsMeta(snapshot.chatsMeta);
 
     return NextResponse.json({
       ok: true,
@@ -192,8 +127,8 @@ export async function GET(req: NextRequest) {
       paidAiUsage,
       ...snapshot,
       chatsMeta: healedChatsMeta,
-      liveFeed: healedLiveFeed,
-      reminders: healedReminders,
+      liveFeed: healLiveFeed(snapshot.liveFeed, healedChatsMeta),
+      reminders: healReminders(snapshot.reminders),
     });
   } catch (err) {
     logger.error("DashboardAPI", "GET snapshot failed", err);

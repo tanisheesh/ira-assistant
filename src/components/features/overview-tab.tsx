@@ -6,6 +6,7 @@ import { EmptyState } from "../ui/empty-state";
 import { DashboardState, NavSection } from "@/lib/dashboard-state";
 import { SystemPulse } from "./system-pulse";
 import { ExpenseRow } from "./expense-row";
+import { WEB_CONSOLE_CHAT_ID } from "@/lib/web-console";
 
 interface OverviewTabProps {
   data: DashboardState | null;
@@ -41,7 +42,7 @@ export function OverviewTab({
 }: OverviewTabProps) {
   const [streamLimit, setStreamLimit] = useState(14);
 
-  const liveFeed = (data?.liveFeed || []).filter((item) => item.chatId !== "web_console@local");
+  const liveFeed = (data?.liveFeed || []).filter((item) => item.chatId !== WEB_CONSOLE_CHAT_ID);
   const pendingReminders = (data?.reminders || []).filter((r) => r.status === "pending");
   const openTasks = (data?.tasks || []).filter((t) => t.status === "pending");
   const openExpenses = (data?.expenses || []).filter((e) => e.status === "open");

@@ -17,6 +17,7 @@ import { ErrorBanner } from "@/components/ui/error-banner";
 import { SidebarCredits } from "@/components/ui/sidebar-credits";
 import { ToastBanner } from "@/components/ui/toast-banner";
 import { useDashboard } from "@/hooks/use-dashboard";
+import { WEB_CONSOLE_CHAT_ID } from "@/lib/web-console";
 
 interface CommandCenterProps {
   initialAuthenticated?: boolean;
@@ -30,7 +31,7 @@ export function CommandCenter({ initialAuthenticated, initialEmail = null }: Com
 
   const allChats = useMemo(() => {
     const entries = Object.values(d.data?.chatsMeta || {}).filter(
-      (c) => c.chatId !== "web_console@local"
+      (c) => c.chatId !== WEB_CONSOLE_CHAT_ID
     );
     return entries.sort((a, b) =>
       (b.lastMessageAt || b.updatedAt || "").localeCompare(a.lastMessageAt || a.updatedAt || "")
