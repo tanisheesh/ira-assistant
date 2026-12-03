@@ -1,18 +1,16 @@
 import type { MetadataRoute } from "next";
-
-const SITE_URL = (process.env.NEXT_PUBLIC_APP_URL ?? "https://ira.tanisheesh.in").replace(
-  /\/$/,
-  ""
-);
+import { SITE_URL } from "@/lib/site-url";
 
 export default function robots(): MetadataRoute.Robots {
   const disallowed = ["/api/"];
+  // Public, read-only API docs and status that /llms.txt links to stay crawlable.
+  const allowed = ["/", "/api/openapi.json", "/api/health"];
 
   return {
     rules: [
       {
         userAgent: "*",
-        allow: "/",
+        allow: allowed,
         disallow: disallowed,
       },
       {
@@ -24,7 +22,7 @@ export default function robots(): MetadataRoute.Robots {
           "PerplexityBot",
           "Google-Extended",
         ],
-        allow: "/",
+        allow: allowed,
         disallow: disallowed,
       },
     ],

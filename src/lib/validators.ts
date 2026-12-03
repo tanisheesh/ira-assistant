@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { chatIdSchema } from "./dashboard-action-schemas";
+import { isAllowedPushEndpoint } from "./push-endpoint";
 
 export const requestOtpSchema = z.object({
   email: z.string().trim().email("Please enter a valid email address."),
@@ -37,6 +38,34 @@ export const webhookMessageSchema = z.object({
 });
 
 /** `GET /api/dashboard` query: one of the lightweight views, or the full snapshot when empty. */
+/** Web Push subscribe / unsubscribe / test; endpoints must belong to a browser push service. */
+const pushEndpointSchema = z
+  .string()
+  .url()
+  .max(1000)
+  .refine(isAllowedPushEndpoint, "Unsupported push service endpoint");
+
+export const pushActionSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("subscribe"),
+    subscription: z.object({
+      endpoint: pushEndpointSchema,
+      expirationTime: z.number().nullable().optional(),
+      keys: z.object({
+        p256dh: z.string().min(10).max(500),
+        auth: z.string().min(6).max(500),
+      }),
+    }),
+  }),
+  z.object({
+    action: z.literal("unsubscribe"),
+    endpoint: z.string().url().max(1000),
+  }),
+  z.object({
+    action: z.literal("test"),
+  }),
+]);
+
 export const dashboardQuerySchema = z.object({
   view: z.enum(["status"]).optional(),
   export: z.enum(["backup"]).optional(),

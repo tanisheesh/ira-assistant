@@ -1,3 +1,4 @@
+import { ERROR_RESPONSE_SCHEMA } from "./components";
 import { APP_PATHS } from "./paths-app";
 import { CORE_PATHS } from "./paths-core";
 
@@ -6,7 +7,7 @@ export const OPENAPI_SPEC = {
   openapi: "3.1.0",
   info: {
     title: "Ira API",
-    version: "2.0.0",
+    version: "2.1.0",
     description:
       "Owner-only 24/7 personal WhatsApp AI assistant API with email OTP authentication, live dashboard state, reminder scheduling, and worker webhook bridge.",
     contact: {
@@ -21,6 +22,7 @@ export const OPENAPI_SPEC = {
     },
   ],
   components: {
+    schemas: { ErrorResponse: ERROR_RESPONSE_SCHEMA },
     securitySchemes: {
       CookieAuth: {
         type: "apiKey",

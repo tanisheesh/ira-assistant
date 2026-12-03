@@ -1,8 +1,9 @@
 import { ImageResponse } from "next/og";
+import { SOCIAL_IMAGE } from "@/lib/site-url";
 
-export const alt = "Ira — Tanish's Personal WhatsApp AI Assistant";
-export const size = { width: 1200, height: 630 };
-export const contentType = "image/png";
+export const alt = SOCIAL_IMAGE.alt;
+export const size = { width: SOCIAL_IMAGE.width, height: SOCIAL_IMAGE.height };
+export const contentType = SOCIAL_IMAGE.type;
 
 const CAPABILITIES = [
   "24/7 WhatsApp",

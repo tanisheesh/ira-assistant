@@ -20,6 +20,10 @@ This format is based on [Keep a Changelog](https://keepachangelog.com), and rele
 - Daily `repo-traffic.yml` snapshot (views + 14-day visitors) feeding the README Live stats badges; AI PR review workflow synced with the toolkit (newer default models, overrides)
 
 ### 🐛 Fixed
+- `/privacy` and `/terms` share their own title, description, URL and social card instead of the homepage's; the privacy policy now states the 30-day session, Google Gemini, Web Push subscriptions and encrypted WhatsApp session keys
+- `/api-docs` has its own description, canonical URL, social tags and a no-JS fallback; the Scalar bundle is pinned to a reviewed version; robots.txt lets crawlers read `/api/openapi.json` and `/api/health`, which `/llms.txt` links to
+- OpenAPI documents every route, error envelope and status code; request bodies are generated from the route Zod schemas and a contract test keeps routes and spec in sync
+- Worker `/health` returns `status` + `checks` and is never cached; the web health check clears its Redis timeout
 - **Ask Ira chat smoothness:** sending no longer trims the top of the thread mid-scroll (layout jump), quiet polls no longer re-render the thread, opening the tab jumps straight to the newest message, and new replies only pull the view down when you are already at the end
 - WhatsApp worker no longer silently stops receiving: upgraded to Baileys 7.0.0 (LID addressing, retry receipts via `getMessage`, automatic session recreation), Signal auth store now fails loudly instead of overwriting sessions/creds on Redis errors, and the destructive automatic "Bad MAC" session eviction is removed
 - Ask Ira chat no longer loses and re-shows messages on refresh: Redis is the single source of truth (Lua compare-and-swap, worker outbox, stable message ids, id-based client merge, proper loading/error states)
@@ -36,6 +40,7 @@ This format is based on [Keep a Changelog](https://keepachangelog.com), and rele
 - Patched `ws` to 8.23.1 (Baileys socket: unbounded pong replies could exhaust memory) and `cross-spawn` to 7.1.x (dev-only eslint chain: Windows batch-file command injection) via pnpm overrides
 - Test Upstash fake matches its host by exact origin and never echoes error stack traces (CodeQL)
 - Worker `Dockerfile` copies `pnpm-workspace.yaml`, so the frozen install no longer fails on the recorded overrides and actually applies the patched versions
+- Content Security Policy adds `object-src 'none'`, `form-action 'self'` and `upgrade-insecure-requests`, drops the blanket `https:` from `connect-src` on app pages, and sends `Cross-Origin-Opener-Policy: same-origin`
 - QStash reminder callbacks are verified by their `Upstash-Signature` (current + next signing keys); the bridge secret no longer travels in any request body, and `/api/remind` + `/api/webhook` authenticate before parsing JSON
 - Production requires a dedicated `AUTH_SECRET` (sessions are never signed with the shared `BRIDGE_SECRET`); the web app validates its env contract at boot (`instrumentation.ts`)
 - Logout revokes the session token server-side, so a copied cookie stops working

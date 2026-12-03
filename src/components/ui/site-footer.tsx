@@ -39,7 +39,7 @@ export function SiteFooter({
             href="https://tanisheesh.in"
             target="_blank"
             rel="noopener noreferrer"
-            className="font-medium text-[#F5F4F0] underline-offset-4 transition-colors hover:text-[#E8925A] hover:underline"
+            className="font-medium text-[#F5F4F0] underline-offset-4 transition-colors hover:text-[#E8925A] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
           >
             Tanish Poddar
           </a>{" "}

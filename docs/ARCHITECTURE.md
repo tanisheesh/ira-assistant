@@ -191,18 +191,41 @@ erDiagram
 
 Full interactive OpenAPI 3.1 documentation is live at `/api-docs` (`/api/openapi.json`).
 
+Request bodies in the spec are generated from the same Zod schemas the routes validate with, and `tests/unit/openapi-contract.test.ts` fails if a `route.ts` method and the spec drift apart. Errors use the `{ ok: false, error }` envelope (auth routes: `message`); every `429` carries `Retry-After`.
+
 | Method | Route | Auth & Ownership | Rate Limit | Request / Query | Responses |
 |---|---|---|---|---|---|
-| `GET` | `/api/health` | Public | None | `—` | `200 { status: "ok", checks }` · `503` |
+| `GET` | `/api/health` | Public | None | `—` | `200`/`503 { status, service, uptimeSeconds, timestamp, checks }`, `no-store` |
 | `GET` | `/api/openapi.json` | Public | None | `—` | `200` OpenAPI 3.1 JSON |
-| `POST` | `/api/auth/request-otp` | Allowlisted email | `5/15m` per IP + email | `{ email }` (Zod) | `200` · `400` · `403` · `429` |
-| `POST` | `/api/auth/verify-otp` | Allowlisted email + OTP | `15/5m` per IP (+ 5 attempts per code) | `{ email, code }` (6 digits) | `200` + `Set-Cookie` · `400` · `401` · `429` |
-| `GET` | `/api/auth/me` | `ira_session` cookie | None | `—` | `200 { authenticated, email }` |
-| `POST` | `/api/auth/logout` | Session | None | `—` | `200` (clears cookie) |
-| `GET` | `/api/dashboard` | `ira_session` cookie | None | `?chatHistory=`, `?view=status` or `?export=backup` | `200` snapshot/thread/status/JSON backup · `401` |
-| `PATCH` | `/api/dashboard` | `ira_session` cookie | `60/min` | `{ type, id?, payload? }` (`25` Zod actions) | `200` · `400` · `401` · `429` |
-| `GET`/`POST` | `/api/remind` | `ira_session` or `BRIDGE_SECRET` | `30/min` | `{ reminderId?, secret? }` | `200 { firedCount, fired }` · `400` · `401` · `429` |
-| `POST` | `/api/webhook` | `ira_session` or `BRIDGE_SECRET` | `30/min` | `webhookMessageSchema` (client `messageId`) | `200` `IraProcessResult` (+ `triggerHistoryId`, `replyHistoryId`, `replyDisplayText`) · `400` · `401` · `429` |
+| `POST` | `/api/auth/request-otp` | Public (same `200` for unknown emails) | `10/5m` per IP + `30s` resend cooldown | `{ email }` | `200` · `400` · `429` · `500` |
+| `POST` | `/api/auth/verify-otp` | Allowlisted email + OTP | `15/5m` per IP (+ 5 attempts per code) | `{ email, code }` (6 digits) | `200` + `Set-Cookie` · `400` · `401` · `429` · `500` |
+| `GET` | `/api/auth/me` | Optional `ira_session` | None | `—` | `200 { authenticated, email?, assistantName, ownerName }` |
+| `POST` | `/api/auth/logout` | Session | None | `—` | `200` (revokes the token server-side, clears the cookie) · `503` (revocation not stored; cookie kept for a retry) |
+| `GET` | `/api/dashboard` | `ira_session` | `240/min` (status, snapshot) · `5/min` (backup) | `?chatHistory=`, `?view=status` or `?export=backup` (Zod) | `200` · `400` · `401` · `429` · `500` |
+| `PATCH` | `/api/dashboard` | `ira_session` | `60/min` | `{ type, id?, payload? }` (per-action Zod union, 25 actions) | `200` · `400` · `401` · `429` · `500` |
+| `GET` | `/api/remind` | `ira_session` or bridge secret header | `6/min` | `—` | `200` · `401` · `429` · `500` |
+| `POST` | `/api/remind` | `Upstash-Signature` (QStash), `ira_session` or bridge secret header | `30/min` | `{ reminderId? }` (≤64 KB) | `200 { firedCount, fired }` · `400` · `401` · `429` · `500` |
+| `GET` | `/api/push` | `ira_session` | None | `—` | `200 { ok, configured, publicKey, subscriptionCount }` · `401` |
+| `POST` | `/api/push` | `ira_session` | `30/min` | `subscribe` / `unsubscribe` / `test` (push-service endpoints only) | `200` · `400` · `401` · `429` · `500` |
+| `POST` | `/api/webhook` | `ira_session` or bridge secret header | `30/min` | `webhookMessageSchema` (client `messageId`, ≤64 KB) | `200` `IraProcessResult` · `400` · `401` · `429` · `500` |
+
+The bridge secret is `Authorization: Bearer <BRIDGE_SECRET>` or `x-bridge-secret`, compared in constant time; it is never accepted in a JSON body.
+
+### Worker Bridge (Render, `src/worker/http-bridge.ts`)
+
+Every route except `/health` requires the bridge secret header and `POST`; bodies are capped at 64 KB and validated with Zod. Responses are `application/json` with `Cache-Control: no-store`.
+
+| Method | Route | Purpose | Request | Responses |
+|---|---|---|---|---|
+| `GET` | `/health` (also `/`) | Public liveness for Render + the QStash keep-alive | `—` | `200 { ok, status: "ok"\|"degraded", checks, connected, hasWorkerLock, receive, authStore, antiBan, … }` (always `200`, so a relink or standby never crash-loops; read `status`/`checks`) |
+| `POST` | `/send` | Deliver an outgoing WhatsApp message (signature appended) | `{ chatId, text ≤16000, mentions? }` | `200` · `400` · `401` · `503` (not connected) |
+| `POST` | `/sync-contacts` | Refresh the phonebook from WhatsApp | `—` | `200` · `401` · `503` |
+| `POST` | `/heal-dossiers` | Re-humanize stored chat names and summaries | `—` | `200` · `401` |
+| `POST` | `/relink-full-sync` | Clear the session and relink with a one-time full history sync | `—` | `200` · `401` |
+| `POST` | `/disconnect-whatsapp` | Log out and wipe the stored auth state | `—` | `200` · `401` · `501` |
+| `POST` | `/heal-session` | Manual Signal repair for one contact (never automatic) | `{ jid }` (`…@s.whatsapp.net`, `@lid`, `@g.us`) | `200` · `400` · `401` · `501` |
+
+Worker `/health` checks: `lock` (`ok`/`standby`), `whatsapp` (`error` only for the lock owner without a socket), `receive` (`warn` deaf suspect, `error` relink needed), `authStore` (`warn` on read/write failures), `authEncryption` (`warn` when `WA_AUTH_ENC_KEY` is unset).
 
 ---
 
