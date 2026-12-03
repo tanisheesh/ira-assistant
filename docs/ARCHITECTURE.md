@@ -42,17 +42,20 @@ src/
     llms.txt/, indexnow-key.txt/
   components/
     ui/                     # Pure primitives (SiteFooter for public pages, SidebarCredits for the dashboard, ActionDialog, ToastBanner, ErrorBanner, EmptyState, DashboardSkeleton)
-    features/               # Domain views (CommandCenter, OverviewTab, ChatsTab, RemindersTab, MemoryTab, SetupTab, LoginGate)
-  hooks/                    # use-dashboard (15s snapshot / 2s QR status), use-ira-chat (4s id-merged history), use-chat-drawer, use-dashboard-actions
+    features/               # Domain views: CommandCenter + per-tab panels (chats/reminders/setup-panel), tabs split into sections (setup-*-section, chat-row-summary, chat-context-editor, tasks/expenses-section), LoginGate + otp-code-input
+  hooks/                    # use-dashboard (15s snapshot / 2s QR status), use-ira-chat (4s id-merged history), use-chat-drawer, use-dashboard-actions, use-login (OTP flow)
   lib/
-    ai/                     # budget.ts (Redis 45/day cap), multimodal.ts (Whisper + Vision)
+    ai/                     # providers.ts (keys, model chains, cooldowns), json-parse.ts, budget.ts (Redis 45/day cap), multimodal.ts (Whisper + Vision)
     brain/                  # thread-resolver + thread/ (quote-chain, topic-match, nudge, topic-segmenter), writer-prompt, conversational-writer, router, fast-commands/fast-github, tools/, reply-pipeline, finalize-reply
     store/                  # redis-core (strict exec), cas (Lua compare-and-swap), history-merge (pure), chat-outbox (worker), chat-*-store, chat-purge (tombstones), domain stores
     ira-brain.ts            # Thin two-stage split-brain orchestrator (<300 lines)
     github/                 # typed client, org repo resolver, queries + formatters, GitHub tool for the writer, PR watcher
-    anti-ban.ts             # Velocity caps, typing jitter, loop protection, per-chat mutex
-    scheduler.ts            # Reminder firing, recurrence, Follow-Up Radar, Morning Brief, Focus expiry digest
-    contacts.ts             # 5m-cached phonebook + bidirectional @lid <-> @s.whatsapp.net linker
+    anti-ban.ts             # Velocity caps, circuit breaker, per-chat mutex (+ anti-ban-timing.ts pauses, message-dedupe.ts loop guard)
+    scheduler.ts            # Reminder firing + Follow-Up Radar (+ recurrence.ts, daily-briefs.ts, whatsapp-dispatch.ts)
+    history-sync.ts         # History ingest + digest queue (+ history-digest.ts dossiers, history-import.ts .txt exports)
+    contacts.ts             # 5m-cached phonebook + bidirectional @lid <-> @s.whatsapp.net linker (+ contacts-lookup.ts reads)
+    mentions.ts             # Mention parse/format (+ jid.ts, whatsapp-format.ts signature/markdown, wake-detection.ts)
+    dashboard-state.ts      # Typed GET /api/dashboard snapshot; dashboard-heal.ts resolves names and hides ghost chats
     redis-auth.ts           # Strict BufferJSON Baileys Signal auth store (throws on Redis errors, never resets creds)
   worker/
     index.ts                # Boot: wiring, HTTP bridge, timers, SIGTERM shutdown
