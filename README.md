@@ -68,7 +68,7 @@ https://github.com/user-attachments/assets/afa41524-097b-4b55-a904-9f5d0be7d412
 | Daily paid LLM cap | `45` OpenRouter calls/day (auto-falls back to free Groq) | `src/lib/ai/budget.ts` |
 | Redis resilience & lock TTL | `6s` REST timeout · `25s` distributed worker lock (`< 3s` handoff) | `src/lib/store/redis-core.ts` |
 | Bounded memory buffers | `60` msgs/chat · `50` live feed · `150` activity logs · `500` memories | `src/lib/store/` |
-| Automated test suite | `68` Vitest unit/integration + `14` Playwright E2E & WCAG AA checks | `tests/` |
+| Automated test suite | `311` Vitest unit/integration + `36` Playwright E2E & WCAG AA checks (18 specs × 2 viewports) | `tests/` |
 | Static portrait payload | `193 KB` total WebP (`94%` reduction from `3.04 MB` PNG) | `public/` |
 
 ---
@@ -136,7 +136,7 @@ Moving from REST-based Upstash Redis commands to a persistent Redis TCP connecti
 <h3>Tanish Poddar</h3>
 
 <a href="https://tanisheesh.in"><img src="https://img.shields.io/badge/Website-tanisheesh.in-111111?style=flat-square&logo=googlechrome&logoColor=white" alt="Website"></a>
-<a href="https://linkedin.com/in/tanisheesh"><img src="https://img.shields.io/badge/LinkedIn-tanisheesh-0A66C2?style=flat-square&logo=linkedin&logoColor=white" alt="LinkedIn"></a>
+<a href="https://linkedin.com/in/tanisheesh"><img src="https://img.shields.io/badge/LinkedIn-tanisheesh-0A66C2?style=flat-square" alt="LinkedIn"></a>
 <a href="https://github.com/tanisheesh"><img src="https://img.shields.io/badge/GitHub-tanisheesh-181717?style=flat-square&logo=github&logoColor=white" alt="GitHub"></a>
 <a href="mailto:hi@tanisheesh.in"><img src="https://img.shields.io/badge/Email-hi%40tanisheesh.in-EA4335?style=flat-square&logo=gmail&logoColor=white" alt="Email"></a>
 

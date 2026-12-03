@@ -24,8 +24,9 @@ We aim to conform to **WCAG 2.1 Level AA** across all core user workflows on [ht
 ## Built-In Practices & Testing
 
 - **Semantic structure & contrast:** Obsidian dark theme tokens (`#09090B` canvas, `#F5F4F0` primary text, `#B4B2AC` secondary text, `#E8925A` accent) target WCAG AA contrast ratios (≥ 4.5:1 normal text, ≥ 3:1 large text and UI controls).
-- **Predictable async states:** Loading skeletons (`DashboardSkeleton`), empty states (`EmptyState`), toast confirmations (`ToastBanner`), and error banners (`ErrorBanner`) announce status cleanly without trapping keyboard focus or causing layout shift.
-- **Automated verification:** Playwright + `@axe-core/playwright` checks run against `375px` and `1280px` viewports on `/`, `/privacy`, and `/terms` in CI to block critical and serious WCAG violations before merging.
+- **Predictable async states:** Loading skeletons (`DashboardSkeleton`, `TabSkeleton`, announced with `role="status"` + `aria-busy`), empty states with a next action (`EmptyState`), success toasts (`role="status"`), error toasts and load failures (`role="alert"`, with **Retry**), and error banners (`ErrorBanner`) announce status without trapping keyboard focus or causing layout shift.
+- **Dialogs & controls:** The action dialog traps Tab focus, returns focus to the control that opened it and labels its prompt input; toggles and filter chips expose `aria-pressed`; System Pulse bars are `progressbar`s; touch targets are at least 40px on mobile.
+- **Automated verification:** Playwright + `@axe-core/playwright` checks run against `375px` and `1280px` viewports on `/`, `/privacy`, `/terms`, the `404` page, every authenticated dashboard tab and the Ask Ira console in CI, blocking critical and serious WCAG violations, console errors, 5xx responses and horizontal overflow before merging.
 
 ---
 
@@ -54,7 +55,7 @@ We aim to acknowledge accessibility reports within **5 business days** and prior
 <h3>Tanish Poddar</h3>
 
 <a href="https://tanisheesh.in"><img src="https://img.shields.io/badge/Website-tanisheesh.in-111111?style=flat-square&logo=googlechrome&logoColor=white" alt="Website"></a>
-<a href="https://linkedin.com/in/tanisheesh"><img src="https://img.shields.io/badge/LinkedIn-tanisheesh-0A66C2?style=flat-square&logo=linkedin&logoColor=white" alt="LinkedIn"></a>
+<a href="https://linkedin.com/in/tanisheesh"><img src="https://img.shields.io/badge/LinkedIn-tanisheesh-0A66C2?style=flat-square" alt="LinkedIn"></a>
 <a href="https://github.com/tanisheesh"><img src="https://img.shields.io/badge/GitHub-tanisheesh-181717?style=flat-square&logo=github&logoColor=white" alt="GitHub"></a>
 <a href="mailto:hi@tanisheesh.in"><img src="https://img.shields.io/badge/Email-hi%40tanisheesh.in-EA4335?style=flat-square&logo=gmail&logoColor=white" alt="Email"></a>
 

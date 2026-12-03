@@ -8,6 +8,10 @@ This format is based on [Keep a Changelog](https://keepachangelog.com), and rele
 
 ## [Unreleased]
 
+---
+
+## [2.1.0] — 2026-12-04
+
 ### ✨ Added
 - Private dashboard shows credits and live system status in the sidebar footer (and at the bottom of Settings on mobile); the full site footer stays on public pages only
 - Grounded Privacy Policy (`/privacy`), Terms of Use (`/terms`), real HTTP `404` (`not-found.tsx`), error boundary (`error.tsx`), `/sitemap.xml`, `/llms.txt`, `/indexnow-key.txt`, and AI-crawler-friendly `/robots.txt`
@@ -17,7 +21,11 @@ This format is based on [Keep a Changelog](https://keepachangelog.com), and rele
 - `GET /api/dashboard?view=status` lightweight connection status for QR polling
 - **Receive watchdog:** detects a connected-but-deaf WhatsApp socket and recovers on its own (socket recreate → Self-Chat/push alert + worker restart → "relink needed" after 3 restarts in 6h); dashboard System Pulse shows "Last Received" and a warning
 - Worker `/health` reports receive counters, undecryptable-message reasons and auth-store failures; authenticated `POST /heal-session` for manual Signal repair
+- Dashboard skeletons while data loads, a retryable error state when it fails, and error toasts with **Retry** for every failed action
 - Daily `repo-traffic.yml` snapshot (views + 14-day visitors) feeding the README Live stats badges; AI PR review workflow synced with the toolkit (newer default models, overrides)
+
+### 🎊 Improved
+- Action dialog traps focus, returns it to the opener and labels its prompt input; toggles and filter chips expose `aria-pressed`; System Pulse bars are `progressbar`s; the chat `.txt` import is a real button; touch targets are at least 40px on mobile; task and memory forms are disabled while saving
 
 ### 🐛 Fixed
 - `/privacy` and `/terms` share their own title, description, URL and social card instead of the homepage's; the privacy policy now states the 30-day session, Google Gemini, Web Push subscriptions and encrypted WhatsApp session keys
@@ -33,6 +41,10 @@ This format is based on [Keep a Changelog](https://keepachangelog.com), and rele
 - GitHub fast path no longer hijacks reminders/tasks mentioning PRs; refusals no longer name the private team group; failures explain token/SSO/rate-limit causes
 - Renovate (`Yantra [bot]`) runs again: the workflow pinned a non-existent `renovatebot/github-action@v46`, now `v48.0.1`
 - PR Labeler runs on `pull_request` (GitHub now blocks `pull_request_target` on public repos by default); dependency auto-merge falls back to GitHub auto-merge while the required CodeQL check is still running
+- Dashboard no longer shows placeholder numbers or names: anti-ban caps, cooldown, time zone, focus end time, model, owner and worker lock come from the live config, and the overview "Live" dot follows the real connection state
+- Success toasts, form resets and drawer closes only happen when the action actually succeeded; firing a reminder checks the response
+- Push notification card distinguishes "checking", network errors (with Retry) and missing server keys
+- Ask Ira stays pinned to the newest reply when older history merges in after a send
 - Dashboard polling reduced to fit the Upstash free tier; Sync button and mobile navigation accessible names (WCAG 2.5.3)
 
 ### 🔒 Security
@@ -51,6 +63,14 @@ This format is based on [Keep a Changelog](https://keepachangelog.com), and rele
 - Paid AI budget is reserved per billed model attempt, output tokens are capped, and dashboard AI actions run under a 25s deadline; image captions and quoted messages are delimited as untrusted prompt data
 - WhatsApp creds and Signal keys are encrypted at rest in Redis (AES-256-GCM `enc:v1:` values with `WA_AUTH_ENC_KEY`, bound to their storage key); legacy plaintext is migrated in place with a compare-and-swap pass, and a missing or wrong key fails closed instead of overwriting creds; worker `/health` reports `authStore.encrypted`
 - Worker logs go through the sanitizing logger without owner JIDs, chat names, reminder text or voice-note previews; the worker image runs as the non-root `node` user; `X-Powered-By` is off; `.gitignore` ignores every `.env*` except `.env.example`
+
+### ♻️ Changed
+- WhatsApp worker split into focused `src/worker/*` modules (connection, receive watchdog, send dispatcher, bridge handlers, shutdown) and runs as ESM on Node 20+
+- Oversized modules split under 300 lines (contacts, mentions, AI providers, anti-ban, memory, persona, dashboard tabs, login gate) with shared primitives (`regex`, `jid`, `native-picker`, `otp-input`, `select-options`, `dashboard-heal`); `DashboardState` is derived from the snapshot loader so it cannot drift
+- Dashboard colours are Tailwind theme tokens (`canvas`, `panel`, `surface`, `ink`, `accent`, ...), Lucide icons use a 1.75 stroke, and fonts are self-hosted with `next/font/local`
+
+### 👆 Dependencies
+- `@whiskeysockets/baileys` 7.0.0; `ws` 8.23.1 and `cross-spawn` 7.1.x via pnpm overrides
 
 ---
 
@@ -75,7 +95,7 @@ This format is based on [Keep a Changelog](https://keepachangelog.com), and rele
 - Routed `"remind him ..."` phrases without a future time/delay to conversational reply instead of creating unintended timers
 
 ### 🔒 Security
-- Enforced fail-closed `BRIDGE_SECRET` (`crypto.timingSafeEqual`) and production `AUTH_SECRET`, allowlisted Email OTP login with HMAC-SHA256 HttpOnly sessions, Zod boundary validation, Upstash sliding-window IP rate limits, and CSP + 5 HTTP security headers
+- Enforced fail-closed `BRIDGE_SECRET` (`crypto.timingSafeEqual`) and production `AUTH_SECRET`, allowlisted Email OTP login with HMAC-SHA256 HttpOnly sessions, Zod boundary validation, Upstash fixed-window IP rate limits, and CSP + 5 HTTP security headers
 - Added Redis-persisted Anti-Ban velocity caps (`5/min`, `35/hr`, `150/day`, `4s` per-chat cooldown), 24h cached group hydration, conditional history sync, and saved-contacts-only Focus away replies
 
 ### ♻️ Changed
@@ -83,16 +103,20 @@ This format is based on [Keep a Changelog](https://keepachangelog.com), and rele
 
 ### 💀 Removed
 - Removed `three` and the 3D `.glb` mannequin in favor of compressed studio WebP portraits
-- Removed depleted `GEMINI_API_KEY` from production hosts in favor of clean OpenRouter → Groq fallback
+- Unset the depleted `GEMINI_API_KEY` on production hosts; text replies use the OpenRouter → Groq fallback (Gemini stays optional for image/voice extraction)
 
 ---
+
+[Unreleased]: https://github.com/tanisheesh/ira-assistant/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/tanisheesh/ira-assistant/releases/tag/v2.1.0
+[2.0.0]: https://github.com/tanisheesh/ira-assistant/commits/main/?until=2026-11-29
 
 <div align="center">
 
 <h3>Tanish Poddar</h3>
 
 <a href="https://tanisheesh.in"><img src="https://img.shields.io/badge/Website-tanisheesh.in-111111?style=flat-square&logo=googlechrome&logoColor=white" alt="Website"></a>
-<a href="https://linkedin.com/in/tanisheesh"><img src="https://img.shields.io/badge/LinkedIn-tanisheesh-0A66C2?style=flat-square&logo=linkedin&logoColor=white" alt="LinkedIn"></a>
+<a href="https://linkedin.com/in/tanisheesh"><img src="https://img.shields.io/badge/LinkedIn-tanisheesh-0A66C2?style=flat-square" alt="LinkedIn"></a>
 <a href="https://github.com/tanisheesh"><img src="https://img.shields.io/badge/GitHub-tanisheesh-181717?style=flat-square&logo=github&logoColor=white" alt="GitHub"></a>
 <a href="mailto:hi@tanisheesh.in"><img src="https://img.shields.io/badge/Email-hi%40tanisheesh.in-EA4335?style=flat-square&logo=gmail&logoColor=white" alt="Email"></a>
 
