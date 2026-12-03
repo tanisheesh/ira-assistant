@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
 import { rateLimitedResponse, unauthorizedResponse } from "@/lib/api/route-guards";
 import { getSessionFromRequest } from "@/lib/auth";
 import { logger } from "@/lib/logger";
@@ -11,37 +10,10 @@ import {
   savePushSubscription,
   sendOwnerPushNotification,
 } from "@/lib/push";
-import { isAllowedPushEndpoint } from "@/lib/push-endpoint";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { pushActionSchema } from "@/lib/validators";
 
 export const dynamic = "force-dynamic";
-
-const pushEndpointSchema = z
-  .string()
-  .url()
-  .max(1000)
-  .refine(isAllowedPushEndpoint, "Unsupported push service endpoint");
-
-const pushActionSchema = z.discriminatedUnion("action", [
-  z.object({
-    action: z.literal("subscribe"),
-    subscription: z.object({
-      endpoint: pushEndpointSchema,
-      expirationTime: z.number().nullable().optional(),
-      keys: z.object({
-        p256dh: z.string().min(10).max(500),
-        auth: z.string().min(6).max(500),
-      }),
-    }),
-  }),
-  z.object({
-    action: z.literal("unsubscribe"),
-    endpoint: z.string().url().max(1000),
-  }),
-  z.object({
-    action: z.literal("test"),
-  }),
-]);
 
 export async function GET(req: NextRequest) {
   const session = await getSessionFromRequest(req);
