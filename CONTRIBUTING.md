@@ -100,7 +100,7 @@ Commits follow an emoji-prefixed format:
 | 🐛 | Bug fix | `🐛 brain: fix first-person hindi verb sanitizer` |
 | 🩹 | Small non-critical fix | `🩹 store: persist weekly memory compaction timestamp` |
 | 🎊 | Improvement | `🎊 perf: cache contact book for 5m` |
-| ♻️ | Refactor | `♻️ refactor: split store into redis-core and chats-store` |
+| ♻️ | Refactor | `♻️ refactor: split the chat store into history, meta and purge modules` |
 | 📚 | Docs | `📚 docs: add architecture and deploy runbooks` |
 | 🧪 | Tests | `🧪 tests: add zero-trace delete sync unit tests` |
 | 🔨 | Chore / config | `🔨 add github funding and pr template` |
@@ -131,7 +131,7 @@ PRs are reviewed promptly. Feedback is always about the code, never the person.
 <h3>Tanish Poddar</h3>
 
 <a href="https://tanisheesh.in"><img src="https://img.shields.io/badge/Website-tanisheesh.in-111111?style=flat-square&logo=googlechrome&logoColor=white" alt="Website"></a>
-<a href="https://linkedin.com/in/tanisheesh"><img src="https://img.shields.io/badge/LinkedIn-tanisheesh-0A66C2?style=flat-square&logo=linkedin&logoColor=white" alt="LinkedIn"></a>
+<a href="https://linkedin.com/in/tanisheesh"><img src="https://img.shields.io/badge/LinkedIn-tanisheesh-0A66C2?style=flat-square" alt="LinkedIn"></a>
 <a href="https://github.com/tanisheesh"><img src="https://img.shields.io/badge/GitHub-tanisheesh-181717?style=flat-square&logo=github&logoColor=white" alt="GitHub"></a>
 <a href="mailto:hi@tanisheesh.in"><img src="https://img.shields.io/badge/Email-hi%40tanisheesh.in-EA4335?style=flat-square&logo=gmail&logoColor=white" alt="Email"></a>
 

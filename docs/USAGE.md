@@ -66,7 +66,7 @@ GitHub features read only `GITHUB_ORG` repos and work only in the team chat (`TE
 
 ## 4. Zero-Trace Privacy Sync
 
-Deleting data on WhatsApp automatically scrubs Ira's RAM caches and Upstash Redis across linked `@lid` and `@s.whatsapp.net` aliases:
+Deleting data on WhatsApp automatically scrubs Ira's Upstash Redis store (chat history, chat meta, live feed) across linked `@lid` and `@s.whatsapp.net` aliases:
 
 | WhatsApp Action | What Ira Purges Automatically |
 |---|---|
@@ -78,7 +78,36 @@ You can also wipe any chat manually via **Dashboard → Chats → expand chat �
 
 ---
 
-## 5. HTTP API Quick Examples
+## 5. Web Command Center & Ask Ira
+
+Sign in at [ira.tanisheesh.in](https://ira.tanisheesh.in) with an allowlisted email and the 6-digit code it receives (sessions last 30 days; **Logout** revokes the session server-side).
+
+- **Ask Ira:** a private console thread with Ira (same brain and commands as Self-Chat, nothing is sent to WhatsApp). The thread survives reloads and stays pinned to the newest reply.
+- **Overview / Chats / Reminders / Memory / Settings:** live stream, per-chat dossiers and `Wipe trace`, reminders + tasks + splits, long-term memories (`.txt` chat import), and voice DNA, focus mode, morning brief, anti-ban caps, WhatsApp link/relink and JSON backup.
+- Every view shows a skeleton while loading, a **Retry** when a load or action fails, and only real values (missing data shows `—`).
+
+---
+
+## 6. Authentication, Limits & Errors
+
+| Caller | How to authenticate |
+|---|---|
+| Browser (owner) | `ira_session` HttpOnly cookie from `/api/auth/verify-otp` |
+| Worker / scripts | `Authorization: Bearer $BRIDGE_SECRET` or `x-bridge-secret: $BRIDGE_SECRET` (never in a JSON body) |
+| Upstash QStash | `Upstash-Signature` header, verified against the current and next signing keys |
+
+Every route, its rate limit and status codes are listed in [ARCHITECTURE.md §7](ARCHITECTURE.md#7-api-contracts) and in the [interactive OpenAPI docs](https://ira.tanisheesh.in/api-docs).
+
+| Status | Meaning | What to do |
+|---|---|---|
+| `400` | Body or query failed Zod validation (`{ ok: false, error }` names the field) | Fix the payload |
+| `401` | No valid session, bridge secret or QStash signature | Sign in again or check the secret/header |
+| `429` | Fixed-window rate limit hit (`Retry-After` header in seconds) | Wait and retry |
+| `500` / `503` | Server or dependency (Redis, worker) failure; the message never contains internals | Retry; check `/api/health` and worker `/health` |
+
+---
+
+## 7. HTTP API Quick Examples
 
 Interactive OpenAPI 3.1 docs are live at [https://ira.tanisheesh.in/api-docs](https://ira.tanisheesh.in/api-docs) (`/api/openapi.json`).
 
@@ -106,7 +135,7 @@ curl -X POST https://ira.tanisheesh.in/api/webhook \
 <h3>Tanish Poddar</h3>
 
 <a href="https://tanisheesh.in"><img src="https://img.shields.io/badge/Website-tanisheesh.in-111111?style=flat-square&logo=googlechrome&logoColor=white" alt="Website"></a>
-<a href="https://linkedin.com/in/tanisheesh"><img src="https://img.shields.io/badge/LinkedIn-tanisheesh-0A66C2?style=flat-square&logo=linkedin&logoColor=white" alt="LinkedIn"></a>
+<a href="https://linkedin.com/in/tanisheesh"><img src="https://img.shields.io/badge/LinkedIn-tanisheesh-0A66C2?style=flat-square" alt="LinkedIn"></a>
 <a href="https://github.com/tanisheesh"><img src="https://img.shields.io/badge/GitHub-tanisheesh-181717?style=flat-square&logo=github&logoColor=white" alt="GitHub"></a>
 <a href="mailto:hi@tanisheesh.in"><img src="https://img.shields.io/badge/Email-hi%40tanisheesh.in-EA4335?style=flat-square&logo=gmail&logoColor=white" alt="Email"></a>
 

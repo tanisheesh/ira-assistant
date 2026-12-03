@@ -13,7 +13,7 @@
 | Persistence & Locks | Upstash Redis REST (Hash + KV + Lua compare-and-swap + `SET NX EX` locks + `SCAN`) | Mumbai (`ap-south-1`), `6,000ms` per-request timeout; errors throw (never cached as empty) |
 | Cloud Scheduling | Upstash QStash (`*/10 * * * *` keep-alive + reminder callbacks) | Backup delivery alongside 5s worker reminder ticker |
 | AI & Multimodal | OpenRouter (Claude Haiku 4.5) · optional Gemini · Groq (`gpt-oss-20b` / `120b`, Whisper) | Split-brain routing + Redis `45/day` paid call cap + per-message deadline budget |
-| Testing & Security | Vitest · Playwright · `@axe-core/playwright` · CodeQL · Gitleaks | 144 unit/integration + 18 E2E/a11y checks in CI |
+| Testing & Security | Vitest · Playwright · `@axe-core/playwright` · CodeQL · Gitleaks | 311 unit/integration + 36 E2E/a11y checks in CI |
 
 ---
 
@@ -145,7 +145,7 @@ erDiagram
 | `ira:ai:paid:count:YYYY-MM-DD` | Integer counter | `36h` EX | Hard daily spend ceiling (`AI_DAILY_PAID_LIMIT=45`) |
 | `ira:chat:tomb:v2:<chatId>` | Purge timestamp (ms) | `15m` EX | Zero-Trace tombstone: drops writes queued before a purge in any process |
 | `ira:github:repos:v1:<org>` | JSON repo list | 6h refresh | Org repo cache for fuzzy repo resolution |
-| `ira:antiban:day:YYYY-MM-DD` | Integer counter | `48h` EX | Persistent daily WhatsApp send cap (`150/day`) |
+| `ira:antiban:day:YYYY-MM-DD` | Integer counter | `36h` EX | Persistent daily WhatsApp send cap (`150/day`) |
 | `ira:github:pr_state:v2:<prKey>` | JSON `{ lastSeenReviewers, alertedReviewIds, alertedCiFailureShas }` | `30d` EX + short `90s`/`600s` NX locks | Tracks reviewer assignments/swaps/re-requests and Self-Chat review/CI alerts |
 
 ---
@@ -167,11 +167,11 @@ erDiagram
 
 | Task | Provider & Model | Max Output | Timeout | Spend Policy |
 |---|---|---|---|---|
-| Stage-2 final replies | OpenRouter `anthropic/claude-haiku-4.5` | `180` (banter) / `520` (practical) | `14s` | Hard-capped at `45/day` in Redis → auto-falls back to free Groq |
-| Multimodal image vision | OpenRouter `anthropic/claude-haiku-4.5` | `420` | `20s` | Shares daily paid slot cap → falls back to Groq vision |
-| Stage-1 action router | Groq `openai/gpt-oss-20b` | `700` JSON | `15s` | Free tier (`$0`); skipped completely on bare `"ira"` |
+| Stage-2 final replies | OpenRouter `anthropic/claude-haiku-4.5` | `260` (banter) / `540` (practical) / `700` (tool context) | `14s` | Hard-capped at `45/day` in Redis → auto-falls back to free Groq |
+| Multimodal image vision | OpenRouter `anthropic/claude-haiku-4.5` | `500` | `20s` (Groq/Gemini fallback `18s`) | Shares daily paid slot cap → falls back to Groq vision |
+| Stage-1 action router | Groq `openai/gpt-oss-20b` | `700` JSON | `14s` | Free tier (`$0`); skipped completely on bare `"ira"` |
 | Voice transcription | Groq `whisper-large-v3-turbo` | Transcript text | `20s` | Free tier (`$0`) |
-| Fallback replies / memory / dossiers | Groq `openai/gpt-oss-120b` / `20b` | `120–900` | `15s` | Free tier (`$0`); 15m cooldown on provider `402`/`403` |
+| Fallback replies / memory / dossiers | Groq `openai/gpt-oss-120b` / `20b` | `120–900` | `14s` | Free tier (`$0`); 15m cooldown on provider `402`/`403` |
 
 ### Multi-Topic Focus (one reply, one topic)
 - `resolveFocusedTopicThread()` picks the single topic to answer: swipe-quoted message (by stanza id across the full 60-message window, incl. caption-less media) → the owner's own preceding swipe-reply for a bare `ira` → open questions for Hinglish nudges ("isko bata", "jawab de") → follow-up to Ira's own answer → word-boundary topic scoring → latest burst. Ira's replies are linked to their trigger and topic anchor, so follow-ups stay on topic.
@@ -248,7 +248,7 @@ Worker `/health` checks: `lock` (`ok`/`standby`), `whatsapp` (`error` only for t
 |---|---|---|
 | Invalid API/bridge input | `400` with Zod validation message; zero Redis side effects | Structured warn (`src/lib/logger.ts`) |
 | OpenRouter `402`/`403` or timeout | 15-min provider cooldown + automatic free Groq fallback | Warn log + daily budget counter |
-| Upstash Redis REST timeout (`> 6s`) | Request aborts cleanly; in-memory L1 cache prevents crashes | Error log + `/api/health` returns `503` |
+| Upstash Redis REST timeout (`> 6s`) | Request aborts cleanly; reads fail visibly (no stale RAM fallback) and the auth store throws instead of treating keys as missing | Error log + `/api/health` returns `503` |
 | Baileys disconnect / `440` replaced | Exponential backoff (`computeReconnectDelayMs`) or 60s pause on `440`; `401` clears session via `SCAN` | Worker stdout + Redis `workerStatus` |
 | Unresponsive socket (`> 15m`) | Watchdog sends `unavailable` presence probe; forces clean reconnect on failure | Watchdog warn log |
 | "Deaf" socket (connected, sends work, nothing received) | `receive-monitor` flags ≥5 undecryptable messages with 0 decoded in 10 min, no offline-queue confirmation and nothing decoded within 10 min of connect, or `RECEIVE_SILENCE_MINUTES` (45) of silence in active hours → recreate socket → still deaf: Self-Chat + push alert and `process.exit(1)` (Render restarts) → max 3 restarts / 6h, then alert-only "relink needed" | Worker `/health` `receive` block, dashboard System Pulse "Last Received" |
@@ -262,7 +262,7 @@ Worker `/health` checks: `lock` (`ok`/`standby`), `whatsapp` (`error` only for t
 | Parameter / Limit | Current Configured Value | What Breaks at 10x / 100x Load | Next Scaling Step |
 |---|---|---|---|
 | Upstash Redis monthly commands | ~80K–110K / 500K free limit | Exceeds free tier around ~1,500 active msgs/day + heavy polling | Upgrade to Upstash pay-as-you-go or self-hosted Redis TCP |
-| Worker memory footprint | ~150–250 MB RAM (`512 MB` Render free tier) | Large media buffers or >1,000 chats in RAM cache | Evict oldest `chatHistoryRam` entries with LRU cap |
+| Worker memory footprint | ~150–250 MB RAM (`512 MB` Render free tier) | Large media buffers or a large worker outbox | Cap media size, keep the 12s outbox flush, and move media extraction to a separate service |
 | GitHub PR polling | `~150` req/hr (`5,000`/hr auth limit) | 100+ open PRs would approach secondary rate limits | Switch from 2-min polling to signed GitHub Webhooks |
 | WhatsApp outbound rate | `5/min`, `35/hr`, `150/day` | WhatsApp account risk if caps raised aggressively | Keep strict owner-only caps; never use for bulk broadcasts |
 
@@ -273,7 +273,7 @@ Worker `/health` checks: `lock` (`ok`/`standby`), `whatsapp` (`error` only for t
 <h3>Tanish Poddar</h3>
 
 <a href="https://tanisheesh.in"><img src="https://img.shields.io/badge/Website-tanisheesh.in-111111?style=flat-square&logo=googlechrome&logoColor=white" alt="Website"></a>
-<a href="https://linkedin.com/in/tanisheesh"><img src="https://img.shields.io/badge/LinkedIn-tanisheesh-0A66C2?style=flat-square&logo=linkedin&logoColor=white" alt="LinkedIn"></a>
+<a href="https://linkedin.com/in/tanisheesh"><img src="https://img.shields.io/badge/LinkedIn-tanisheesh-0A66C2?style=flat-square" alt="LinkedIn"></a>
 <a href="https://github.com/tanisheesh"><img src="https://img.shields.io/badge/GitHub-tanisheesh-181717?style=flat-square&logo=github&logoColor=white" alt="GitHub"></a>
 <a href="mailto:hi@tanisheesh.in"><img src="https://img.shields.io/badge/Email-hi%40tanisheesh.in-EA4335?style=flat-square&logo=gmail&logoColor=white" alt="Email"></a>
 

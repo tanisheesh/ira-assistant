@@ -28,8 +28,8 @@ Managing reminders, follow-ups, split expenses, voice notes, engineering PR revi
 1. **Strict owner-only execution:** Trigger commands exclusively on `fromMe === true` messages; never allow non-owners to invoke tools or trigger replies.
 2. **Low-latency split-brain intelligence:** Route actions, voice transcription, and background memory on free Groq while reserving OpenRouter Claude Haiku 4.5 for final replies and vision under a hard Redis daily cap (`AI_DAILY_PAID_LIMIT=45`).
 3. **Zero-ban WhatsApp reliability:** Enforce Redis-persisted send caps (`5/min`, `35/hr`, `150/day`, `4s` per-chat cooldown), authentic Ubuntu Chrome fingerprint, `markOnlineOnConnect: false`, and a `25s` distributed single-instance worker lock.
-4. **Real-time Zero-Trace privacy:** Mirror WhatsApp message deletions, revokes, Clear Chat, and Delete Chat events into RAM and Redis across `@lid` / `@s.whatsapp.net` aliases.
-5. **Verified hosted web console:** Live at `https://ira.tanisheesh.in` passing Vitest unit/integration checks (`68` tests) and Playwright + WCAG 2.1 AA smoke checks across `375px` and `1280px`.
+4. **Real-time Zero-Trace privacy:** Mirror WhatsApp message deletions, revokes, Clear Chat, and Delete Chat events into Redis (tombstoned, CAS-safe across Vercel and the worker) across `@lid` / `@s.whatsapp.net` aliases.
+5. **Verified hosted web console:** Live at `https://ira.tanisheesh.in` passing `311` Vitest unit/integration tests and `36` Playwright + WCAG 2.1 AA checks (every page and dashboard tab) across `375px` and `1280px`.
 
 ---
 
@@ -54,7 +54,7 @@ Managing reminders, follow-ups, split expenses, voice notes, engineering PR revi
 ### Story 1 — Owner Sign-In & Command Center Access
 *As the owner, I want passwordless allowlisted Email OTP sign-in so only I can view telemetry, dossiers, and controls.*
 - **Given** an allowlisted email in `DASHBOARD_ALLOWED_EMAILS`, **When** I request and submit the 6-digit OTP within 10 minutes, **Then** `/api/auth/verify-otp` issues an `HttpOnly`, `Secure`, `SameSite=Lax` HMAC-SHA256 cookie (`ira_session`, 30-day TTL) and loads the dashboard (`200`).
-- **Given** a non-allowlisted email or wrong OTP, **When** submitted to `/api/auth/request-otp` or `/api/auth/verify-otp`, **Then** the route fails closed with `401`/`403` and enforces sliding-window IP rate limits (`429`).
+- **Given** a non-allowlisted email or wrong OTP, **When** submitted to `/api/auth/request-otp` or `/api/auth/verify-otp`, **Then** the route fails closed with `401`/`403` and enforces fixed-window IP rate limits (`429`).
 
 ### Story 2 — Contextual WhatsApp Reply & Tool Execution
 *As the owner, I want to type `"ira"` (bare or with instructions) in any chat so Ira responds in context or executes reminders, tasks, splits, and PR checks.*
@@ -68,7 +68,17 @@ Managing reminders, follow-ups, split expenses, voice notes, engineering PR revi
 
 ### Story 4 — Zero-Trace Deletion Sync
 *As the owner, I want deleted messages, cleared chats, and deleted chats on WhatsApp to disappear from Ira automatically.*
-- **Given** a deleted/revoked message, Clear Chat, or Delete Chat action on WhatsApp, **When** Baileys emits `messages.delete`, `messages.update` (`REVOKE`), `clearChatAction`, or `chats.delete`, **Then** the worker purges matching entries from RAM and Upstash Redis across linked `@lid` and `@s.whatsapp.net` JIDs.
+- **Given** a deleted/revoked message, Clear Chat, or Delete Chat action on WhatsApp, **When** Baileys emits `messages.delete`, `messages.update` (`REVOKE`), `clearChatAction`, or `chats.delete`, **Then** the worker purges matching entries from Upstash Redis and writes a 15-minute tombstone across linked `@lid` and `@s.whatsapp.net` JIDs.
+
+### Story 5 — Deaf-Socket Self-Recovery
+*As the owner, I want Ira to notice when WhatsApp is connected but nothing arrives, and fix it without me watching logs.*
+- **Given** the socket is open and, during active hours, no message has decoded for `45` minutes or `≥ 5` messages failed to decrypt within `10` minutes, **When** the 60s watchdog runs, **Then** the worker recreates the socket.
+- **Given** it is still deaf after the recreate, **When** the next check runs, **Then** Ira sends a Self-Chat + push alert and restarts the worker; **And** after `3` restarts in `6h` it stops restarting, sets `needsRelink`, and the dashboard asks for a relink.
+
+### Story 6 — Ask Ira Web Console & Push Alerts
+*As the owner, I want to talk to Ira from the dashboard and get reminders on my phone even when WhatsApp is closed.*
+- **Given** a signed-in owner, **When** they send a message in Ask Ira, **Then** the reply appears in the same thread, survives reloads without duplicates, and nothing is sent to WhatsApp.
+- **Given** push is enabled on a device, **When** a reminder fires or the watchdog alerts, **Then** that device receives a Web Push notification; **And** a failed status check shows an error with Retry instead of a setup hint.
 
 ---
 
@@ -96,9 +106,13 @@ Managing reminders, follow-ups, split expenses, voice notes, engineering PR revi
 | Empty / newly connected workspace | Render guided `EmptyState` cards; zero fake telemetry | Actionable CTA in UI |
 | Invalid or oversized API/bridge payload | Rejected at Zod schema boundary before Redis writes | `400` with concise issue message |
 | Unauthenticated dashboard or bridge call | Fail closed before reading any store key | `401 Unauthorized` |
-| Rapid WhatsApp reconnect / container deploy | Close Baileys socket + 600ms key-settle wait + release `25s` lock | Zero `Bad MAC` / `< 3s` handoff |
+| Rapid WhatsApp reconnect / container deploy | Close Baileys socket + 350ms settle + `flushAuthWrites()` + outbox/contacts flush + release `25s` lock | Zero `Bad MAC` / `< 3s` handoff |
 | OpenRouter 402/429 or daily `45/day` cap reached | 15-min provider cooldown + automatic fallback to free Groq `gpt-oss-120b` | Seamless reply without outage |
 | WhatsApp `fromMe` phone message arrives as `append` | Fresh post-connect `fromMe` appends (`< 60s`) treated as live; older replays blocked | Instant reply, zero catch-up spam |
+| Duplicate submit or retried request | Reminder fire uses a `SET NX` lock, Ira replies are re-keyed to the WhatsApp id (`:reply`), and the web client dedupes by `messageId` | Exactly one reminder / reply |
+| Connected but deaf WhatsApp socket | Watchdog ladder: recreate → alert + restart → alert-only after 3 restarts in 6h | Self-Chat + push alert; dashboard *Relink needed* |
+| Redis outage during a Signal key write | Strict auth store throws and retries; it never treats keys as missing or overwrites creds | `/health` `authStore.writeFailures` rises; no forced relink |
+| WhatsApp `401` / `405` / `440` disconnect | `401`: clear auth and show a fresh QR · `405`: handshake rejected, logged · `440`: another worker holds the session, standby | QR in Settings / log entry / standby status |
 | Mobile viewport (`375px`) | Responsive single-column flow + bottom mobile nav, zero horizontal scroll | `scrollWidth <= innerWidth` |
 
 ---
@@ -106,7 +120,7 @@ Managing reminders, follow-ups, split expenses, voice notes, engineering PR revi
 ## 8. Non-Functional Requirements & Budgets
 
 - **Latency:** Non-LLM API routes `< 300ms` p95; Upstash Redis REST timeout hard-capped at `6,000ms`; OpenRouter timeout `14,000ms`; Groq Whisper timeout `20,000ms`; Vercel serverless `maxDuration: 30s`.
-- **Security:** Zod validation on 100% of API/bridge/LLM JSON boundaries, server-only secrets, timing-safe bridge auth, prototype-pollution key guards (`isSafeRecordKey`), IP sliding-window rate limits, and CSP + 5 security headers.
+- **Security:** Zod validation on 100% of API/bridge/LLM JSON boundaries, server-only secrets, timing-safe bridge auth, prototype-pollution key guards (`isSafeRecordKey`), fixed-window IP rate limits (`INCR` + `EXPIRE`), and CSP + 5 security headers.
 - **Cost & Spend Ceiling:** Hard daily Redis cap `AI_DAILY_PAID_LIMIT=45` on paid OpenRouter calls; background routing/memory/dossiers/Whisper pinned to free Groq; contact book cached 5 minutes + dashboard polling paused on hidden tabs.
 - **Reliability:** Atomic Redis `SET NX EX` locks for worker ownership (`25s`), reminder dispatch (`60s`), focus expiry (`300s`), and PR auto-posts (`90s`); public `GET /api/health` (`200`/`503`, `Cache-Control: no-store`).
 - **Accessibility:** WCAG 2.1 Level AA verified in CI via `@axe-core/playwright` (`0` critical/serious violations).
@@ -119,7 +133,7 @@ Managing reminders, follow-ups, split expenses, voice notes, engineering PR revi
 |---|---|---|---|
 | Web Hosting (Vercel `bom1`) | Hobby free tier (100 GB-hrs) | `< 1%` monthly quota | Docs-only commits skip rebuilds (`IgnoreDocsOnlyBuilds`) |
 | 24/7 Worker (Render Singapore) | 750 free instance hrs/mo | ~720 hrs/mo (1 service) | Kept warm via Upstash QStash `*/10 * * * *` `/health` ping |
-| Persistence (Upstash Redis `ap-south-1`) | 500K commands/mo | ~60K–110K commands/mo | 5m contact cache + 12s dirty-only RAM flush + hidden-tab pause |
+| Persistence (Upstash Redis `ap-south-1`) | 500K commands/mo | ~60K–110K commands/mo | 5m contact cache + 12s worker outbox flush + hidden-tab pause |
 | Primary Replies (OpenRouter Haiku 4.5) | Prepaid credit + `45/day` cap | ~10–35 calls/day (`~$0.02–$0.05/day`) | Bare `"ira"` skips Stage-1; auto-falls back to free Groq at cap |
 | Routing, Memory & Whisper (Groq) | Free tier RPM/RPD | ~50–150 calls/day (`$0/mo`) | `gpt-oss-20b` fast router + `whisper-large-v3-turbo` audio |
 
@@ -158,7 +172,7 @@ Managing reminders, follow-ups, split expenses, voice notes, engineering PR revi
 <h3>Tanish Poddar</h3>
 
 <a href="https://tanisheesh.in"><img src="https://img.shields.io/badge/Website-tanisheesh.in-111111?style=flat-square&logo=googlechrome&logoColor=white" alt="Website"></a>
-<a href="https://linkedin.com/in/tanisheesh"><img src="https://img.shields.io/badge/LinkedIn-tanisheesh-0A66C2?style=flat-square&logo=linkedin&logoColor=white" alt="LinkedIn"></a>
+<a href="https://linkedin.com/in/tanisheesh"><img src="https://img.shields.io/badge/LinkedIn-tanisheesh-0A66C2?style=flat-square" alt="LinkedIn"></a>
 <a href="https://github.com/tanisheesh"><img src="https://img.shields.io/badge/GitHub-tanisheesh-181717?style=flat-square&logo=github&logoColor=white" alt="GitHub"></a>
 <a href="mailto:hi@tanisheesh.in"><img src="https://img.shields.io/badge/Email-hi%40tanisheesh.in-EA4335?style=flat-square&logo=gmail&logoColor=white" alt="Email"></a>
 
