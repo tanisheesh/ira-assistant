@@ -6,6 +6,6 @@ allowBuilds:
 overrides:
   postcss: ">=8.5.34"
   # GHSA (Dependabot #5): command injection on Windows batch files — eslint dev chain.
-  cross-spawn: "^7.1.0"
+  cross-spawn: "^8.0.0"
   # GHSA (Dependabot #6): memory-exhaustion DoS via unbounded pong replies — Baileys runtime socket.
   ws: "^8.23.1"
