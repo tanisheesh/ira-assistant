@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { Plus, Search, Trash2, Upload } from "lucide-react";
 import { EmptyState } from "../ui/empty-state";
 import { findOptionValue, SelectOption } from "@/lib/select-options";
@@ -26,8 +26,8 @@ interface MemoryTabProps {
     category: MemoryCategory;
     key: string;
     content: string;
-  }) => Promise<void>;
-  onDeleteMemory: (id: string) => Promise<void>;
+  }) => Promise<boolean>;
+  onDeleteMemory: (id: string) => Promise<unknown>;
 }
 
 export function MemoryTab({
@@ -41,7 +41,9 @@ export function MemoryTab({
   onAddMemory,
   onDeleteMemory,
 }: MemoryTabProps) {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [memKey, setMemKey] = useState("");
+  const [saving, setSaving] = useState(false);
   const [memContent, setMemContent] = useState("");
   const [memCategory, setMemCategory] = useState<MemoryCategory>("people");
   const [memQuery, setMemQuery] = useState("");
@@ -63,14 +65,20 @@ export function MemoryTab({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!memKey.trim() || !memContent.trim()) return;
-    await onAddMemory({
-      category: memCategory,
-      key: memKey.trim(),
-      content: memContent.trim(),
-    });
-    setMemKey("");
-    setMemContent("");
+    if (!memKey.trim() || !memContent.trim() || saving) return;
+    setSaving(true);
+    try {
+      const saved = await onAddMemory({
+        category: memCategory,
+        key: memKey.trim(),
+        content: memContent.trim(),
+      });
+      if (!saved) return;
+      setMemKey("");
+      setMemContent("");
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -93,25 +101,33 @@ export function MemoryTab({
               type="button"
               disabled={compacting}
               onClick={onCompactMemories}
-              className="h-9 sm:h-8 rounded-md border border-white/[0.1] bg-surface hover:border-accent/50 text-ink text-xs px-3 transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap truncate"
+              className="h-10 sm:h-8 rounded-md border border-white/[0.1] bg-surface hover:border-accent/50 text-ink text-xs px-3 transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap truncate"
             >
               {compacting ? "Compacting..." : "Compact Duplicates"}
             </button>
-            <label className="h-9 sm:h-8 rounded-md border border-white/[0.1] bg-surface text-ink text-xs px-3 flex items-center justify-center gap-1.5 cursor-pointer hover:bg-surface-hover whitespace-nowrap">
+            <button
+              type="button"
+              disabled={txtUploading}
+              onClick={() => fileInputRef.current?.click()}
+              className="h-10 sm:h-8 rounded-md border border-white/[0.1] bg-surface text-ink text-xs px-3 flex items-center justify-center gap-1.5 cursor-pointer hover:bg-surface-hover whitespace-nowrap disabled:opacity-40"
+            >
               <Upload className="h-3 w-3 text-accent shrink-0" aria-hidden="true" />
-              <span>{txtUploading ? "..." : "Import .txt"}</span>
-              <input
-                type="file"
-                accept=".txt"
-                disabled={txtUploading}
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) onUploadTxt(file);
-                  e.target.value = "";
-                }}
-                className="hidden"
-              />
-            </label>
+              <span>{txtUploading ? "Importing..." : "Import .txt"}</span>
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".txt,text/plain"
+              aria-label="WhatsApp chat export (.txt)"
+              tabIndex={-1}
+              disabled={txtUploading}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) onUploadTxt(file);
+                e.target.value = "";
+              }}
+              className="hidden"
+            />
           </div>
         </div>
 
@@ -155,9 +171,11 @@ export function MemoryTab({
           />
           <button
             type="submit"
-            className="col-span-4 sm:col-span-2 h-10 sm:h-9 rounded-md bg-ink hover:bg-accent text-canvas font-semibold text-xs px-3 flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+            disabled={saving || !memKey.trim() || !memContent.trim()}
+            className="col-span-4 sm:col-span-2 h-10 sm:h-9 rounded-md bg-ink hover:bg-accent text-canvas font-semibold text-xs px-3 flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-40"
           >
-            <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> Save
+            <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{" "}
+            {saving ? "Saving..." : "Save"}
           </button>
         </form>
 
@@ -191,11 +209,12 @@ export function MemoryTab({
               <button
                 key={val}
                 type="button"
+                aria-pressed={memFilter === val}
                 onClick={() => {
                   setMemFilter(val);
                   setMemLimit(35);
                 }}
-                className={`h-8 px-3 rounded-md text-xs font-medium transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
+                className={`h-10 sm:h-8 px-3 rounded-md text-xs font-medium transition-colors cursor-pointer shrink-0 whitespace-nowrap ${
                   memFilter === val
                     ? "bg-ink text-canvas"
                     : "text-ink-muted hover:text-ink border border-white/[0.07]"
@@ -212,9 +231,23 @@ export function MemoryTab({
       <div className="flex-1 divide-y divide-white/[0.06]">
         {filteredMemories.length === 0 ? (
           <EmptyState
-            title="No memories match your filter"
+            title={memories.length === 0 ? "No memories yet" : "No memories match your filter"}
             description="Save a fact above or tell Ira on WhatsApp:"
             codeHint="ira yaad rakhna ..."
+            action={
+              memories.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMemFilter("all");
+                    setMemQuery("");
+                  }}
+                  className="h-10 sm:h-8 px-3.5 rounded-md border border-white/[0.12] bg-surface hover:bg-surface-hover text-ink text-xs font-medium cursor-pointer"
+                >
+                  Clear filters
+                </button>
+              ) : undefined
+            }
           />
         ) : (
           filteredMemories.slice(0, memLimit).map((m) => (
@@ -240,7 +273,7 @@ export function MemoryTab({
                 type="button"
                 aria-label={`Delete memory ${m.key}`}
                 onClick={() => void onDeleteMemory(m.id)}
-                className="p-2 -mr-1 text-ink-muted hover:text-rose-400 shrink-0 cursor-pointer"
+                className="p-2.5 sm:p-2 -mr-1 text-ink-muted hover:text-rose-400 shrink-0 cursor-pointer"
               >
                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
               </button>

@@ -4,14 +4,14 @@ import { useState } from "react";
 import { DashboardState } from "@/lib/dashboard-state";
 
 interface SetupVoiceSectionProps {
-  data: DashboardState | null;
+  data: DashboardState;
   voiceDraft: string;
   voiceDirty: boolean;
   onChangeVoiceDraft: (val: string) => void;
-  onSaveVoice: () => Promise<void>;
-  onReanalyzeStyle: () => Promise<void>;
-  onTrainSamples: (samplesText: string) => Promise<void>;
-  onUpdateDefaultTone: (tone: string) => Promise<void>;
+  onSaveVoice: () => Promise<unknown>;
+  onReanalyzeStyle: () => Promise<unknown>;
+  onTrainSamples: (samplesText: string) => Promise<boolean>;
+  onUpdateDefaultTone: (tone: string) => Promise<unknown>;
 }
 
 /** Voice DNA prompt editor, default tone and style-sample training. */
@@ -41,8 +41,7 @@ export function SetupVoiceSection({
     if (!sampleBatch.trim()) return;
     setVoiceBusy(true);
     try {
-      await onTrainSamples(sampleBatch);
-      setSampleBatch("");
+      if (await onTrainSamples(sampleBatch)) setSampleBatch("");
     } finally {
       setVoiceBusy(false);
     }
@@ -53,15 +52,15 @@ export function SetupVoiceSection({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-sm font-semibold text-ink">
-            {data?.config?.ownerName || "Tanish"}&apos;s Voice DNA
+            {data.config.ownerName}&apos;s Voice DNA
           </h2>
           <p className="font-mono text-[11px] tabular-nums text-ink-muted mt-0.5">
-            {data?.persona?.styleSamples?.length || 0} / 80 real WhatsApp samples learned
+            {data.persona.styleSamples.length} / 80 real WhatsApp samples learned
           </p>
         </div>
         <select
           aria-label="Default tone"
-          value={data?.persona?.defaultTone || "casual"}
+          value={data.persona.defaultTone}
           onChange={(e) => void onUpdateDefaultTone(e.target.value)}
           className="w-full sm:w-auto h-10 sm:h-8 rounded-md bg-surface border border-white/[0.1] px-2.5 text-base sm:text-xs text-ink"
         >
@@ -87,7 +86,7 @@ export function SetupVoiceSection({
             type="button"
             disabled={voiceBusy}
             onClick={() => void onReanalyzeStyle()}
-            className="h-9 sm:h-8 text-xs font-mono text-ink-secondary hover:text-white px-3 cursor-pointer"
+            className="h-10 sm:h-8 text-xs font-mono text-ink-secondary hover:text-white px-3 cursor-pointer"
           >
             Re-analyze
           </button>
@@ -95,7 +94,7 @@ export function SetupVoiceSection({
             type="button"
             disabled={voiceBusy || !voiceDirty}
             onClick={() => void handleSave()}
-            className="h-9 sm:h-8 rounded-md bg-ink hover:bg-accent disabled:opacity-30 text-canvas text-xs font-semibold px-3.5 cursor-pointer transition-colors whitespace-nowrap"
+            className="h-10 sm:h-8 rounded-md bg-ink hover:bg-accent disabled:opacity-30 text-canvas text-xs font-semibold px-3.5 cursor-pointer transition-colors whitespace-nowrap"
           >
             Save DNA
           </button>

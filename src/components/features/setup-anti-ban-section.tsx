@@ -1,7 +1,10 @@
 import { DashboardState } from "@/lib/dashboard-state";
+import { countOrUnknown, UNKNOWN } from "@/lib/display-format";
 
 /** Live send counters and the anti-ban layers protecting the linked account. */
-export function SetupAntiBanSection({ data }: { data: DashboardState | null }) {
+export function SetupAntiBanSection({ data }: { data: DashboardState }) {
+  const ab = data.antiBan;
+  const linkedNumber = data.workerStatus.ownerJid?.split("@")[0];
   return (
     <section className="p-4 sm:p-6 space-y-3">
       <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -9,9 +12,8 @@ export function SetupAntiBanSection({ data }: { data: DashboardState | null }) {
           6-Layer Anti-Ban Shield
         </h2>
         <span className="font-mono text-[11px] tabular-nums text-emerald-400">
-          {data?.antiBan?.sentLastMinute ?? 0}/{data?.antiBan?.maxPerMinute ?? 5}m ·{" "}
-          {data?.antiBan?.sentLastHour ?? 0}/{data?.antiBan?.maxPerHour ?? 35}h ·{" "}
-          {data?.antiBan?.sentToday ?? 0}/{data?.antiBan?.maxPerDay ?? 150}d
+          {ab.sentLastMinute}/{ab.maxPerMinute}m · {ab.sentLastHour}/{ab.maxPerHour}h ·{" "}
+          {countOrUnknown(ab.sentToday)}/{countOrUnknown(ab.maxPerDay)}d
         </span>
       </div>
 
@@ -19,13 +21,18 @@ export function SetupAntiBanSection({ data }: { data: DashboardState | null }) {
         {[
           [
             "Linked Account",
-            `${data?.workerStatus?.ownerName || "—"} (${data?.workerStatus?.ownerJid?.split("@")[0] || "offline"})`,
+            linkedNumber
+              ? `${data.workerStatus.ownerName || UNKNOWN} (${linkedNumber})`
+              : "Not linked",
           ],
           ["Fingerprint", "Ubuntu Chrome · Stealth · markOnline off"],
           ["Pacing", "Reading pause + typing + staggered reminders"],
-          ["Velocity Caps", "5/min · 35/hr · 150/day · 4s chat cooldown"],
+          [
+            "Velocity Caps",
+            `${ab.maxPerMinute}/min · ${ab.maxPerHour}/hr · ${countOrUnknown(ab.maxPerDay)}/day · ${Math.round(ab.chatCooldownMs / 1000)}s chat cooldown`,
+          ],
           ["Group Sync", "24h Redis cache (0 IQ flood on reconnect)"],
-          ["Worker Lock", data?.antiBan?.workerLockOwner || "Dedicated Render"],
+          ["Worker Lock", ab.workerLockOwner || "Not held"],
         ].map(([k, v]) => (
           <div
             key={k}

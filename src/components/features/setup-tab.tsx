@@ -1,5 +1,6 @@
 "use client";
 
+import type { ToastTone } from "@/hooks/use-dashboard";
 import { DashboardState } from "@/lib/dashboard-state";
 import { SetupAntiBanSection } from "./setup-anti-ban-section";
 import { SetupControlsSection } from "./setup-controls-section";
@@ -7,7 +8,7 @@ import { SetupSessionSection } from "./setup-session-section";
 import { SetupVoiceSection } from "./setup-voice-section";
 
 interface SetupTabProps {
-  data: DashboardState | null;
+  data: DashboardState;
   ownerEmail: string | null;
   isPaused: boolean;
   syncBusy: boolean;
@@ -15,20 +16,20 @@ interface SetupTabProps {
   voiceDraft: string;
   voiceDirty: boolean;
   onChangeVoiceDraft: (val: string) => void;
-  onSaveVoice: () => Promise<void>;
-  onReanalyzeStyle: () => Promise<void>;
-  onTrainSamples: (samplesText: string) => Promise<void>;
-  onUpdateDefaultTone: (tone: string) => Promise<void>;
-  onTogglePause: () => Promise<void>;
-  onToggleFocus: () => Promise<void>;
-  onToggleMorningBrief: () => Promise<void>;
-  onUpdateMorningBriefTime: (hour: number, minute: number) => Promise<void>;
+  onSaveVoice: () => Promise<unknown>;
+  onReanalyzeStyle: () => Promise<unknown>;
+  onTrainSamples: (samplesText: string) => Promise<boolean>;
+  onUpdateDefaultTone: (tone: string) => Promise<unknown>;
+  onTogglePause: () => Promise<unknown>;
+  onToggleFocus: () => Promise<unknown>;
+  onToggleMorningBrief: () => Promise<unknown>;
+  onUpdateMorningBriefTime: (hour: number, minute: number) => Promise<unknown>;
   onConnectWhatsApp: () => void;
   onDisconnectWhatsApp: () => void;
   onCancelPairing: () => void;
-  onExportBackup: () => Promise<void>;
-  onNotify: (msg: string) => void;
-  onLogout: () => Promise<void>;
+  onExportBackup: () => Promise<unknown>;
+  onNotify: (msg: string, tone?: ToastTone) => void;
+  onLogout: () => Promise<unknown>;
 }
 
 export function SetupTab({
