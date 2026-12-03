@@ -6,6 +6,21 @@ export const dynamic = "force-dynamic";
 const startedAt = Date.now();
 
 type CheckResult = "ok" | "error";
+const REDIS_PING_TIMEOUT_MS = 2000;
+
+/** Pings Redis with a deadline; the timer is always cleared so it never outlives the request. */
+async function pingRedis(): Promise<CheckResult> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), REDIS_PING_TIMEOUT_MS);
+  });
+  try {
+    const pong = await Promise.race([redisCommand<string>(["PING"]), timeout]);
+    return pong === "PONG" ? "ok" : "error";
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 async function runHealthChecks(): Promise<Record<string, CheckResult>> {
   const checks: Record<string, CheckResult> = {
@@ -13,15 +28,8 @@ async function runHealthChecks(): Promise<Record<string, CheckResult>> {
   };
 
   if (isRedisConfigured()) {
-    try {
-      const pong = await Promise.race([
-        redisCommand<string>(["PING"]),
-        new Promise<null>((_, reject) => setTimeout(() => reject(new Error("timeout")), 2000)),
-      ]);
-      checks.redis = pong === "PONG" ? "ok" : "error";
-    } catch {
-      checks.redis = "error";
-    }
+    // redisCommand logs and returns null on failure, so a thrown error can't hide here.
+    checks.redis = await pingRedis();
   }
 
   return checks;

@@ -7,6 +7,7 @@ services:
     buildCommand: corepack enable && pnpm install --frozen-lockfile
     startCommand: node --import tsx src/worker/index.ts
     healthCheckPath: /health
+    autoDeploy: true
     envVars:
       - key: NODE_ENV
         value: production
@@ -69,5 +70,12 @@ services:
       # 32 random bytes, base64: encrypts the WhatsApp creds/Signal keys in Redis (AES-256-GCM).
       - key: WA_AUTH_ENC_KEY
         sync: false
+      # Web Push (the worker sends QR-relink, reminder and Focus alerts to the owner's devices).
+      - key: NEXT_PUBLIC_VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: VAPID_SUBJECT
+        value: mailto:hi@tanisheesh.in
       - key: NEXT_PUBLIC_APP_URL
         value: https://ira.tanisheesh.in

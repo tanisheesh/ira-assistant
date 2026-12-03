@@ -81,7 +81,8 @@ function readJsonBody(req: http.IncomingMessage): Promise<unknown> {
 }
 
 function sendJson(res: http.ServerResponse, status: number, body: Record<string, unknown>) {
-  res.writeHead(status, { "Content-Type": "application/json" });
+  // Health and bridge answers are live state: never cache them at a proxy or CDN.
+  res.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
   res.end(JSON.stringify(body));
 }
 
