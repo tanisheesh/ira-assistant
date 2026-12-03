@@ -7,7 +7,9 @@
 # Flow: Renovate opens a PR (via BOT_TOKEN) → CI runs → when CI finishes,
 # this workflow checks the PR was opened by BOT_USERNAME (or Dependabot) and
 # that CI passed, then squash-merges it using BOT_TOKEN so commit authorship
-# and Contributors credit stay on your custom bot account.
+# and Contributors credit stay on your custom bot account. If another required
+# check (e.g. CodeQL on public repos) is still running, it enables GitHub
+# auto-merge instead, so the PR merges as soon as that check passes.
 #
 # AUTO_MERGE_MAJOR: "true"  → merge every update that passes CI (default)
 #                   "false" → only auto-merge minor/patch; majors wait for you
@@ -82,8 +84,16 @@ jobs:
             exit 0
           fi
 
-          gh pr merge "$pr" -R "$REPO" --squash --delete-branch
-          echo "✅ Merged #$pr"
+          # CodeQL is a required check on public repos ("Protect main" ruleset) and often
+          # finishes after CI, so a direct merge can be rejected. Fall back to auto-merge
+          # (enabled on the repo by setup-github-repo.ps1); the head branch is still
+          # deleted on merge by the repo's delete_branch_on_merge setting.
+          if gh pr merge "$pr" -R "$REPO" --squash --delete-branch; then
+            echo "✅ Merged #$pr"
+          else
+            gh pr merge "$pr" -R "$REPO" --squash --auto
+            echo "⏳ Auto-merge enabled on #$pr; GitHub merges it once the remaining required checks pass."
+          fi
 
 # ──────────────────────────────────────────────────────────────────────────
 #  Tanish Poddar

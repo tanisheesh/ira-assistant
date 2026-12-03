@@ -93,7 +93,7 @@ coderabbit review --agent --uncommitted
 ## 7. Git & Commit Rules
 
 - **Atomic commits:** `<emoji> [#issue] [scope:] <present tense lowercase message>` (see `CONTRIBUTING.md`).
-- **PRs:** Use plain-English **past-tense** PR titles, fill `.github/PULL_REQUEST_TEMPLATE.md`, and update docs, `.env.example`, OpenAPI spec, and tests in the same PR.
+- **PRs:** PR titles follow the same commit format (`<emoji> [scope:] <present tense lowercase message>`) because squash merges use the PR title as the commit on `main`; fill `.github/PULL_REQUEST_TEMPLATE.md`, and update docs, `.env.example`, OpenAPI spec, and tests in the same PR.
 - **Safety:** Never force-push or run `git reset --hard` on `main`. Record any production rollback SHA and reason in a commit or PR.
 
 ---
