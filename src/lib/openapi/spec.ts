@@ -31,13 +31,20 @@ export const OPENAPI_SPEC = {
       BearerAuth: {
         type: "http",
         scheme: "bearer",
-        description: "Bridge secret bearer token for worker and QStash callbacks.",
+        description: "Bridge secret as a bearer token for the worker and server-to-server callers.",
       },
       BridgeSecretAuth: {
         type: "apiKey",
         in: "header",
         name: "x-bridge-secret",
         description: "Shared bridge secret header for worker/Vercel communication.",
+      },
+      QStashSignatureAuth: {
+        type: "apiKey",
+        in: "header",
+        name: "Upstash-Signature",
+        description:
+          "HS256 JWT QStash attaches to scheduled callbacks, signed with QSTASH_CURRENT_SIGNING_KEY or QSTASH_NEXT_SIGNING_KEY; its `body` claim is the SHA-256 of the raw request body.",
       },
     },
   },

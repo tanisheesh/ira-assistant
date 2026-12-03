@@ -44,6 +44,7 @@ cp .env.example .env
 | `UPSTASH_REDIS_REST_URL` | `https://...upstash.io` | ✅ (prod) | Server-only | [console.upstash.com](https://console.upstash.com) |
 | `UPSTASH_REDIS_REST_TOKEN` | Bearer token | ✅ (prod) | Server-only | Upstash Redis REST token |
 | `QSTASH_TOKEN` | Token string | ❌ | Server-only | Upstash QStash backup reminder delivery |
+| `QSTASH_CURRENT_SIGNING_KEY`, `QSTASH_NEXT_SIGNING_KEY` | `sig_…` strings | ✅ (with `QSTASH_TOKEN`) | Server-only | Verify QStash callback signatures (Upstash console → QStash → Signing keys) |
 | `GITHUB_TOKEN` | GitHub PAT (`repo`) | ❌ | Server-only | Enables scoped PR review auto-posting & status |
 | `TECH_TEAM_CHAT_ID` | WhatsApp group JID | ❌ | Server-only | Target group JID for GitHub PR review posts |
 | `NEXT_PUBLIC_APP_URL` | Origin URL | ❌ | Public | `http://localhost:3000` |

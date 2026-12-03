@@ -3,6 +3,9 @@ node_modules/
 .env
 .env.local
 .env.*.local
+# Catch-all: no env file except the documented example is ever committed.
+.env*
+!.env.example
 *.pem
 *.key
 .data/

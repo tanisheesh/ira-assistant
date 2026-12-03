@@ -5,6 +5,7 @@ import {
   resetPaidCallCounterForTest,
 } from "./ai/budget";
 import { getAiRequestTimeoutMs } from "./ai/deadline";
+import { clampOutputTokens } from "./ai/tokens";
 import { analyzeImageWithVision, transcribeAudioWithGroqWhisper } from "./ai/multimodal";
 import { logger } from "./logger";
 
@@ -132,13 +133,12 @@ async function callOpenRouterRaw(
   options: AICallOptions
 ): Promise<{ text: string; modelUsed: string } | null> {
   if (!isOpenRouterConfigured() || Date.now() < openRouterCooldownUntil) return null;
-  if (getAiRequestTimeoutMs(14_000) === null) return null;
-
-  const budgetAllowed = await reservePaidCallSlot();
-  if (!budgetAllowed) return null;
-
   const apiKey = process.env.OPENROUTER_API_KEY!.trim();
   for (const model of getOpenRouterModelChain()) {
+    if (getAiRequestTimeoutMs(14_000) === null) break;
+    // Every model attempt is a separately billed request, so each one reserves its own slot.
+    if (!(await reservePaidCallSlot())) return null;
+    // Re-read after the reservation, so its round-trip is not added on top of the deadline.
     const timeoutMs = getAiRequestTimeoutMs(14_000);
     if (timeoutMs === null) break;
     try {
@@ -155,8 +155,8 @@ async function callOpenRouterRaw(
           model,
           temperature: options.temperature ?? 0.8,
           max_tokens: isReasoningHaiku
-            ? Math.max(options.maxTokens ?? 450, 450)
-            : Math.min(options.maxTokens ?? 350, 600),
+            ? clampOutputTokens(options.maxTokens, { fallback: 450, min: 450, max: 1200 })
+            : clampOutputTokens(options.maxTokens, { fallback: 350, min: 64, max: 600 }),
           messages: options.messages,
         }),
         signal: AbortSignal.timeout(timeoutMs),
@@ -191,11 +191,6 @@ async function callGeminiRaw(
   jsonMode: boolean
 ): Promise<{ text: string; modelUsed: string } | null> {
   if (!isGeminiConfigured() || Date.now() < geminiCooldownUntil) return null;
-  if (getAiRequestTimeoutMs(14_000) === null) return null;
-
-  const budgetAllowed = await reservePaidCallSlot();
-  if (!budgetAllowed) return null;
-
   const apiKey = process.env.GEMINI_API_KEY!.trim();
   const systemText = options.messages
     .filter((m) => m.role === "system")
@@ -209,6 +204,9 @@ async function callGeminiRaw(
     }));
 
   for (const model of getGeminiModelChain()) {
+    if (getAiRequestTimeoutMs(14_000) === null) break;
+    if (!(await reservePaidCallSlot())) return null;
+    // Re-read after the reservation, so its round-trip is not added on top of the deadline.
     const timeoutMs = getAiRequestTimeoutMs(14_000);
     if (timeoutMs === null) break;
     try {
@@ -216,7 +214,11 @@ async function callGeminiRaw(
         contents,
         generationConfig: {
           temperature: options.temperature ?? (jsonMode ? 0.2 : 0.8),
-          maxOutputTokens: options.maxTokens ?? 600,
+          maxOutputTokens: clampOutputTokens(options.maxTokens, {
+            fallback: 600,
+            min: 64,
+            max: 2000,
+          }),
           ...(jsonMode ? { responseMimeType: "application/json" } : {}),
         },
       };
@@ -284,11 +286,23 @@ async function callGroqRaw(
 
       if (isReasoningGptOss) {
         bodyPayload.reasoning_effort = isChatMode ? "medium" : "low";
-        bodyPayload.max_completion_tokens = Math.max(options.maxTokens ?? 1200, 1200);
+        bodyPayload.max_completion_tokens = clampOutputTokens(options.maxTokens, {
+          fallback: 1200,
+          min: 1200,
+          max: 4000,
+        });
       } else if (isQwen) {
-        bodyPayload.max_completion_tokens = Math.max(options.maxTokens ?? 900, 900);
+        bodyPayload.max_completion_tokens = clampOutputTokens(options.maxTokens, {
+          fallback: 900,
+          min: 900,
+          max: 3000,
+        });
       } else {
-        bodyPayload.max_tokens = options.maxTokens ?? 700;
+        bodyPayload.max_tokens = clampOutputTokens(options.maxTokens, {
+          fallback: 700,
+          min: 64,
+          max: 2000,
+        });
       }
 
       const res = await fetch(`${baseUrl}/chat/completions`, {

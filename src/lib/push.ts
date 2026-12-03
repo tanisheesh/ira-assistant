@@ -1,4 +1,5 @@
 import { type PushSubscription, sendNotification, setVapidDetails } from "web-push";
+import { isAllowedPushEndpoint } from "./push-endpoint";
 import { logger } from "./logger";
 import { KEEP, updateJsonKey } from "./store/cas";
 import { readKey } from "./store/redis-core";
@@ -108,6 +109,11 @@ export async function sendOwnerPushNotification(
   const expiredEndpoints: string[] = [];
 
   for (const sub of subs) {
+    // Defense in depth: never POST to a stored endpoint outside the browser push services.
+    if (!isAllowedPushEndpoint(sub.endpoint)) {
+      expiredEndpoints.push(sub.endpoint);
+      continue;
+    }
     try {
       const target: PushSubscription = {
         endpoint: sub.endpoint,

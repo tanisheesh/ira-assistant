@@ -105,11 +105,22 @@ export async function githubGetOptional<T>(path: string): Promise<T | null> {
   }
 }
 
-function nextLink(res: Response): string | null {
+/**
+ * Next-page URL from the `Link` header, only when it stays on the GitHub API host. The token is
+ * attached to every request, so a redirected page URL must never point anywhere else.
+ */
+export function nextLink(res: Response): string | null {
   const link = res.headers.get("link");
   if (!link) return null;
   const match = link.split(",").find((part) => /rel="next"/.test(part));
-  return match ? match.slice(match.indexOf("<") + 1, match.indexOf(">")) : null;
+  if (!match) return null;
+  const candidate = match.slice(match.indexOf("<") + 1, match.indexOf(">"));
+  try {
+    const url = new URL(candidate);
+    return url.protocol === "https:" && url.host === new URL(API_BASE).host ? url.toString() : null;
+  } catch {
+    return null; // a malformed Link header just ends pagination
+  }
 }
 
 /** GET every page of a list endpoint (follows `Link: rel="next"`, max 5 pages). */
