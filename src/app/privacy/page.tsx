@@ -59,9 +59,12 @@ export default function PrivacyPage() {
           </p>
           <p>
             Real-time Zero-Trace sync listens for WhatsApp message deletions, revokes, Clear Chat,
-            and Delete Chat actions, purges matching traces from Redis storage, and records a
-            deletion marker so the worker cannot write them back. The owner can also wipe any chat
-            trace or export a full JSON backup directly from the Command Center.
+            and Delete Chat actions and purges matching traces from Redis storage. For Clear Chat,
+            Delete Chat, and dashboard wipes, Ira also records a deletion marker for 15 minutes so
+            writes the worker had already queued are not restored; a write delayed beyond that
+            window (for example, during a long storage outage) could reappear and can be wiped
+            again. The owner can also wipe any chat trace or export a full JSON backup directly from
+            the Command Center.
           </p>
           <p>
             If the owner turns on push notifications, Ira stores that browser&apos;s Web Push

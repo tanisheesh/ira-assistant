@@ -121,10 +121,14 @@ test.describe("smoke, layout, SEO, and accessibility", () => {
       expect(await meta('name="twitter:card"')).toBe("summary_large_image");
       // Each page shares its own title and URL, not the homepage's.
       expect(await meta('property="og:title"')).toBe(await page.title());
-      expect(new URL((await meta('property="og:url"')) ?? "").pathname).toBe(route);
+      const pageUrl = new URL((await meta('property="og:url"')) ?? "");
+      expect(pageUrl.pathname).toBe(route);
 
       for (const imageUrl of [ogImage, await meta('name="twitter:image"')]) {
-        const imageRes = await request.get(new URL(imageUrl ?? "").pathname);
+        const image = new URL(imageUrl ?? "");
+        // Same public origin as the page (both come from metadataBase), fetched locally.
+        expect(image.origin, `origin of ${imageUrl}`).toBe(pageUrl.origin);
+        const imageRes = await request.get(`${image.pathname}${image.search}`);
         expect(imageRes.status(), `Expected 200 for ${imageUrl}`).toBe(200);
         expect(imageRes.headers()["content-type"]).toMatch(/^image\//);
       }
