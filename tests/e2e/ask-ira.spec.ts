@@ -1,21 +1,6 @@
-import { createHmac, randomBytes } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
-
-/** Must match the webServer env in playwright.config.ts. */
-const E2E_AUTH_SECRET = "e2e-auth-secret-for-playwright-only";
-const E2E_OWNER = "owner@e2e.test";
-
-/** Mirrors src/lib/auth-session.ts createSessionToken (base64url payload + HMAC-SHA256). */
-function signSessionCookie(email: string): string {
-  const now = Math.floor(Date.now() / 1000);
-  const jti = randomBytes(12).toString("base64url");
-  const payload = Buffer.from(JSON.stringify({ email, iat: now, exp: now + 3600, jti })).toString(
-    "base64url"
-  );
-  const sig = createHmac("sha256", E2E_AUTH_SECRET).update(payload).digest("base64url");
-  return `${payload}.${sig}`;
-}
+import { signInAsOwner } from "./helpers/owner-session";
 
 async function openAskIra(page: Page) {
   await page.goto("/", { waitUntil: "domcontentloaded" });
@@ -29,19 +14,16 @@ async function openAskIra(page: Page) {
 
 test.describe("Ask Ira private console", () => {
   test.beforeEach(async ({ context, baseURL }) => {
-    await context.addCookies([
-      { name: "ira_session", value: signSessionCookie(E2E_OWNER), url: baseURL! },
-    ]);
+    await signInAsOwner(context, baseURL!);
   });
 
   test("sent message and reply survive repeated reloads without flicker or duplicates", async ({
     page,
   }) => {
-    const unique = `help`;
     await openAskIra(page);
 
     const input = page.getByLabel("Message Ira privately");
-    await input.fill(unique);
+    await input.fill("help");
     await input.press("Enter");
 
     const thread = page.locator("main");
@@ -72,12 +54,12 @@ test.describe("Ask Ira private console", () => {
 
   test("sending keeps the thread pinned to the newest reply", async ({ page }) => {
     await openAskIra(page);
+    const replies = page.locator("main").getByText("Quick Commands");
+    const before = await replies.count();
     const input = page.getByLabel("Message Ira privately");
     await input.fill("help");
     await input.press("Enter");
-    await expect(page.locator("main").getByText("Quick Commands").last()).toBeVisible({
-      timeout: 20_000,
-    });
+    await expect.poll(() => replies.count(), { timeout: 20_000 }).toBeGreaterThan(before);
     await expect
       .poll(() =>
         page.evaluate(

@@ -41,6 +41,7 @@ export function IraChatTab({
 }: IraChatTabProps) {
   const [input, setInput] = useState("");
   const endRef = useRef<HTMLDivElement | null>(null);
+  const threadRef = useRef<HTMLDivElement | null>(null);
   const pinnedRef = useRef(true);
   const didInitialScrollRef = useRef(false);
   // After the owner sends, follow the thread until Ira's reply lands (like WhatsApp does).
@@ -59,6 +60,21 @@ export function IraChatTab({
     update();
     window.addEventListener("scroll", update, { passive: true });
     return () => window.removeEventListener("scroll", update);
+  }, []);
+
+  // Older history merged in, or a reply that grows after render, changes the thread height without
+  // changing the last message: keep the end in view while the owner is following the thread.
+  useEffect(() => {
+    const thread = threadRef.current;
+    if (!thread || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (!didInitialScrollRef.current) return;
+      if (pinnedRef.current || awaitingReplyRef.current) {
+        endRef.current?.scrollIntoView({ block: "end" });
+      }
+    });
+    observer.observe(thread);
+    return () => observer.disconnect();
   }, []);
 
   // Before paint, jump (no animation) to the newest message: on first load, on the owner's own
@@ -119,7 +135,7 @@ export function IraChatTab({
             type="button"
             disabled={thinking}
             onClick={onClearChat}
-            className="h-8 px-2.5 rounded-md border border-white/[0.1] bg-surface hover:bg-rose-500/15 hover:border-rose-500/30 text-ink-secondary hover:text-rose-200 text-xs font-mono inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 disabled:opacity-40 whitespace-nowrap"
+            className="h-10 sm:h-8 px-2.5 rounded-md border border-white/[0.1] bg-surface hover:bg-rose-500/15 hover:border-rose-500/30 text-ink-secondary hover:text-rose-200 text-xs font-mono inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 disabled:opacity-40 whitespace-nowrap"
           >
             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Clear</span>
@@ -128,7 +144,10 @@ export function IraChatTab({
       </div>
 
       {/* Persistent Chat Thread */}
-      <div className="flex-1 px-4 sm:px-6 pt-5 pb-10 space-y-4 max-w-4xl w-full mx-auto">
+      <div
+        ref={threadRef}
+        className="flex-1 px-4 sm:px-6 pt-5 pb-10 space-y-4 max-w-4xl w-full mx-auto"
+      >
         {status === "error" && messages.length === 0 ? (
           <ErrorBanner message="Couldn't load your chat with Ira." onRetry={onReload} />
         ) : status === "loading" && messages.length === 0 ? (
