@@ -12,8 +12,9 @@ RUN pnpm install --prod --frozen-lockfile
 COPY tsconfig.json ./
 COPY src ./src
 
-# Make writable for non-root UID 1000 containers
-RUN mkdir -p /app/.data && chmod -R 777 /app/.data
+# Run as the image's unprivileged `node` user; only the local auth/state dir needs to be writable.
+RUN mkdir -p /app/.data /app/auth_info_ira && chown -R node:node /app/.data /app/auth_info_ira
+USER node
 
 ENV PORT=4000
 ENV NODE_ENV=production

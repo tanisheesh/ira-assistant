@@ -25,6 +25,8 @@ const envSchema = z.object({
   UPSTASH_REDIS_REST_TOKEN: z.string().trim().optional(),
   QSTASH_URL: z.string().trim().default("https://qstash.upstash.io"),
   QSTASH_TOKEN: z.string().trim().optional(),
+  QSTASH_CURRENT_SIGNING_KEY: z.string().trim().optional(),
+  QSTASH_NEXT_SIGNING_KEY: z.string().trim().optional(),
   GITHUB_TOKEN: z.string().trim().optional(),
   GITHUB_ORG: z.string().trim().default("introbotai"),
   GITHUB_USERNAME: z.string().trim().default("tanisheesh"),
@@ -45,26 +47,40 @@ export function getServerEnv(): ServerEnv {
   return envSchema.parse(process.env);
 }
 
-export function validateProductionEnv(): { ok: boolean; missing: string[] } {
+export type EnvTarget = "web" | "worker";
+
+export interface EnvCheck {
+  ok: boolean;
+  missing: string[];
+  invalid: string[];
+}
+
+const has = (name: string) => Boolean(process.env[name]?.trim());
+
+/**
+ * Production env contract. `web` (Vercel) signs owner sessions and verifies QStash callbacks;
+ * `worker` (Render) only needs the bridge, Redis and an AI provider.
+ */
+export function validateProductionEnv(target: EnvTarget = "worker"): EnvCheck {
   const missing: string[] = [];
-  if (!process.env.AUTH_SECRET?.trim() && !process.env.BRIDGE_SECRET?.trim()) {
-    missing.push("AUTH_SECRET or BRIDGE_SECRET");
-  }
-  if (!process.env.BRIDGE_SECRET?.trim()) {
-    missing.push("BRIDGE_SECRET");
-  }
-  if (
-    !process.env.UPSTASH_REDIS_REST_URL?.trim() ||
-    !process.env.UPSTASH_REDIS_REST_TOKEN?.trim()
-  ) {
+  if (!has("BRIDGE_SECRET")) missing.push("BRIDGE_SECRET");
+  if (!has("UPSTASH_REDIS_REST_URL") || !has("UPSTASH_REDIS_REST_TOKEN")) {
     missing.push("UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN");
   }
-  if (
-    !process.env.OPENROUTER_API_KEY?.trim() &&
-    !process.env.GROQ_API_KEY?.trim() &&
-    !process.env.GEMINI_API_KEY?.trim()
-  ) {
-    missing.push("OPENROUTER_API_KEY or GROQ_API_KEY");
+  if (!has("OPENROUTER_API_KEY") && !has("GROQ_API_KEY") && !has("GEMINI_API_KEY")) {
+    missing.push("OPENROUTER_API_KEY or GROQ_API_KEY or GEMINI_API_KEY");
   }
-  return { ok: missing.length === 0, missing };
+  if (target === "web") {
+    if (!has("AUTH_SECRET")) missing.push("AUTH_SECRET");
+    if (has("QSTASH_TOKEN") && !has("QSTASH_CURRENT_SIGNING_KEY")) {
+      missing.push("QSTASH_CURRENT_SIGNING_KEY (required when QSTASH_TOKEN is set)");
+    }
+  }
+
+  const parsed = envSchema.safeParse(process.env);
+  const invalid = parsed.success
+    ? []
+    : parsed.error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`);
+
+  return { ok: missing.length === 0 && invalid.length === 0, missing, invalid };
 }

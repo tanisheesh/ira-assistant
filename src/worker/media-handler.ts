@@ -83,9 +83,7 @@ export async function extractLiveMediaAttachments(params: {
       const tr = await transcribeAudioWithGroqWhisper(buf, details.audioMimeType);
       if (tr) {
         voiceTranscript = tr;
-        appLogger.info("IraWhisper", "Transcribed owner voice command", {
-          preview: tr.slice(0, 80),
-        });
+        appLogger.info("IraWhisper", "Transcribed owner voice command", { chars: tr.length });
       }
     }
   }
@@ -115,7 +113,7 @@ export async function extractLiveMediaAttachments(params: {
       );
       if (tr) {
         quotedVoiceTranscript = tr;
-        appLogger.info("IraWhisper", "Transcribed quoted voice note", { preview: tr.slice(0, 80) });
+        appLogger.info("IraWhisper", "Transcribed quoted voice note", { chars: tr.length });
       }
     }
   }

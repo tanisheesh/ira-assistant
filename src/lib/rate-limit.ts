@@ -15,14 +15,15 @@ export interface RateLimitResult {
   retryAfterSeconds: number;
 }
 
-export function getClientIp(req: NextRequest): string {
-  const forwarded = req.headers.get("x-forwarded-for");
-  if (forwarded) {
-    const first = forwarded.split(",")[0]?.trim();
+/**
+ * Client IP for rate-limit keys. Prefers headers Vercel's edge sets itself (`x-vercel-forwarded-for`,
+ * `x-real-ip`), which a client cannot spoof, before the client-extensible `x-forwarded-for`.
+ */
+export function getClientIp(req: Pick<NextRequest, "headers">): string {
+  for (const header of ["x-vercel-forwarded-for", "x-real-ip", "x-forwarded-for"]) {
+    const first = req.headers.get(header)?.split(",")[0]?.trim();
     if (first) return first;
   }
-  const realIp = req.headers.get("x-real-ip")?.trim();
-  if (realIp) return realIp;
   return "unknown";
 }
 
@@ -59,7 +60,7 @@ export async function checkRateLimit(params: {
     }
   }
 
-  // In-memory sliding fallback for local dev & tests
+  // In-memory fixed-window fallback for local dev & tests
   if (memoryBuckets.size > MAX_BUCKETS) {
     for (const [k, entry] of memoryBuckets.entries()) {
       if (entry.resetAt <= now) memoryBuckets.delete(k);

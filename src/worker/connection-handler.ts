@@ -25,7 +25,7 @@ import { WorkerSocket, ws } from "./worker-state";
 
 async function onQr(qr: string) {
   ws.pendingPostPairingHistorySync = true;
-  console.log("\n📱 Scan this QR Code from your WhatsApp (Linked Devices):\n");
+  appLogger.info("IraWorker", "QR ready: scan it from WhatsApp → Linked Devices");
   qrcodeTerminal.generate(qr, { small: true });
   try {
     const qrDataUrl = await QRCode.toDataURL(qr, { width: 300, margin: 2 });
@@ -66,9 +66,10 @@ async function onOpen(sock: WorkerSocket) {
   const ownerName = sock.user?.name || getOwnerName();
   if (ownerLid && ownerJid) linkLidAndPhone(ownerLid, ownerJid);
 
-  console.log(
-    `\n✅ ${getAssistantName()} connected as: ${ownerName} (${ownerJid}${ownerLid ? ` / ${ownerLid}` : ""})`
-  );
+  // Owner name and JIDs are PII: log only that the session is up.
+  appLogger.info("IraWorker", `${getAssistantName()} connected to WhatsApp`, {
+    hasLid: Boolean(ownerLid),
+  });
 
   if (getContactBookStats().savedPhonebookNames < 50) {
     await syncPhonebookFromWhatsApp(sock);
@@ -108,7 +109,10 @@ async function onClose(
   if (ws.activeSocket !== sock) return;
   ws.activeSocket = null;
   ws.connectionOpen = false;
-  console.warn(`⚠️ WhatsApp closed (status=${statusCode}, attempt=${ws.reconnectAttempts + 1})`);
+  appLogger.warn("IraWorker", "WhatsApp connection closed", {
+    status: statusCode,
+    attempt: ws.reconnectAttempts + 1,
+  });
 
   // Flush in-flight Signal ratchet updates BEFORE reconnecting (prevents Bad MAC on recycles).
   if (ws.auth) await ws.auth.flushAuthWrites();
@@ -128,7 +132,7 @@ async function onClose(
   }
 
   if (statusCode === DisconnectReason.connectionReplaced) {
-    console.warn("🛡️ Connection replaced (440). Pausing 60s...");
+    appLogger.warn("IraWorker", "Connection replaced (440); pausing 60s");
     scheduleWorkerReconnect(60_000);
     return;
   }
@@ -137,7 +141,7 @@ async function onClose(
     ws.preferLiveWaVersion = true;
   }
   if (statusCode === DisconnectReason.loggedOut) {
-    console.warn("Session logged out (401). Clearing auth state for fresh QR...");
+    appLogger.warn("IraWorker", "Session logged out (401); clearing auth state for a fresh QR");
     await clearSession();
     ws.reconnectAttempts = 0;
   }
@@ -147,7 +151,7 @@ async function onClose(
     ws.reconnectAttempts++;
     ws.totalReconnects++;
   }
-  console.log(`🔄 Reconnecting in ${(delayMs / 1000).toFixed(1)}s...`);
+  appLogger.info("IraWorker", "Reconnecting", { delaySeconds: (delayMs / 1000).toFixed(1) });
   scheduleWorkerReconnect(delayMs);
 }
 

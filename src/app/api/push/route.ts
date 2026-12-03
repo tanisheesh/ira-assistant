@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import { rateLimitedResponse, unauthorizedResponse } from "@/lib/api/route-guards";
 import { getSessionFromRequest } from "@/lib/auth";
 import { logger } from "@/lib/logger";
 import {
@@ -10,15 +11,22 @@ import {
   savePushSubscription,
   sendOwnerPushNotification,
 } from "@/lib/push";
+import { isAllowedPushEndpoint } from "@/lib/push-endpoint";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 
 export const dynamic = "force-dynamic";
+
+const pushEndpointSchema = z
+  .string()
+  .url()
+  .max(1000)
+  .refine(isAllowedPushEndpoint, "Unsupported push service endpoint");
 
 const pushActionSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("subscribe"),
     subscription: z.object({
-      endpoint: z.string().url().max(1000),
+      endpoint: pushEndpointSchema,
       expirationTime: z.number().nullable().optional(),
       keys: z.object({
         p256dh: z.string().min(10).max(500),
@@ -36,10 +44,8 @@ const pushActionSchema = z.discriminatedUnion("action", [
 ]);
 
 export async function GET(req: NextRequest) {
-  const session = getSessionFromRequest(req);
-  if (!session) {
-    return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
-  }
+  const session = await getSessionFromRequest(req);
+  if (!session) return unauthorizedResponse();
 
   const subs = await listPushSubscriptions(true);
   return NextResponse.json({
@@ -51,10 +57,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const session = getSessionFromRequest(req);
-  if (!session) {
-    return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
-  }
+  const session = await getSessionFromRequest(req);
+  if (!session) return unauthorizedResponse();
 
   const rl = await checkRateLimit({
     bucket: "push_post",
@@ -62,12 +66,7 @@ export async function POST(req: NextRequest) {
     limit: 30,
     windowSeconds: 60,
   });
-  if (!rl.allowed) {
-    return NextResponse.json(
-      { ok: false, error: "Rate limit exceeded" },
-      { status: 429, headers: { "Retry-After": String(rl.retryAfterSeconds) } }
-    );
-  }
+  if (!rl.allowed) return rateLimitedResponse(rl);
 
   try {
     const rawBody: unknown = await req.json().catch(() => null);

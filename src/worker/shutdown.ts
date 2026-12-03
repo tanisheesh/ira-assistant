@@ -13,7 +13,9 @@ export async function shutdownWorker(reason: string, exitCode = 0) {
   if (ws.isShuttingDown) return;
   ws.isShuttingDown = true;
   clearScheduledReconnect();
-  console.log(`\n🛑 ${reason}. Closing socket, settling keys & releasing lock...`);
+  appLogger.info("IraWorker", "Shutting down: closing socket, settling keys, releasing lock", {
+    reason,
+  });
   try {
     const retired = ws.activeSocket;
     ws.activeSocket = null;

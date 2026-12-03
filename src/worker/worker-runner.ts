@@ -77,9 +77,9 @@ export async function startWhatsAppWorker(send: (payload: SafeSendPayload) => Pr
     setWorkerLockOwnerLabel(lock.currentOwner);
     if (!lock.acquired) {
       ws.hasWorkerLock = false;
-      console.warn(
-        `🛡️ [Standby Mode] Another Ira worker (${lock.currentOwner}) owns the session. Retrying lock in 5s...`
-      );
+      appLogger.warn("IraWorker", "Standby: another worker owns the session; retrying in 5s", {
+        owner: lock.currentOwner,
+      });
       await publishWorkerStatus({ state: "standby", qrDataUrl: null });
       scheduleWorkerReconnect(5000);
       return;
@@ -89,9 +89,10 @@ export async function startWhatsAppWorker(send: (payload: SafeSendPayload) => Pr
     await loadContactBook(true);
     await restoreCounters();
     const version = await resolveWhatsAppWebVersion();
-    console.log(
-      `🚀 Starting ${getAssistantName()} WhatsApp worker (${ws.instanceId}) · WA ${version.join(".")}`
-    );
+    appLogger.info("IraWorker", `Starting ${getAssistantName()} WhatsApp worker`, {
+      instance: ws.instanceId,
+      waVersion: version.join("."),
+    });
     await publishWorkerStatus({ state: "connecting", qrDataUrl: null });
 
     // Throws on a Redis error (never silently falls back to fresh creds) → retried below.

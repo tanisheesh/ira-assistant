@@ -63,10 +63,35 @@ describe("auth security and bridge secret validation", () => {
     delete process.env.BRIDGE_SECRET;
     (process.env as Record<string, string | undefined>).NODE_ENV = "production";
     try {
-      expect(() => createSessionToken("owner@example.com")).toThrow(/AUTH_SECRET or BRIDGE_SECRET/);
+      expect(() => createSessionToken("owner@example.com")).toThrow(
+        /AUTH_SECRET must be configured/
+      );
       expect(verifySessionToken("abc.def")).toBeNull();
     } finally {
       (process.env as Record<string, string | undefined>).NODE_ENV = prevNodeEnv;
     }
+  });
+
+  it("never signs production sessions with the shared BRIDGE_SECRET", () => {
+    const prevNodeEnv = process.env.NODE_ENV;
+    delete process.env.AUTH_SECRET;
+    process.env.BRIDGE_SECRET = "bridge-secret-shared-with-worker";
+    (process.env as Record<string, string | undefined>).NODE_ENV = "production";
+    try {
+      expect(() => createSessionToken("owner@example.com")).toThrow(
+        /AUTH_SECRET must be configured/
+      );
+    } finally {
+      (process.env as Record<string, string | undefined>).NODE_ENV = prevNodeEnv;
+    }
+  });
+
+  it("ignores a bridge secret that is not sent in a header", () => {
+    process.env.BRIDGE_SECRET = "test-bridge-secret-123456";
+    const noHeader = new NextRequest("http://localhost/api/remind", {
+      method: "POST",
+      body: JSON.stringify({ secret: "test-bridge-secret-123456" }),
+    });
+    expect(hasValidBridgeSecret(noHeader)).toBe(false);
   });
 });

@@ -36,6 +36,15 @@ This format is based on [Keep a Changelog](https://keepachangelog.com), and rele
 - Patched `ws` to 8.23.1 (Baileys socket: unbounded pong replies could exhaust memory) and `cross-spawn` to 7.1.x (dev-only eslint chain: Windows batch-file command injection) via pnpm overrides
 - Test Upstash fake matches its host by exact origin and never echoes error stack traces (CodeQL)
 - Worker `Dockerfile` copies `pnpm-workspace.yaml`, so the frozen install no longer fails on the recorded overrides and actually applies the patched versions
+- QStash reminder callbacks are verified by their `Upstash-Signature` (current + next signing keys); the bridge secret no longer travels in any request body, and `/api/remind` + `/api/webhook` authenticate before parsing JSON
+- Production requires a dedicated `AUTH_SECRET` (sessions are never signed with the shared `BRIDGE_SECRET`); the web app validates its env contract at boot (`instrumentation.ts`)
+- Logout revokes the session token server-side, so a copied cookie stops working
+- Every dashboard action has its own Zod schema with length/range limits; dashboard GET queries are validated and rate limited (export 5/min), and the reminder sweep `GET /api/remind` is rate limited
+- Login no longer reveals whether an email is allowlisted, and SMTP failures return a generic message
+- Web Push only delivers to the real browser push services (SSRF guard); GitHub pagination only follows `api.github.com` links
+- Rate limits key on the platform-set client IP (`x-vercel-forwarded-for` / `x-real-ip`) before `x-forwarded-for`
+- Paid AI budget is reserved per billed model attempt, output tokens are capped, and dashboard AI actions run under a 25s deadline; image captions and quoted messages are delimited as untrusted prompt data
+- Worker logs go through the sanitizing logger without owner JIDs, chat names, reminder text or voice-note previews; the worker image runs as the non-root `node` user; `X-Powered-By` is off; `.gitignore` ignores every `.env*` except `.env.example`
 
 ---
 

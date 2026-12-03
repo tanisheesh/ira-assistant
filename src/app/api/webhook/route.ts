@@ -1,5 +1,12 @@
 import { randomUUID } from "crypto";
 import { after, NextRequest, NextResponse } from "next/server";
+import {
+  badRequestResponse,
+  parseJsonBody,
+  rateLimitedResponse,
+  readBodyText,
+  unauthorizedResponse,
+} from "@/lib/api/route-guards";
 import { getSessionFromRequest, hasValidBridgeSecret } from "@/lib/auth";
 import { processIncomingMessage } from "@/lib/ira-brain";
 import { logger } from "@/lib/logger";
@@ -34,20 +41,9 @@ function deferUntilAfterResponse(task: () => Promise<unknown>) {
 
 export async function POST(req: NextRequest) {
   try {
-    const rawBody: unknown = await req.json().catch(() => null);
-    const rawSecret =
-      typeof rawBody === "object" &&
-      rawBody !== null &&
-      "secret" in rawBody &&
-      typeof (rawBody as { secret?: unknown }).secret === "string"
-        ? (rawBody as { secret: string }).secret
-        : undefined;
-
-    const session = getSessionFromRequest(req);
-    const bridgeOk = hasValidBridgeSecret(req, rawSecret);
-    if (!session && !bridgeOk) {
-      return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
-    }
+    // Authenticate before reading or parsing the body (bridge secret only via headers).
+    const session = await getSessionFromRequest(req);
+    if (!session && !hasValidBridgeSecret(req)) return unauthorizedResponse();
 
     const rl = await checkRateLimit({
       bucket: "webhook_post",
@@ -55,22 +51,14 @@ export async function POST(req: NextRequest) {
       limit: 30,
       windowSeconds: 60,
     });
-    if (!rl.allowed) {
-      return NextResponse.json(
-        { ok: false, error: "Rate limit exceeded" },
-        { status: 429, headers: { "Retry-After": String(rl.retryAfterSeconds) } }
-      );
-    }
+    if (!rl.allowed) return rateLimitedResponse(rl);
 
-    const parsed = webhookMessageSchema.safeParse(rawBody);
+    const rawBody = await readBodyText(req);
+    if (rawBody === null) return badRequestResponse("Request body too large");
+    const parsed = webhookMessageSchema.safeParse(parseJsonBody(rawBody));
     if (!parsed.success) {
-      return NextResponse.json(
-        {
-          ok: false,
-          error:
-            parsed.error.issues[0]?.message || "Missing or invalid required fields: text, chatId",
-        },
-        { status: 400 }
+      return badRequestResponse(
+        parsed.error.issues[0]?.message || "Missing or invalid required fields: text, chatId"
       );
     }
 

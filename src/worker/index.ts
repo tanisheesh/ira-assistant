@@ -37,12 +37,13 @@ process.on("SIGTERM", () => void shutdownWorker("Received SIGTERM"));
 
 const port = Number(process.env.PORT || 4000);
 server.listen(port, "0.0.0.0", () => {
-  const envCheck = validateProductionEnv();
+  const envCheck = validateProductionEnv("worker");
   if (!envCheck.ok) {
-    appLogger.warn("IraWorker", "Missing production env vars", {
+    appLogger.warn("IraWorker", "Worker env incomplete", {
       missing: envCheck.missing.join(", "),
+      invalid: envCheck.invalid.join("; "),
     });
   }
-  console.log(`🌐 Ira Worker HTTP Health & Bridge listening on 0.0.0.0:${port}`);
+  appLogger.info("IraWorker", "HTTP health and bridge listening", { port });
   start().catch((err: unknown) => appLogger.error("IraWorker", "Initial worker start failed", err));
 });
