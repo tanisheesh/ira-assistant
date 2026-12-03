@@ -1,14 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { SiteFooter } from "@/components/ui/site-footer";
+import { pageOpenGraph, SITE_URL } from "@/lib/site-url";
 
-const APP_URL = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") || "https://ira.tanisheesh.in";
+const APP_URL = SITE_URL;
 
 export const metadata: Metadata = {
   title: "Terms of Use",
   description:
     "Terms of use, acceptable use boundaries, owner-only access rules, no-warranty disclaimers, and GPL-3.0 open-source licensing for Ira WhatsApp assistant.",
   alternates: { canonical: "/terms" },
+  openGraph: pageOpenGraph("/terms"),
 };
 
 const BREADCRUMB_JSON_LD = {

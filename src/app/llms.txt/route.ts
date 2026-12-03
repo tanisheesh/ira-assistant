@@ -1,11 +1,8 @@
-const SITE_URL = (process.env.NEXT_PUBLIC_APP_URL ?? "https://ira.tanisheesh.in").replace(
-  /\/$/,
-  ""
-);
+import { SITE_URL } from "@/lib/site-url";
 
 const LLMS_TXT = `# Ira — Owner-Only Personal WhatsApp AI Assistant
 
-> Always-on, owner-only WhatsApp AI assistant with split-brain Claude Haiku 4.5 + Groq intelligence, Whisper voice transcription, vision analysis, long-term memory, Zero-Trace WhatsApp delete sync, GitHub PR automation, and 6-layer anti-ban protection.
+> Always-on, owner-only WhatsApp AI assistant with split-brain Claude Haiku 4.5 + Groq intelligence (Google Gemini fallback), Whisper voice transcription, vision analysis, long-term memory, Zero-Trace WhatsApp delete sync, GitHub PR automation, and 6-layer anti-ban protection.
 
 ## Key Pages
 
