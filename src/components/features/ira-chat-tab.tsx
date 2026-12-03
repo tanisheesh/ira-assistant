@@ -43,6 +43,8 @@ export function IraChatTab({
   const endRef = useRef<HTMLDivElement | null>(null);
   const pinnedRef = useRef(true);
   const didInitialScrollRef = useRef(false);
+  // After the owner sends, follow the thread until Ira's reply lands (like WhatsApp does).
+  const awaitingReplyRef = useRef(false);
   const lastMessage = messages[messages.length - 1];
   const lastMessageId = lastMessage?.id;
   const lastIsOwnSend = Boolean(
@@ -59,16 +61,18 @@ export function IraChatTab({
     return () => window.removeEventListener("scroll", update);
   }, []);
 
-  // Before paint, jump (no animation) to the newest message: always on first load and on
-  // the owner's own send, otherwise only if they were already at the end of the thread.
+  // Before paint, jump (no animation) to the newest message: on first load, on the owner's own
+  // send and its reply, otherwise only if they were already at the end of the thread.
   useLayoutEffect(() => {
     const end = endRef.current;
     if (!end || (!lastMessageId && !thinking)) return;
-    if (!didInitialScrollRef.current || pinnedRef.current || lastIsOwnSend) {
+    if (lastIsOwnSend) awaitingReplyRef.current = true;
+    if (!didInitialScrollRef.current || pinnedRef.current || awaitingReplyRef.current) {
       didInitialScrollRef.current = true;
       end.scrollIntoView({ block: "end" });
       pinnedRef.current = true;
     }
+    if (!thinking && !lastIsOwnSend) awaitingReplyRef.current = false;
   }, [lastMessageId, thinking, lastIsOwnSend]);
 
   const handleSubmit = async (e: React.FormEvent) => {
