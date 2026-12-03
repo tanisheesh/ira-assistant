@@ -1,3 +1,5 @@
+import { DASHBOARD_PATCH_TYPES } from "../dashboard-action-schemas";
+
 /** OpenAPI paths: dashboard, reminders, push and the webhook/brain bridge. */
 export const APP_PATHS = {
   "/api/dashboard": {
@@ -33,7 +35,11 @@ export const APP_PATHS = {
       ],
       responses: {
         "200": { description: "Dashboard state snapshot or chat thread payload" },
+        "400": { description: "Invalid query parameter" },
         "401": { description: "Unauthorized — owner email login required" },
+        "429": {
+          description: "Rate limited (status and snapshot 240/min, backup export 5/min)",
+        },
       },
     },
     patch: {
@@ -49,36 +55,14 @@ export const APP_PATHS = {
               properties: {
                 type: {
                   type: "string",
-                  enum: [
-                    "create_reminder",
-                    "edit_reminder",
-                    "cancel_reminder",
-                    "add_task",
-                    "toggle_task",
-                    "delete_task",
-                    "settle_expense",
-                    "add_memory",
-                    "delete_memory",
-                    "compact_memories",
-                    "update_persona",
-                    "train_style_samples",
-                    "reanalyze_style",
-                    "set_chat_tone",
-                    "update_dossier",
-                    "toggle_pause",
-                    "toggle_focus",
-                    "update_morning_brief",
-                    "start_full_history_sync",
-                    "disconnect_whatsapp",
-                    "import_chat_txt",
-                    "sync_contacts",
-                    "heal_dossiers",
-                    "rename_chat",
-                    "purge_chat",
-                  ],
+                  enum: DASHBOARD_PATCH_TYPES,
                 },
-                id: { type: "string" },
-                payload: { type: "object", additionalProperties: true },
+                id: { type: "string", maxLength: 200 },
+                payload: {
+                  type: "object",
+                  description:
+                    "Per-action fields, validated by a Zod discriminated union with length and range limits (see src/lib/dashboard-action-schemas.ts). Unknown fields are ignored.",
+                },
               },
               required: ["type"],
             },
@@ -89,6 +73,8 @@ export const APP_PATHS = {
         "200": { description: "Mutation applied" },
         "400": { description: "Validation failed or unknown action" },
         "401": { description: "Unauthorized" },
+        "429": { description: "Rate limited (60/min)" },
+        "500": { description: "Action failed" },
       },
     },
   },
@@ -100,12 +86,20 @@ export const APP_PATHS = {
       responses: {
         "200": { description: "Processed due reminders with atomic fire lock" },
         "401": { description: "Unauthorized" },
+        "429": { description: "Rate limited (6/min)" },
       },
     },
     post: {
       tags: ["Reminders"],
       summary: "Fire a specific reminder or all due reminders",
-      security: [{ CookieAuth: [] }, { BearerAuth: [] }, { BridgeSecretAuth: [] }],
+      description:
+        "Authenticated before the body is parsed. QStash callbacks must carry a valid Upstash-Signature; the bridge secret is accepted only in a header.",
+      security: [
+        { CookieAuth: [] },
+        { QStashSignatureAuth: [] },
+        { BearerAuth: [] },
+        { BridgeSecretAuth: [] },
+      ],
       requestBody: {
         required: false,
         content: {
@@ -121,8 +115,9 @@ export const APP_PATHS = {
       },
       responses: {
         "200": { description: "Reminder execution result" },
-        "400": { description: "Invalid request payload" },
+        "400": { description: "Invalid request payload or body over 64 KB" },
         "401": { description: "Unauthorized" },
+        "429": { description: "Rate limited (30/min)" },
       },
     },
   },
@@ -156,7 +151,10 @@ export const APP_PATHS = {
       },
       responses: {
         "200": { description: "Push action completed" },
-        "400": { description: "Invalid payload" },
+        "400": {
+          description:
+            "Invalid payload, or a subscription endpoint outside the browser push services (FCM, Mozilla, Apple, WNS)",
+        },
         "401": { description: "Unauthorized" },
       },
     },
@@ -165,6 +163,8 @@ export const APP_PATHS = {
     post: {
       tags: ["Webhook"],
       summary: "Process an incoming WhatsApp message or web console command",
+      description:
+        "Authenticated before the body is read; the bridge secret is accepted only in a header.",
       security: [{ CookieAuth: [] }, { BearerAuth: [] }, { BridgeSecretAuth: [] }],
       requestBody: {
         required: true,
@@ -193,8 +193,9 @@ export const APP_PATHS = {
           description:
             "Brain result: triggered, replyText (with signature), replyDisplayText (as stored), triggerHistoryId, replyHistoryId, latencyMs, paused, llmUnavailable.",
         },
-        "400": { description: "Validation failed" },
+        "400": { description: "Validation failed or body over 64 KB" },
         "401": { description: "Unauthorized" },
+        "429": { description: "Rate limited (30/min)" },
       },
     },
   },

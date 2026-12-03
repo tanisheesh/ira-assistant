@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { chatIdSchema } from "./dashboard-action-schemas";
 
 export const requestOtpSchema = z.object({
   email: z.string().trim().email("Please enter a valid email address."),
@@ -14,7 +15,6 @@ export const verifyOtpSchema = z.object({
 
 export const remindRequestSchema = z.object({
   reminderId: z.string().trim().min(1).max(128).optional(),
-  secret: z.string().min(1).optional(),
 });
 
 export const webhookMessageSchema = z.object({
@@ -34,39 +34,16 @@ export const webhookMessageSchema = z.object({
   quotedSenderName: z.string().max(200).optional(),
   ownerJid: z.string().max(200).optional(),
   simulateOnly: z.boolean().optional(),
-  secret: z.string().min(1).optional(),
 });
 
-export const DASHBOARD_PATCH_TYPES = [
-  "create_reminder",
-  "edit_reminder",
-  "cancel_reminder",
-  "add_task",
-  "toggle_task",
-  "delete_task",
-  "settle_expense",
-  "add_memory",
-  "delete_memory",
-  "compact_memories",
-  "update_persona",
-  "train_style_samples",
-  "reanalyze_style",
-  "set_chat_tone",
-  "update_dossier",
-  "toggle_pause",
-  "toggle_focus",
-  "update_morning_brief",
-  "start_full_history_sync",
-  "disconnect_whatsapp",
-  "import_chat_txt",
-  "sync_contacts",
-  "heal_dossiers",
-  "rename_chat",
-  "purge_chat",
-] as const;
-
-export const dashboardPatchSchema = z.object({
-  type: z.enum(DASHBOARD_PATCH_TYPES),
-  id: z.string().trim().max(200).optional(),
-  payload: z.record(z.string(), z.unknown()).optional(),
+/** `GET /api/dashboard` query: one of the lightweight views, or the full snapshot when empty. */
+export const dashboardQuerySchema = z.object({
+  view: z.enum(["status"]).optional(),
+  export: z.enum(["backup"]).optional(),
+  chatHistory: chatIdSchema.optional(),
 });
+
+export {
+  dashboardActionSchema as dashboardPatchSchema,
+  DASHBOARD_PATCH_TYPES,
+} from "./dashboard-action-schemas";

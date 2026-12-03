@@ -37,7 +37,8 @@ export const CORE_PATHS = {
     post: {
       tags: ["Auth"],
       summary: "Request 6-digit login OTP",
-      description: "Sends a time-limited 6-digit OTP to an allowlisted owner email address.",
+      description:
+        "Sends a time-limited 6-digit OTP when the email is on the owner allowlist. Unknown emails get the same 200 response, so the endpoint cannot be used to probe the allowlist.",
       requestBody: {
         required: true,
         content: {
@@ -53,10 +54,10 @@ export const CORE_PATHS = {
         },
       },
       responses: {
-        "200": { description: "OTP dispatched" },
+        "200": { description: "Accepted; a code is emailed if the address is allowlisted" },
         "400": { description: "Invalid email address" },
-        "403": { description: "Email not on owner allowlist" },
-        "429": { description: "Cooldown active between OTP requests" },
+        "429": { description: "Rate limited (10 per 5 min per IP) or 30s resend cooldown" },
+        "500": { description: "Login email could not be sent" },
       },
     },
   },
@@ -100,10 +101,10 @@ export const CORE_PATHS = {
   "/api/auth/logout": {
     post: {
       tags: ["Auth"],
-      summary: "Clear active session cookie",
+      summary: "Sign out: revoke the session token server-side and clear the cookie",
       security: [{ CookieAuth: [] }],
       responses: {
-        "200": { description: "Signed out" },
+        "200": { description: "Signed out; the old cookie is rejected from now on" },
       },
     },
   },

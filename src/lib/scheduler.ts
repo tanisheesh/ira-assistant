@@ -24,6 +24,7 @@ import {
   updateReminderStatus,
 } from "./store";
 import { RecurrenceRule, ScheduledReminder } from "./types";
+import { getQStashSigningKeys } from "./qstash-signature";
 
 type DirectWhatsAppSender = (payload: {
   chatId: string;
@@ -160,16 +161,15 @@ export async function dispatchWhatsAppMessage(payload: {
 export async function scheduleQStashCallback(reminder: ScheduledReminder): Promise<string | null> {
   const qstashToken = process.env.QSTASH_TOKEN;
   const appUrl = process.env.NEXT_PUBLIC_APP_URL;
-  const bridgeSecret = process.env.BRIDGE_SECRET?.trim();
 
-  if (
-    !qstashToken ||
-    !appUrl ||
-    !bridgeSecret ||
-    appUrl.includes("localhost") ||
-    appUrl.includes("127.0.0.1")
-  ) {
+  if (!qstashToken || !appUrl || appUrl.includes("localhost") || appUrl.includes("127.0.0.1")) {
     return null;
+  }
+  if (getQStashSigningKeys().length === 0) {
+    logger.warn(
+      "IraScheduler",
+      "QSTASH_*_SIGNING_KEY missing: /api/remind will reject this callback until they are set"
+    );
   }
 
   const qstashBase = (process.env.QSTASH_URL || "https://qstash.upstash.io").replace(/\/$/, "");
@@ -185,10 +185,8 @@ export async function scheduleQStashCallback(reminder: ScheduledReminder): Promi
         "Upstash-Not-Before": String(notBeforeUnix),
         "Upstash-Retries": "3",
       },
-      body: JSON.stringify({
-        reminderId: reminder.id,
-        secret: bridgeSecret,
-      }),
+      // QStash signs each delivery (`Upstash-Signature`), so no shared secret travels in the body.
+      body: JSON.stringify({ reminderId: reminder.id }),
       signal: AbortSignal.timeout(8000),
     });
 

@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 
@@ -6,10 +6,11 @@ import { expect, type Page, test } from "@playwright/test";
 const E2E_AUTH_SECRET = "e2e-auth-secret-for-playwright-only";
 const E2E_OWNER = "owner@e2e.test";
 
-/** Mirrors src/lib/auth.ts createSessionToken (base64url payload + HMAC-SHA256). */
+/** Mirrors src/lib/auth-session.ts createSessionToken (base64url payload + HMAC-SHA256). */
 function signSessionCookie(email: string): string {
   const now = Math.floor(Date.now() / 1000);
-  const payload = Buffer.from(JSON.stringify({ email, iat: now, exp: now + 3600 })).toString(
+  const jti = randomBytes(12).toString("base64url");
+  const payload = Buffer.from(JSON.stringify({ email, iat: now, exp: now + 3600, jti })).toString(
     "base64url"
   );
   const sig = createHmac("sha256", E2E_AUTH_SECRET).update(payload).digest("base64url");

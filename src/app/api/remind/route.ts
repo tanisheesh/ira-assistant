@@ -1,35 +1,51 @@
 import { NextRequest, NextResponse } from "next/server";
+import {
+  badRequestResponse,
+  parseJsonBody,
+  rateLimitedResponse,
+  readBodyText,
+  unauthorizedResponse,
+} from "@/lib/api/route-guards";
 import { getSessionFromRequest, hasValidBridgeSecret } from "@/lib/auth";
 import { logger } from "@/lib/logger";
+import { getQStashSigningKeys, verifyQStashSignature } from "@/lib/qstash-signature";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { fireReminderById, processDueReminders } from "@/lib/scheduler";
 import { remindRequestSchema } from "@/lib/validators";
 
 /**
  * Triggered by:
- * 1. Authenticated Owner Dashboard ("Send now" button)
- * 2. Upstash QStash / Worker with BRIDGE_SECRET
+ * 1. Authenticated Owner Dashboard ("Send now" button) — session cookie
+ * 2. Upstash QStash scheduled callback — verified `Upstash-Signature` over the raw body
+ * 3. Server-to-server callers — `BRIDGE_SECRET` in a header (never in the body)
+ *
+ * Auth runs on the raw body BEFORE any JSON parsing.
  */
+function hasValidQStashSignature(req: NextRequest, rawBody: string): boolean {
+  const signature = req.headers.get("upstash-signature");
+  if (!signature) return false;
+  if (getQStashSigningKeys().length === 0) {
+    logger.error("RemindAPI", "QStash call rejected: QSTASH_*_SIGNING_KEY not configured");
+    return false;
+  }
+  return verifyQStashSignature({ signature, rawBody, pathSuffix: "/api/remind" });
+}
+
 export async function POST(req: NextRequest) {
   try {
-    const rawBody: unknown = await req.json().catch(() => ({}));
-    const parsed = remindRequestSchema.safeParse(rawBody ?? {});
-    if (!parsed.success) {
-      return NextResponse.json(
-        {
-          ok: false,
-          error: parsed.error.issues[0]?.message || "Invalid request body",
-        },
-        { status: 400 }
-      );
-    }
+    const rawBody = await readBodyText(req);
+    if (rawBody === null) return badRequestResponse("Request body too large");
 
-    const body = parsed.data;
-    const session = getSessionFromRequest(req);
-    const bridgeOk = hasValidBridgeSecret(req, body.secret);
-    if (!session && !bridgeOk) {
-      return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
+    const session = await getSessionFromRequest(req);
+    const authorized =
+      Boolean(session) || hasValidBridgeSecret(req) || hasValidQStashSignature(req, rawBody);
+    if (!authorized) return unauthorizedResponse();
+
+    const parsed = remindRequestSchema.safeParse(parseJsonBody(rawBody) ?? {});
+    if (!parsed.success) {
+      return badRequestResponse(parsed.error.issues[0]?.message || "Invalid request body");
     }
+    const body = parsed.data;
 
     const rl = await checkRateLimit({
       bucket: "remind_post",
@@ -37,12 +53,7 @@ export async function POST(req: NextRequest) {
       limit: 30,
       windowSeconds: 60,
     });
-    if (!rl.allowed) {
-      return NextResponse.json(
-        { ok: false, error: "Rate limit exceeded" },
-        { status: 429, headers: { "Retry-After": String(rl.retryAfterSeconds) } }
-      );
-    }
+    if (!rl.allowed) return rateLimitedResponse(rl);
 
     if (body.reminderId) {
       const result = await fireReminderById(body.reminderId);
@@ -68,12 +79,18 @@ export async function POST(req: NextRequest) {
   }
 }
 
+/** Catch-up sweep for due reminders (owner session or bridge secret). Rate limited: it fires sends. */
 export async function GET(req: NextRequest) {
-  const session = getSessionFromRequest(req);
-  const bridgeOk = hasValidBridgeSecret(req);
-  if (!session && !bridgeOk) {
-    return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
-  }
+  const session = await getSessionFromRequest(req);
+  if (!session && !hasValidBridgeSecret(req)) return unauthorizedResponse();
+
+  const rl = await checkRateLimit({
+    bucket: "remind_get",
+    identifier: session?.email || getClientIp(req),
+    limit: 6,
+    windowSeconds: 60,
+  });
+  if (!rl.allowed) return rateLimitedResponse(rl);
 
   try {
     const firedList = await processDueReminders();

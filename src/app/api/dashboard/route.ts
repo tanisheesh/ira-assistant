@@ -6,6 +6,7 @@ import {
   isAIConfigured,
 } from "@/lib/ai-client";
 import { getAntiBanMetrics } from "@/lib/anti-ban";
+import { rateLimitedResponse, unauthorizedResponse } from "@/lib/api/route-guards";
 import { getSessionFromRequest } from "@/lib/auth";
 import { IRA_CHAT_HISTORY_WINDOW } from "@/lib/ira-chat-merge";
 import { loadContactBook, resolveFormattedPhone, resolveSavedDisplayName } from "@/lib/contacts";
@@ -20,22 +21,45 @@ import {
   loadConnectionSnapshot,
   loadDashboardSnapshot,
 } from "@/lib/store";
-import { dashboardPatchSchema } from "@/lib/validators";
+import { dashboardPatchSchema, dashboardQuerySchema } from "@/lib/validators";
 
 const isNumericLabel = (s?: string) => !s || /^\+?\d{7,}$/.test(s.replace(/[\s\-()]/g, ""));
 
+const OWNER_LOGIN_REQUIRED = "Unauthorized — owner email login required";
+
+/**
+ * Per-owner GET budgets per minute. One open tab polls ~20/min (chat 4s + snapshot 15s) and QR
+ * relinking 30/min, so these leave room for several tabs/devices; the heavy backup export is tight.
+ */
+const GET_LIMITS = {
+  status: { bucket: "dashboard_get_status", limit: 240 },
+  backup: { bucket: "dashboard_get_export", limit: 5 },
+  default: { bucket: "dashboard_get", limit: 240 },
+} as const;
+
 export async function GET(req: NextRequest) {
-  const session = getSessionFromRequest(req);
-  if (!session) {
+  const session = await getSessionFromRequest(req);
+  if (!session) return unauthorizedResponse(OWNER_LOGIN_REQUIRED);
+
+  const query = dashboardQuerySchema.safeParse(Object.fromEntries(req.nextUrl.searchParams));
+  if (!query.success) {
     return NextResponse.json(
-      { ok: false, error: "Unauthorized — owner email login required" },
-      { status: 401 }
+      { ok: false, error: query.error.issues[0]?.message || "Invalid query" },
+      { status: 400 }
     );
   }
+  const limits = GET_LIMITS[query.data.view ?? query.data.export ?? "default"];
+  const rl = await checkRateLimit({
+    bucket: limits.bucket,
+    identifier: session.email,
+    limit: limits.limit,
+    windowSeconds: 60,
+  });
+  if (!rl.allowed) return rateLimitedResponse(rl);
 
   try {
     // Lightweight QR/connection poll: worker status + sync state only (~2 Redis commands).
-    if (req.nextUrl.searchParams.get("view") === "status") {
+    if (query.data.view === "status") {
       const status = await loadConnectionSnapshot();
       return NextResponse.json(
         { ok: true, ...status },
@@ -46,7 +70,7 @@ export async function GET(req: NextRequest) {
     // 5-min cached contact book (avoids re-downloading 376KB from Redis on every poll!)
     await loadContactBook(false);
 
-    if (req.nextUrl.searchParams.get("export") === "backup") {
+    if (query.data.export === "backup") {
       const snapshot = await loadDashboardSnapshot();
       const dateStr = new Date().toISOString().slice(0, 10);
       const backupPayload = {
@@ -70,7 +94,7 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    const chatHistoryId = req.nextUrl.searchParams.get("chatHistory");
+    const chatHistoryId = query.data.chatHistory;
     if (chatHistoryId) {
       const [meta, rawMessages] = await Promise.all([
         getChatMeta(chatHistoryId),
@@ -181,13 +205,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
-  const session = getSessionFromRequest(req);
-  if (!session) {
-    return NextResponse.json(
-      { ok: false, error: "Unauthorized — owner email login required" },
-      { status: 401 }
-    );
-  }
+  const session = await getSessionFromRequest(req);
+  if (!session) return unauthorizedResponse(OWNER_LOGIN_REQUIRED);
 
   const rl = await checkRateLimit({
     bucket: "dashboard_patch",
