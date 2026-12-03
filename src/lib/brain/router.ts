@@ -46,8 +46,8 @@ Respond ONLY in JSON: { "shouldRespond": boolean, "reason": "short string" }`,
         role: "user",
         content: `${wrapUntrustedBlock("untrusted_recent_chat", params.recentTranscript || "(none)")}\n\n${wrapUntrustedBlock(
           "untrusted_owner_message",
-          `${params.messageText}${params.quotedText ? `\n(Quoting: "${params.quotedText}")` : ""}`
-        )}`,
+          params.messageText
+        )}${params.quotedText ? `\n\n${wrapUntrustedBlock("untrusted_quoted_message", params.quotedText)}` : ""}`,
       },
     ],
   });

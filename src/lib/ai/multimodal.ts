@@ -81,7 +81,8 @@ export async function analyzeImageWithVision(params: {
   systemPrompt: string;
   userPrompt: string;
 }): Promise<{ text: string; modelUsed: string } | null> {
-  if (isOpenRouterAvailable()) {
+  const openRouterTimeoutMs = getAiRequestTimeoutMs(20_000);
+  if (isOpenRouterAvailable() && openRouterTimeoutMs !== null) {
     const allowed = await reservePaidCallSlot();
     if (allowed) {
       const apiKey = process.env.OPENROUTER_API_KEY!.trim();
@@ -115,7 +116,7 @@ export async function analyzeImageWithVision(params: {
               },
             ],
           }),
-          signal: AbortSignal.timeout(getAiRequestTimeoutMs(20_000) ?? 1),
+          signal: AbortSignal.timeout(openRouterTimeoutMs),
         });
         if (res.ok) {
           const data = (await res.json()) as {
@@ -131,58 +132,57 @@ export async function analyzeImageWithVision(params: {
   }
 
   if (isGeminiAvailable() && Date.now() >= visionGeminiCooldownUntil) {
-    const allowed = await reservePaidCallSlot();
-    if (allowed) {
-      const apiKey = process.env.GEMINI_API_KEY!.trim();
-      for (const model of getGeminiVisionModels()) {
-        const timeoutMs = getAiRequestTimeoutMs(18_000);
-        if (timeoutMs === null) break;
-        try {
-          const res = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
-            {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-                "X-goog-api-key": apiKey,
-              },
-              body: JSON.stringify({
-                systemInstruction: { parts: [{ text: params.systemPrompt }] },
-                contents: [
-                  {
-                    role: "user",
-                    parts: [
-                      { text: params.userPrompt },
-                      {
-                        inlineData: {
-                          mimeType: params.mimeType,
-                          data: params.imageBase64,
-                        },
+    const apiKey = process.env.GEMINI_API_KEY!.trim();
+    for (const model of getGeminiVisionModels()) {
+      const timeoutMs = getAiRequestTimeoutMs(18_000);
+      if (timeoutMs === null) break;
+      // One paid slot per billed attempt (each fallback model is a separate request).
+      if (!(await reservePaidCallSlot())) break;
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "X-goog-api-key": apiKey,
+            },
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: params.systemPrompt }] },
+              contents: [
+                {
+                  role: "user",
+                  parts: [
+                    { text: params.userPrompt },
+                    {
+                      inlineData: {
+                        mimeType: params.mimeType,
+                        data: params.imageBase64,
                       },
-                    ],
-                  },
-                ],
-                generationConfig: { temperature: 0.4, maxOutputTokens: 500 },
-              }),
-              signal: AbortSignal.timeout(timeoutMs),
-            }
-          );
-          if (res.status === 402 || res.status === 403) {
-            visionGeminiCooldownUntil = Date.now() + PROVIDER_COOLDOWN_MS;
-            break;
+                    },
+                  ],
+                },
+              ],
+              generationConfig: { temperature: 0.4, maxOutputTokens: 500 },
+            }),
+            signal: AbortSignal.timeout(timeoutMs),
           }
-          if (!res.ok) continue;
-          const payload = (await res.json()) as {
-            candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-          };
-          const text = payload.candidates?.[0]?.content?.parts
-            ?.map((p) => p.text || "")
-            .join("")
-            .trim();
-          if (text) return { text, modelUsed: model };
-        } catch (err) {
-          logger.warn("IraVision", "Gemini vision failed", { model, err: String(err) });
+        );
+        if (res.status === 402 || res.status === 403) {
+          visionGeminiCooldownUntil = Date.now() + PROVIDER_COOLDOWN_MS;
+          break;
         }
+        if (!res.ok) continue;
+        const payload = (await res.json()) as {
+          candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        };
+        const text = payload.candidates?.[0]?.content?.parts
+          ?.map((p) => p.text || "")
+          .join("")
+          .trim();
+        if (text) return { text, modelUsed: model };
+      } catch (err) {
+        logger.warn("IraVision", "Gemini vision failed", { model, err: String(err) });
       }
     }
   }
@@ -197,6 +197,8 @@ export async function analyzeImageWithVision(params: {
       "meta-llama/llama-4-scout-17b-16e-instruct",
       "meta-llama/llama-4-maverick-17b-128e-instruct",
     ]) {
+      const timeoutMs = getAiRequestTimeoutMs(18_000);
+      if (timeoutMs === null) break;
       try {
         const res = await fetch(`${baseUrl}/chat/completions`, {
           method: "POST",
@@ -224,7 +226,7 @@ export async function analyzeImageWithVision(params: {
               },
             ],
           }),
-          signal: AbortSignal.timeout(getAiRequestTimeoutMs(18_000) ?? 1),
+          signal: AbortSignal.timeout(timeoutMs),
         });
         if (!res.ok) continue;
         const data = (await res.json()) as {
