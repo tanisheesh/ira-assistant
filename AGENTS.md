@@ -6,14 +6,14 @@ Follow these rules strictly on every file you create or modify in **Ira** (`ira-
 
 ## 1. File Organization & Architecture
 
-- **File naming:** ALWAYS use `kebab-case` (`ira-brain.ts`, `use-dashboard.ts`, `chats-store.ts`), except Next.js framework-required files (`page.tsx`, `layout.tsx`, `route.ts`, `not-found.tsx`, `error.tsx`, `robots.ts`, `sitemap.ts`).
+- **File naming:** ALWAYS use `kebab-case` (`chat-history-store.ts`, `use-dashboard.ts`, `deaf-guard.ts`), except Next.js framework-required files (`page.tsx`, `layout.tsx`, `route.ts`, `not-found.tsx`, `error.tsx`, `robots.ts`, `sitemap.ts`).
 - **File size limit:** Keep files focused and **under 300 lines**. When approaching 300 lines, split into cohesive modules (`src/components/ui/`, `src/components/features/`, `src/hooks/`, `src/lib/`, `src/worker/`).
 - **Layered separation:**
-  - `src/components/ui/` — pure, domain-agnostic UI primitives (`ActionDialog`, `DashboardSkeleton`, `EmptyState`, `ErrorBanner`, `SiteFooter`, `ToastBanner`). No domain business logic inside `ui/`.
+  - `src/components/ui/` — pure, domain-agnostic UI primitives (`ActionDialog`, `DashboardSkeleton`, `TabSkeleton`, `EmptyState`, `ErrorBanner`, `SidebarCredits`, `SiteFooter`, `ToastBanner`). No domain business logic inside `ui/`.
   - `src/components/features/` — domain UI composed from `ui/` primitives.
-  - `src/hooks/` — reusable client hooks (`use-dashboard.ts`).
+  - `src/hooks/` — reusable client hooks (`use-dashboard.ts`, `use-dashboard-actions.ts`, `use-chat-drawer.ts`, `use-ira-chat.ts`, `use-login.ts`, `use-push-subscription.ts`, `use-system-health.ts`). Components never call `fetch` directly.
   - `src/lib/` — pure business logic, Zod schemas, Redis stores, split-brain AI clients, GitHub PR automation, scheduler, and anti-ban controls.
-  - `src/worker/` — standalone Baileys WhatsApp runtime, HTTP bridge, media extractor, and group sync.
+  - `src/worker/` — standalone Baileys WhatsApp runtime (ESM, Node ≥20): `worker-runner` / `connection-handler` / `reconnect`, receive pipeline (`live-message`, `live-reader`, `message-extractor`, `media-handler`), `send-dispatcher`, deaf-socket watchdog (`receive-monitor`, `deaf-ladder`, `deaf-guard`), `zero-trace-listeners`, `history-listener`, `group-sync`, `http-bridge` + `bridge-handlers`, and `shutdown`.
   - `src/app/` — thin Next.js App Router pages and API route handlers: validate input → call `src/lib/` → return response.
 - **Reusability (Rule of Two):** Extract any repeated UI pattern, helper, or fetch logic used 2+ times into a shared primitive/module.
 - **App Router only:** Never add routes under `pages/`. Always use `src/app/`.
@@ -36,8 +36,9 @@ Follow these rules strictly on every file you create or modify in **Ira** (`ira-
 
 - **Strict owner-only execution:** Ira ONLY triggers on messages where `fromMe === true`. Never relax this gate or allow third parties to invoke tools.
 - **Mandatory signature footer:** Every outgoing WhatsApp reply must end with `> Message from Ira, Tanish's Assistant` via `appendAssistantSignature()`.
-- **Anti-ban invariants:** Never change `getAuthenticBrowserTuple()` away from `["Ubuntu", "Chrome", "22.04.4"]`, never enable `markOnlineOnConnect: true`, and never re-enable `syncFullHistory: true` on routine reconnects.
-- **Zero-Trace privacy sync:** Every delete/revoke/clear/delete-chat handler must purge both RAM caches (`chatHistoryRam`, `chatsMetaRam`, `liveFeedRam`) and Redis across linked `@lid` + `@s.whatsapp.net` aliases.
+- **Anti-ban invariants:** Never change `getAuthenticBrowserTuple()` away from `["Ubuntu", "Chrome", "22.04.4"]`, never enable `markOnlineOnConnect: true`, and never re-enable `syncFullHistory: true` on routine reconnects. Keep accepting non-FULL history notifications (`shouldSyncHistoryMessage`): Baileys 7 needs them for LID ↔ phone-number session mappings.
+- **Signal session safety (ADR-07):** The Redis auth store is strict: a Redis error throws, it never reads as "missing" and never overwrites creds or keys. Values stay encrypted at rest (`enc:v1:`, `WA_AUTH_ENC_KEY`). Never add automatic Signal session eviction; repair is manual via the authenticated worker `POST /heal-session`.
+- **Zero-Trace privacy sync:** Every delete/revoke/clear/delete-chat handler must purge Redis chat history, chat meta and live feed through the CAS store (`purgeChatFromStore`) across linked `@lid` + `@s.whatsapp.net` aliases and write the per-chat tombstone (`ira:chat:tomb:*`, 15 min) so no process can re-insert purged messages. Never add an in-process RAM cache as a read source.
 - **WhatsApp formatting & persona:** Use WhatsApp Markdown (`*bold*`, `_italic_`, `~strike~`, `` `code` ``, `• ` bullets) — never `**bold**` or `##` headings. Use Latin script only (English or Roman Hinglish, never Devanagari) and feminine 1st-person Hindi verbs without misgendering 2nd/3rd-person male verbs.
 
 ---
@@ -46,8 +47,8 @@ Follow these rules strictly on every file you create or modify in **Ira** (`ira-
 
 - **Banned clichés:** No generic purple/indigo/pink linear gradients, neon glow shadows, rainbow badge walls, cookie-cutter 3-column feature grids, emoji-prefixed headings, hype copy, hardcoded fake stats, or `window.alert()` / `window.confirm()`.
 - **Design discipline:** Dark-only obsidian palette (`#09090B` canvas, `#141417` cards, `#E8925A` warm copper accent, `1px` subtle borders), consistent `lucide-react` icons, `tabular-nums` on telemetry counters, and single native page scroll.
-- **Mandatory 4 states:** Every async view must handle **Loading** (`DashboardSkeleton`), **Empty** (`EmptyState`), **Error** (`ErrorBanner`), and **Populated**.
-- **Hosted shell & SEO:** Keep `<SiteFooter />` (`© <currentYear> | Tanish Poddar — crafted with ❤`, live `/api/health` status, `API Docs`, `Privacy`, `Terms`, `♥ Sponsor`, `Buy Me a Coffee`), real HTTP `404` (`src/app/not-found.tsx`), `src/app/error.tsx`, `/privacy`, `/terms`, `robots.ts` (allowing Googlebot + AI crawlers), `sitemap.ts`, `/llms.txt`, `/indexnow-key.txt`, and grounded JSON-LD without fake ratings.
+- **Mandatory 4 states:** Every async view must handle **Loading** (`DashboardSkeleton` / `TabSkeleton`), **Empty** (`EmptyState`, with a next action where one exists), **Error** (`ErrorBanner` or an error `ToastBanner` with Retry), and **Populated**. Never render placeholder numbers or names for missing data: show `—` or the real configured value.
+- **Hosted shell & SEO:** Keep `<SiteFooter />` on public pages (the private dashboard shows the same credits and live status in `<SidebarCredits />`) (`© <currentYear> | Tanish Poddar — crafted with ❤`, live `/api/health` status, `API Docs`, `Privacy`, `Terms`, `♥ Sponsor`, `Buy Me a Coffee`), real HTTP `404` (`src/app/not-found.tsx`), `src/app/error.tsx`, `/privacy`, `/terms`, `robots.ts` (allowing Googlebot + AI crawlers), `sitemap.ts`, `/llms.txt`, `/indexnow-key.txt`, and grounded JSON-LD without fake ratings.
 - **Accessibility & responsiveness:** Semantic HTML, visible `focus-visible` rings, WCAG 2.1 AA contrast, zero horizontal overflow at `375px` and `1280px`.
 
 ---
@@ -55,6 +56,7 @@ Follow these rules strictly on every file you create or modify in **Ira** (`ira-
 ## 5. Security & Service Contract Rules
 
 - **Boundary validation:** Validate every API body, query, webhook, and worker bridge payload with Zod (`src/lib/validators.ts`, `src/worker/http-bridge.ts`) before touching Redis or business logic.
+- **Webhooks & SSRF:** Verify QStash callbacks by their `Upstash-Signature` (HMAC-SHA256 over the raw body, current + next signing keys) and accept the bridge secret only in headers, never in a body. Outbound URLs must be HTTPS on an allowlisted host (browser push services, `api.github.com` pagination); block private, loopback and link-local targets.
 - **Fail-closed auth:** Require an authenticated owner session cookie (`ira_session`) or constant-time verified `BRIDGE_SECRET` (`crypto.timingSafeEqual`) on every private API and worker route. Never weaken fail-closed production guards.
 - **Health & OpenAPI docs:** Keep `GET /api/health` returning `200`/`503` with `Cache-Control: no-store` and keep `src/app/api/openapi.json/route.ts` synced whenever routes change.
 - **Secrets isolation:** Never expose server keys via `NEXT_PUBLIC_`. Never commit `.env*` files; document new vars in `.env.example` with empty values. Never log tokens, cookies, OTP codes, or full credentials.
@@ -103,7 +105,7 @@ coderabbit review --agent --uncommitted
 <h3>Tanish Poddar</h3>
 
 <a href="https://tanisheesh.in"><img src="https://img.shields.io/badge/Website-tanisheesh.in-111111?style=flat-square&logo=googlechrome&logoColor=white" alt="Website"></a>
-<a href="https://linkedin.com/in/tanisheesh"><img src="https://img.shields.io/badge/LinkedIn-tanisheesh-0A66C2?style=flat-square&logo=linkedin&logoColor=white" alt="LinkedIn"></a>
+<a href="https://linkedin.com/in/tanisheesh"><img src="https://img.shields.io/badge/LinkedIn-tanisheesh-0A66C2?style=flat-square" alt="LinkedIn"></a>
 <a href="https://github.com/tanisheesh"><img src="https://img.shields.io/badge/GitHub-tanisheesh-181717?style=flat-square&logo=github&logoColor=white" alt="GitHub"></a>
 <a href="mailto:hi@tanisheesh.in"><img src="https://img.shields.io/badge/Email-hi%40tanisheesh.in-EA4335?style=flat-square&logo=gmail&logoColor=white" alt="Email"></a>
 

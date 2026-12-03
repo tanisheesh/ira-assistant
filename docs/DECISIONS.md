@@ -50,7 +50,7 @@
 
 | Option | Coverage | Runtime Overhead | Maintenance | Verdict |
 |---|---|---|---|---|
-| **Baileys delete/revoke/chat-delete listeners + silent logger `clearChatAction` hook + alias-expanded RAM/Redis purge** | All 4 WhatsApp delete/clear flows | Negligible (event-driven) | Low | ✅ **Chosen** |
+| **Baileys delete/revoke/chat-delete listeners + silent logger `clearChatAction` hook + alias-expanded, tombstoned Redis purge** | All 4 WhatsApp delete/clear flows | Negligible (event-driven) | Low | ✅ **Chosen** |
 | Periodic manual purge button only | Manual only | None | Low | ❌ Rejected |
 | Patching `node_modules/@whiskeysockets/baileys` via `patch-package` | All 4 flows | Negligible | High (breaks on upgrades) | ❌ Rejected |
 
@@ -165,7 +165,7 @@
 <h3>Tanish Poddar</h3>
 
 <a href="https://tanisheesh.in"><img src="https://img.shields.io/badge/Website-tanisheesh.in-111111?style=flat-square&logo=googlechrome&logoColor=white" alt="Website"></a>
-<a href="https://linkedin.com/in/tanisheesh"><img src="https://img.shields.io/badge/LinkedIn-tanisheesh-0A66C2?style=flat-square&logo=linkedin&logoColor=white" alt="LinkedIn"></a>
+<a href="https://linkedin.com/in/tanisheesh"><img src="https://img.shields.io/badge/LinkedIn-tanisheesh-0A66C2?style=flat-square" alt="LinkedIn"></a>
 <a href="https://github.com/tanisheesh"><img src="https://img.shields.io/badge/GitHub-tanisheesh-181717?style=flat-square&logo=github&logoColor=white" alt="GitHub"></a>
 <a href="mailto:hi@tanisheesh.in"><img src="https://img.shields.io/badge/Email-hi%40tanisheesh.in-EA4335?style=flat-square&logo=gmail&logoColor=white" alt="Email"></a>
 

@@ -66,7 +66,7 @@ GitHub features read only `GITHUB_ORG` repos and work only in the team chat (`TE
 
 ## 4. Zero-Trace Privacy Sync
 
-Deleting data on WhatsApp automatically scrubs Ira's RAM caches and Upstash Redis across linked `@lid` and `@s.whatsapp.net` aliases:
+Deleting data on WhatsApp automatically scrubs Ira's Upstash Redis store (chat history, chat meta, live feed) across linked `@lid` and `@s.whatsapp.net` aliases:
 
 | WhatsApp Action | What Ira Purges Automatically |
 |---|---|
@@ -106,7 +106,7 @@ curl -X POST https://ira.tanisheesh.in/api/webhook \
 <h3>Tanish Poddar</h3>
 
 <a href="https://tanisheesh.in"><img src="https://img.shields.io/badge/Website-tanisheesh.in-111111?style=flat-square&logo=googlechrome&logoColor=white" alt="Website"></a>
-<a href="https://linkedin.com/in/tanisheesh"><img src="https://img.shields.io/badge/LinkedIn-tanisheesh-0A66C2?style=flat-square&logo=linkedin&logoColor=white" alt="LinkedIn"></a>
+<a href="https://linkedin.com/in/tanisheesh"><img src="https://img.shields.io/badge/LinkedIn-tanisheesh-0A66C2?style=flat-square" alt="LinkedIn"></a>
 <a href="https://github.com/tanisheesh"><img src="https://img.shields.io/badge/GitHub-tanisheesh-181717?style=flat-square&logo=github&logoColor=white" alt="GitHub"></a>
 <a href="mailto:hi@tanisheesh.in"><img src="https://img.shields.io/badge/Email-hi%40tanisheesh.in-EA4335?style=flat-square&logo=gmail&logoColor=white" alt="Email"></a>
 

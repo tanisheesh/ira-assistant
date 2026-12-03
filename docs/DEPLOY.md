@@ -71,7 +71,7 @@ Or run `bash scripts/setup-vps.sh` on an Ubuntu VM (`ecosystem.config.cjs` confi
 ## 4. State Backups & Zero-Downtime Handoffs
 
 - **JSON Backup Export:** Authenticated owner can download a full snapshot anytime via `Settings → Export JSON Backup` (`GET /api/dashboard?export=backup`).
-- **Zero-Downtime Worker Deploy Handoff:** On `SIGTERM`, the old Render container closes the Baileys socket (`activeSocket.end()`), waits `600ms` for in-flight Signal key writes to settle in Redis, flushes dirty chat histories and contacts, and releases `ira:worker:lock:v2`. The standby container acquires the lock within `<= 5s` with zero QR rescan and zero `Bad MAC` ratchet corruption.
+- **Zero-Downtime Worker Deploy Handoff:** On `SIGTERM`, the old Render container closes the Baileys socket (`activeSocket.end()`), waits `350ms`, awaits `flushAuthWrites()` so in-flight Signal key writes land in Redis, flushes the chat outbox and contacts, and releases `ira:worker:lock:v2`. The standby container acquires the lock within `<= 5s` with zero QR rescan and zero `Bad MAC` ratchet corruption.
 
 ---
 
@@ -154,7 +154,7 @@ BASE_URL=https://ira.tanisheesh.in pnpm test:e2e
 <h3>Tanish Poddar</h3>
 
 <a href="https://tanisheesh.in"><img src="https://img.shields.io/badge/Website-tanisheesh.in-111111?style=flat-square&logo=googlechrome&logoColor=white" alt="Website"></a>
-<a href="https://linkedin.com/in/tanisheesh"><img src="https://img.shields.io/badge/LinkedIn-tanisheesh-0A66C2?style=flat-square&logo=linkedin&logoColor=white" alt="LinkedIn"></a>
+<a href="https://linkedin.com/in/tanisheesh"><img src="https://img.shields.io/badge/LinkedIn-tanisheesh-0A66C2?style=flat-square" alt="LinkedIn"></a>
 <a href="https://github.com/tanisheesh"><img src="https://img.shields.io/badge/GitHub-tanisheesh-181717?style=flat-square&logo=github&logoColor=white" alt="GitHub"></a>
 <a href="mailto:hi@tanisheesh.in"><img src="https://img.shields.io/badge/Email-hi%40tanisheesh.in-EA4335?style=flat-square&logo=gmail&logoColor=white" alt="Email"></a>
 
