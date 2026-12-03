@@ -11,8 +11,8 @@ interface SetupSessionSectionProps {
   onConnectWhatsApp: () => void;
   onDisconnectWhatsApp: () => void;
   onCancelPairing: () => void;
-  onExportBackup: () => Promise<void>;
-  onLogout: () => Promise<void>;
+  onExportBackup: () => Promise<unknown>;
+  onLogout: () => Promise<unknown>;
 }
 
 /** WhatsApp pairing (QR), backup export and web sign-out. */

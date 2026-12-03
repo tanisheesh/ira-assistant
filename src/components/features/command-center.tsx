@@ -175,7 +175,7 @@ export function CommandCenter({ initialAuthenticated, initialEmail = null }: Com
       </div>
 
       <ActionDialog config={dialogConfig} onClose={() => setDialogConfig(null)} />
-      <ToastBanner message={d.toastMessage} onClose={() => d.setToastMessage(null)} />
+      <ToastBanner toast={d.toast} onClose={d.dismissToast} />
     </div>
   );
 }

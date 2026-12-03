@@ -21,8 +21,9 @@ export function RemindersPanel({ d, allChats, openDialog }: PanelProps) {
       chats={allChats}
       firingId={d.firingId}
       onCreateReminder={async (payload) => {
-        await d.patchDashboard("create_reminder", { payload });
-        d.showToast("Reminder scheduled");
+        const ok = await d.patchDashboard("create_reminder", { payload });
+        if (ok) d.showToast("Reminder scheduled");
+        return ok;
       }}
       onEditReminder={(id, currentTask) =>
         openDialog({

@@ -26,8 +26,8 @@ interface MemoryTabProps {
     category: MemoryCategory;
     key: string;
     content: string;
-  }) => Promise<void>;
-  onDeleteMemory: (id: string) => Promise<void>;
+  }) => Promise<boolean>;
+  onDeleteMemory: (id: string) => Promise<unknown>;
 }
 
 export function MemoryTab({
@@ -64,11 +64,12 @@ export function MemoryTab({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!memKey.trim() || !memContent.trim()) return;
-    await onAddMemory({
+    const saved = await onAddMemory({
       category: memCategory,
       key: memKey.trim(),
       content: memContent.trim(),
     });
+    if (!saved) return;
     setMemKey("");
     setMemContent("");
   };

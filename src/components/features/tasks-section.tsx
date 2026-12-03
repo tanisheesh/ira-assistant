@@ -7,9 +7,10 @@ import { DashboardState } from "@/lib/dashboard-state";
 
 interface TasksSectionProps {
   tasks: DashboardState["tasks"];
-  onCreateTask: (title: string) => Promise<void>;
-  onToggleTask: (id: string) => Promise<void>;
-  onDeleteTask: (id: string) => Promise<void>;
+  /** Resolves false when the task was not saved (the input keeps its text). */
+  onCreateTask: (title: string) => Promise<boolean>;
+  onToggleTask: (id: string) => Promise<unknown>;
+  onDeleteTask: (id: string) => Promise<unknown>;
 }
 
 /** Master task list with quick add, toggle and delete. */
@@ -25,8 +26,7 @@ export function TasksSection({
   const handleTaskSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTaskTitle.trim()) return;
-    await onCreateTask(newTaskTitle.trim());
-    setNewTaskTitle("");
+    if (await onCreateTask(newTaskTitle.trim())) setNewTaskTitle("");
   };
 
   return (

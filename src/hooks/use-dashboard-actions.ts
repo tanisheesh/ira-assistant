@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from "react";
 import { readJsonSafely } from "@/lib/ira-chat-merge";
+import type { ToastTone } from "./use-dashboard";
 
 async function patchJson<T>(type: string, payload?: Record<string, unknown>): Promise<T | null> {
   const res = await fetch("/api/dashboard", {
@@ -16,11 +17,10 @@ async function patchJson<T>(type: string, payload?: Record<string, unknown>): Pr
 export function useDashboardActions(params: {
   fetchDashboard: () => Promise<void>;
   reloadIraChat: () => Promise<void>;
-  showToast: (msg: string) => void;
-  setFetchError: (msg: string | null) => void;
+  showToast: (msg: string, tone?: ToastTone) => void;
   setAwaitingQr: (value: boolean) => void;
 }) {
-  const { fetchDashboard, reloadIraChat, showToast, setFetchError, setAwaitingQr } = params;
+  const { fetchDashboard, reloadIraChat, showToast, setAwaitingQr } = params;
   const [firingId, setFiringId] = useState<string | null>(null);
   const [syncBusy, setSyncBusy] = useState(false);
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
@@ -31,7 +31,7 @@ export function useDashboardActions(params: {
   const [refreshing, setRefreshing] = useState(false);
 
   const reportError = useCallback(
-    (label: string, err: unknown) => showToast(`${label} (${String(err).slice(0, 60)})`),
+    (label: string, err: unknown) => showToast(`${label} (${String(err).slice(0, 60)})`, "error"),
     [showToast]
   );
 
@@ -39,11 +39,13 @@ export function useDashboardActions(params: {
     async (reminderId: string) => {
       setFiringId(reminderId);
       try {
-        await fetch("/api/remind", {
+        const res = await fetch("/api/remind", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ reminderId }),
         });
+        if (res.ok) showToast("Reminder sent");
+        else showToast(`Could not fire reminder (HTTP ${res.status})`, "error");
         await fetchDashboard();
       } catch (err) {
         reportError("Could not fire reminder", err);
@@ -51,7 +53,7 @@ export function useDashboardActions(params: {
         setFiringId(null);
       }
     },
-    [fetchDashboard, reportError]
+    [fetchDashboard, reportError, showToast]
   );
 
   const executeFullHistorySync = useCallback(async () => {
@@ -59,8 +61,15 @@ export function useDashboardActions(params: {
     setAwaitingQr(true);
     setSyncNotice(null);
     try {
-      const json = await patchJson<{ message?: string }>("start_full_history_sync");
-      const notice = json?.message || "Generating fresh WhatsApp QR code...";
+      const json = await patchJson<{ ok?: boolean; message?: string; error?: string }>(
+        "start_full_history_sync"
+      );
+      if (!json?.ok) {
+        setAwaitingQr(false);
+        showToast(json?.error || "Could not start WhatsApp pairing.", "error");
+        return;
+      }
+      const notice = json.message || "Generating fresh WhatsApp QR code...";
       setSyncNotice(notice);
       showToast(notice);
       await fetchDashboard();
@@ -80,11 +89,8 @@ export function useDashboardActions(params: {
       const json = await patchJson<{ ok?: boolean; message?: string; error?: string }>(
         "disconnect_whatsapp"
       );
-      showToast(
-        json?.ok
-          ? json.message || "WhatsApp disconnected"
-          : json?.error || "Could not disconnect WhatsApp"
-      );
+      if (json?.ok) showToast(json.message || "WhatsApp disconnected");
+      else showToast(json?.error || "Could not disconnect WhatsApp", "error");
       await fetchDashboard();
     } catch (err) {
       reportError("Could not reach WhatsApp worker", err);
@@ -120,11 +126,13 @@ export function useDashboardActions(params: {
           memoriesSaved?: number;
           error?: string;
         }>("import_chat_txt", { chatName, rawText, isGroup: true });
-        setSyncNotice(
-          json?.ok
-            ? `Imported ${json.messagesParsed ?? 0} messages from "${chatName}" and extracted ${json.memoriesSaved ?? 0} memories.`
-            : json?.error || "Import failed."
-        );
+        if (json?.ok) {
+          setSyncNotice(
+            `Imported ${json.messagesParsed ?? 0} messages from "${chatName}" and extracted ${json.memoriesSaved ?? 0} memories.`
+          );
+        } else {
+          showToast(json?.error || "Import failed.", "error");
+        }
         await fetchDashboard();
       } catch (err) {
         reportError("Chat import failed", err);
@@ -132,7 +140,7 @@ export function useDashboardActions(params: {
         setTxtUploading(false);
       }
     },
-    [fetchDashboard, reportError]
+    [fetchDashboard, reportError, showToast]
   );
 
   const handleSyncContacts = useCallback(async () => {
@@ -146,11 +154,13 @@ export function useDashboardActions(params: {
         chatsHealed?: number;
         error?: string;
       }>("sync_contacts");
-      const notice = json?.ok
-        ? `Synced ${json.savedPhonebookNames ?? 0} saved contacts · healed ${json.chatsHealed ?? 0} chats.`
-        : json?.error || "Contact sync failed.";
-      setContactsNotice(notice);
-      showToast(notice);
+      if (json?.ok) {
+        const notice = `Synced ${json.savedPhonebookNames ?? 0} saved contacts · healed ${json.chatsHealed ?? 0} chats.`;
+        setContactsNotice(notice);
+        showToast(notice);
+      } else {
+        showToast(json?.error || "Contact sync failed.", "error");
+      }
       await fetchDashboard();
     } catch (err) {
       reportError("Contact sync failed", err);
@@ -173,6 +183,8 @@ export function useDashboardActions(params: {
         setSyncNotice(
           `Compacted memories: removed ${json.removed} duplicates (${json.before} → ${json.after}).`
         );
+      } else {
+        showToast("Memory compaction failed.", "error");
       }
       await fetchDashboard();
     } catch (err) {
@@ -180,13 +192,13 @@ export function useDashboardActions(params: {
     } finally {
       setCompacting(false);
     }
-  }, [compacting, fetchDashboard, reportError]);
+  }, [compacting, fetchDashboard, reportError, showToast]);
 
   const handleExportBackup = useCallback(async () => {
     try {
       const res = await fetch("/api/dashboard?export=backup", { cache: "no-store" });
       if (!res.ok) {
-        setFetchError("Could not export backup.");
+        showToast(`Could not export backup (HTTP ${res.status})`, "error");
         return;
       }
       const blob = await res.blob();
@@ -200,9 +212,9 @@ export function useDashboardActions(params: {
       URL.revokeObjectURL(url);
       showToast("Backup exported");
     } catch (err) {
-      setFetchError(`Backup export failed (${String(err).slice(0, 60)}).`);
+      reportError("Backup export failed", err);
     }
-  }, [setFetchError, showToast]);
+  }, [reportError, showToast]);
 
   return {
     firingId,

@@ -21,14 +21,14 @@ interface RemindersTabProps {
     recurrence: RecurrenceRule;
     chatId?: string;
     chatName?: string;
-  }) => Promise<void>;
+  }) => Promise<boolean>;
   onEditReminder: (id: string, currentTask: string) => void;
-  onFireReminder: (id: string) => Promise<void>;
-  onCancelReminder: (id: string) => Promise<void>;
-  onCreateTask: (title: string) => Promise<void>;
-  onToggleTask: (id: string) => Promise<void>;
-  onDeleteTask: (id: string) => Promise<void>;
-  onSettleExpense: (id: string) => Promise<void>;
+  onFireReminder: (id: string) => Promise<unknown>;
+  onCancelReminder: (id: string) => Promise<unknown>;
+  onCreateTask: (title: string) => Promise<boolean>;
+  onToggleTask: (id: string) => Promise<unknown>;
+  onDeleteTask: (id: string) => Promise<unknown>;
+  onSettleExpense: (id: string) => Promise<unknown>;
 }
 
 export function RemindersTab({

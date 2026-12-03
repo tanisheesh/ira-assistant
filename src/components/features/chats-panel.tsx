@@ -55,7 +55,10 @@ export function ChatsPanel({ d, allChats, openDialog }: PanelProps) {
           confirmLabel: "Wipe Trace",
           danger: true,
           onConfirm: async () => {
-            await d.patchDashboard("purge_chat", { payload: { chatId, mode: "delete" } });
+            const ok = await d.patchDashboard("purge_chat", {
+              payload: { chatId, mode: "delete" },
+            });
+            if (!ok) return;
             d.setDrawerChatId(null);
             d.showToast(`Wiped all trace for ${chatName}`);
           },

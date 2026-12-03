@@ -15,20 +15,20 @@ interface SetupTabProps {
   voiceDraft: string;
   voiceDirty: boolean;
   onChangeVoiceDraft: (val: string) => void;
-  onSaveVoice: () => Promise<void>;
-  onReanalyzeStyle: () => Promise<void>;
-  onTrainSamples: (samplesText: string) => Promise<void>;
-  onUpdateDefaultTone: (tone: string) => Promise<void>;
-  onTogglePause: () => Promise<void>;
-  onToggleFocus: () => Promise<void>;
-  onToggleMorningBrief: () => Promise<void>;
-  onUpdateMorningBriefTime: (hour: number, minute: number) => Promise<void>;
+  onSaveVoice: () => Promise<unknown>;
+  onReanalyzeStyle: () => Promise<unknown>;
+  onTrainSamples: (samplesText: string) => Promise<boolean>;
+  onUpdateDefaultTone: (tone: string) => Promise<unknown>;
+  onTogglePause: () => Promise<unknown>;
+  onToggleFocus: () => Promise<unknown>;
+  onToggleMorningBrief: () => Promise<unknown>;
+  onUpdateMorningBriefTime: (hour: number, minute: number) => Promise<unknown>;
   onConnectWhatsApp: () => void;
   onDisconnectWhatsApp: () => void;
   onCancelPairing: () => void;
-  onExportBackup: () => Promise<void>;
+  onExportBackup: () => Promise<unknown>;
   onNotify: (msg: string) => void;
-  onLogout: () => Promise<void>;
+  onLogout: () => Promise<unknown>;
 }
 
 export function SetupTab({

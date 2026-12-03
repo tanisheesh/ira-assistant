@@ -13,7 +13,7 @@ interface IraChatTabProps {
   thinking: boolean;
   isConnected: boolean;
   modelName?: string;
-  onSendMessage: (prompt: string) => Promise<void>;
+  onSendMessage: (prompt: string) => Promise<unknown>;
   onRetryMessage: (messageId: string) => void;
   onReload: () => void;
   onClearChat: () => void;

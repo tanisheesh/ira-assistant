@@ -9,10 +9,10 @@ import { PushNotificationsCard } from "./push-notifications-card";
 interface SetupControlsSectionProps {
   data: DashboardState | null;
   isPaused: boolean;
-  onTogglePause: () => Promise<void>;
-  onToggleFocus: () => Promise<void>;
-  onToggleMorningBrief: () => Promise<void>;
-  onUpdateMorningBriefTime: (hour: number, minute: number) => Promise<void>;
+  onTogglePause: () => Promise<unknown>;
+  onToggleFocus: () => Promise<unknown>;
+  onToggleMorningBrief: () => Promise<unknown>;
+  onUpdateMorningBriefTime: (hour: number, minute: number) => Promise<unknown>;
   onNotify: (msg: string) => void;
 }
 

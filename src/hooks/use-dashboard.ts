@@ -9,6 +9,17 @@ import { useIraChat } from "./use-ira-chat";
 import { WEB_CONSOLE_CHAT_ID } from "@/lib/web-console";
 
 export type { DrawerMessage } from "./use-chat-drawer";
+
+export type ToastTone = "success" | "error";
+
+export interface ToastState {
+  message: string;
+  tone: ToastTone;
+  /** Re-runs the action that failed (error toasts only). */
+  retry?: () => void;
+}
+
+type PatchExtra = { id?: string; payload?: Record<string, unknown> };
 export type { IraChatMessage } from "./use-ira-chat";
 
 /** Full snapshot poll (~16 Redis commands) — kept slow to respect the Upstash budget. */
@@ -30,17 +41,22 @@ export function useDashboard(initial?: {
   const [voiceDraft, setVoiceDraft] = useState("");
   const [voiceDirty, setVoiceDirty] = useState(false);
   const [awaitingQr, setAwaitingQr] = useState(false);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastState | null>(null);
 
-  const showToast = useCallback((msg: string) => {
-    setToastMessage(msg);
-  }, []);
+  const showToast = useCallback(
+    (message: string, tone: ToastTone = "success", retry?: () => void) => {
+      setToast({ message, tone, retry });
+    },
+    []
+  );
+  const showError = useCallback((message: string) => showToast(message, "error"), [showToast]);
+  const dismissToast = useCallback(() => setToast(null), []);
 
   useEffect(() => {
-    if (!toastMessage) return;
-    const t = setTimeout(() => setToastMessage(null), 3200);
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), toast.tone === "error" ? 8000 : 3200);
     return () => clearTimeout(t);
-  }, [toastMessage]);
+  }, [toast]);
 
   const fetchDashboard = useCallback(async () => {
     try {
@@ -131,8 +147,10 @@ export function useDashboard(initial?: {
     };
   }, [authenticated, fetchConnectionStatus, fetchDashboard, isFastQrPolling]);
 
+  /** Runs one dashboard action; on failure shows an error toast whose Retry re-runs it. */
   const patchDashboard = useCallback(
-    async (type: string, extra: { id?: string; payload?: Record<string, unknown> } = {}) => {
+    async function patch(type: string, extra: PatchExtra = {}): Promise<boolean> {
+      const retry = () => void patch(type, extra);
       try {
         const res = await fetch("/api/dashboard", {
           method: "PATCH",
@@ -140,15 +158,18 @@ export function useDashboard(initial?: {
           body: JSON.stringify({ type, ...extra }),
         });
         if (!res.ok) {
-          setFetchError("Action failed. Please retry.");
-          return;
+          const body = await readJsonSafely<{ error?: string }>(res);
+          showToast(body?.error || `Action failed (HTTP ${res.status}).`, "error", retry);
+          return false;
         }
         await fetchDashboard();
+        return true;
       } catch (err) {
-        setFetchError(`Network error while updating dashboard (${String(err).slice(0, 60)}).`);
+        showToast(`Network error: ${String(err).slice(0, 60)}`, "error", retry);
+        return false;
       }
     },
-    [fetchDashboard]
+    [fetchDashboard, showToast]
   );
 
   const handleLogout = useCallback(async () => {
@@ -160,26 +181,26 @@ export function useDashboard(initial?: {
 
   const iraChat = useIraChat({
     active: authenticated && initial?.activeSection === "ira",
-    ownerName: data?.config?.ownerName || "Tanish",
-    onError: showToast,
+    ownerName: data?.config?.ownerName ?? "You",
+    onError: showError,
   });
   const { reset: resetIraChat, reload: reloadIraChat } = iraChat;
 
   const clearIraChat = useCallback(async () => {
-    await patchDashboard("purge_chat", {
+    const ok = await patchDashboard("purge_chat", {
       payload: { chatId: WEB_CONSOLE_CHAT_ID, mode: "delete" },
     });
+    if (!ok) return;
     resetIraChat();
     void reloadIraChat();
     showToast("Cleared private chat with Ira");
   }, [patchDashboard, reloadIraChat, resetIraChat, showToast]);
 
-  const drawer = useChatDrawer({ patchDashboard, showToast, onError: showToast });
+  const drawer = useChatDrawer({ patchDashboard, showToast, onError: showError });
   const actions = useDashboardActions({
     fetchDashboard,
     reloadIraChat,
     showToast,
-    setFetchError,
     setAwaitingQr,
   });
 
@@ -201,9 +222,10 @@ export function useDashboard(initial?: {
     iraChat,
     clearIraChat,
     awaitingQr,
-    toastMessage,
-    setToastMessage,
+    toast,
+    dismissToast,
     showToast,
+    showError,
     ...actions,
     ...drawer,
   };

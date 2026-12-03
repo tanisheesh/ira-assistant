@@ -15,7 +15,7 @@ export function useChatDrawer(params: {
   patchDashboard: (
     type: string,
     extra?: { id?: string; payload?: Record<string, unknown> }
-  ) => Promise<void>;
+  ) => Promise<boolean>;
   showToast: (msg: string) => void;
   onError: (msg: string) => void;
 }) {
@@ -67,14 +67,14 @@ export function useChatDrawer(params: {
 
   const saveDrawerDossier = useCallback(async () => {
     if (!drawerChatId) return;
-    await patchDashboard("update_dossier", {
+    const ok = await patchDashboard("update_dossier", {
       payload: {
         chatId: drawerChatId,
         historySummary: drawerDossierDraft,
         relationshipHint: drawerRelationshipDraft,
       },
     });
-    showToast("Chat context & dossier saved");
+    if (ok) showToast("Chat context & dossier saved");
   }, [drawerChatId, drawerDossierDraft, drawerRelationshipDraft, patchDashboard, showToast]);
 
   return {

@@ -4,7 +4,7 @@ import { ExpenseRow } from "./expense-row";
 
 interface ExpensesSectionProps {
   expenses: NonNullable<DashboardState["expenses"]>;
-  onSettleExpense: (id: string) => Promise<void>;
+  onSettleExpense: (id: string) => Promise<unknown>;
 }
 
 /** Open group splits tracked from WhatsApp (`ira note 335 split with @Name`). */

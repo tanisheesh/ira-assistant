@@ -22,7 +22,7 @@ interface ChatsTabProps {
   onCloseExpanded: () => void;
   onChangeDossier: (value: string) => void;
   onChangeRelationship: (value: string) => void;
-  onSaveChatContext: () => Promise<void>;
+  onSaveChatContext: () => Promise<unknown>;
   onRenameChat: (chatId: string, currentName: string) => void;
   onSetTone: (chatId: string, tone: string) => void;
   onPurgeChat: (chatId: string, chatName: string) => void;

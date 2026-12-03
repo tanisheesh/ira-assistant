@@ -14,7 +14,7 @@ interface ChatContextEditorProps {
   relationshipDraft: string;
   onChangeDossier: (value: string) => void;
   onChangeRelationship: (value: string) => void;
-  onSave: () => Promise<void>;
+  onSave: () => Promise<unknown>;
   onPurge: (chatId: string, chatName: string) => void;
   onClose: () => void;
 }

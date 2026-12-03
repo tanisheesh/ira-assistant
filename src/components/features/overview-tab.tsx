@@ -14,9 +14,9 @@ interface OverviewTabProps {
   firingId: string | null;
   onOpenChat: (chatId: string) => void;
   onNavigate: (section: NavSection) => void;
-  onFireReminder: (id: string) => Promise<void>;
-  onToggleTask: (id: string) => Promise<void>;
-  onSettleExpense: (id: string) => Promise<void>;
+  onFireReminder: (id: string) => Promise<unknown>;
+  onToggleTask: (id: string) => Promise<unknown>;
+  onSettleExpense: (id: string) => Promise<unknown>;
 }
 
 function getInitials(name: string): string {

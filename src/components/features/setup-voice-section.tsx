@@ -8,10 +8,10 @@ interface SetupVoiceSectionProps {
   voiceDraft: string;
   voiceDirty: boolean;
   onChangeVoiceDraft: (val: string) => void;
-  onSaveVoice: () => Promise<void>;
-  onReanalyzeStyle: () => Promise<void>;
-  onTrainSamples: (samplesText: string) => Promise<void>;
-  onUpdateDefaultTone: (tone: string) => Promise<void>;
+  onSaveVoice: () => Promise<unknown>;
+  onReanalyzeStyle: () => Promise<unknown>;
+  onTrainSamples: (samplesText: string) => Promise<boolean>;
+  onUpdateDefaultTone: (tone: string) => Promise<unknown>;
 }
 
 /** Voice DNA prompt editor, default tone and style-sample training. */
@@ -41,8 +41,7 @@ export function SetupVoiceSection({
     if (!sampleBatch.trim()) return;
     setVoiceBusy(true);
     try {
-      await onTrainSamples(sampleBatch);
-      setSampleBatch("");
+      if (await onTrainSamples(sampleBatch)) setSampleBatch("");
     } finally {
       setVoiceBusy(false);
     }

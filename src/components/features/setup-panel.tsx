@@ -39,30 +39,31 @@ export function SetupPanel({ d, isPaused, openDialog }: PanelProps) {
         d.setVoiceDirty(true);
       }}
       onSaveVoice={async () => {
-        await d.patchDashboard("update_persona", {
+        const ok = await d.patchDashboard("update_persona", {
           payload: { voiceDna: d.voiceDraft },
         });
+        if (!ok) return;
         d.setVoiceDirty(false);
         d.showToast("Voice DNA saved");
       }}
       onReanalyzeStyle={async () => {
-        await d.patchDashboard("reanalyze_style");
-        d.showToast("Voice DNA re-analyzed");
+        if (await d.patchDashboard("reanalyze_style")) d.showToast("Voice DNA re-analyzed");
       }}
       onTrainSamples={async (samplesText) => {
-        await d.patchDashboard("train_style_samples", { payload: { samplesText } });
-        d.showToast("Style samples trained");
+        const ok = await d.patchDashboard("train_style_samples", { payload: { samplesText } });
+        if (ok) d.showToast("Style samples trained");
+        return ok;
       }}
       onUpdateDefaultTone={(defaultTone) =>
         d.patchDashboard("update_persona", { payload: { defaultTone } })
       }
       onTogglePause={async () => {
-        await handleTogglePause();
-        d.showToast(isPaused ? "Ira resumed" : "Ira paused");
+        if (await handleTogglePause()) d.showToast(isPaused ? "Ira resumed" : "Ira paused");
       }}
       onToggleFocus={async () => {
-        await handleToggleFocus();
-        d.showToast(d.data?.focusMode?.active ? "Focus mode off" : "Focus mode ON (2h)");
+        const wasActive = Boolean(d.data?.focusMode?.active);
+        if (await handleToggleFocus())
+          d.showToast(wasActive ? "Focus mode off" : "Focus mode ON (2h)");
       }}
       onToggleMorningBrief={() =>
         d.patchDashboard("update_morning_brief", {
@@ -70,10 +71,8 @@ export function SetupPanel({ d, isPaused, openDialog }: PanelProps) {
         })
       }
       onUpdateMorningBriefTime={async (hour, minute) => {
-        await d.patchDashboard("update_morning_brief", {
-          payload: { hour, minute },
-        });
-        d.showToast("Morning brief schedule updated");
+        const ok = await d.patchDashboard("update_morning_brief", { payload: { hour, minute } });
+        if (ok) d.showToast("Morning brief schedule updated");
       }}
       onConnectWhatsApp={() => void d.executeFullHistorySync()}
       onCancelPairing={() => void d.executeDisconnectWhatsApp()}
