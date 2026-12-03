@@ -1,5 +1,15 @@
 import { isRedisConfigured, redisCommand } from "./store";
 import { AntiBanMetrics } from "./types";
+import { randomBetween, sleep } from "./anti-ban-timing";
+
+export {
+  calculateReadingDelayMs,
+  calculateReminderStaggerMs,
+  calculateTypingDelayMs,
+  randomBetween,
+  sleep,
+} from "./anti-ban-timing";
+export { markMessageProcessed, markMessageSentByIra, wasMessageSentByIra } from "./message-dedupe";
 
 /**
  * 6-Layer Anti-Ban Shield for WhatsApp Personal Accounts
@@ -32,8 +42,6 @@ const sentTimestamps: number[] = [];
 const lastChatSendAt = new Map<string, number>();
 let lockSequence = 0;
 const perChatQueues = new Map<string, { id: number; done: Promise<void> }>();
-const sentMessageIds = new Set<string>();
-const processedMessageIds = new Set<string>();
 
 let cachedRedisHourlyCount = 0;
 let cachedRedisDailyCount = 0;
@@ -120,68 +128,6 @@ export function resetAntiBanCountersForTest() {
  */
 export function getAuthenticBrowserTuple(): [string, string, string] {
   return ["Ubuntu", "Chrome", "22.04.4"];
-}
-
-export function randomBetween(minMs: number, maxMs: number): number {
-  return Math.floor(Math.random() * (maxMs - minMs + 1)) + minMs;
-}
-
-export function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-/**
- * Layer 2a: Realistic reading pause before typing starts (550ms - 1150ms)
- */
-export function calculateReadingDelayMs(): number {
-  return randomBetween(550, 1150);
-}
-
-/**
- * Layer 2b: Proportional typing simulation duration based on reply length (600ms - 2200ms)
- */
-export function calculateTypingDelayMs(text: string): number {
-  const base = Math.min(Math.max(text.length * 16, 700), 2100);
-  const jitter = randomBetween(-120, 220);
-  return Math.max(600, base + jitter);
-}
-
-/**
- * Layer 2c: Stagger delay when multiple scheduled reminders fire at the exact same minute
- */
-export function calculateReminderStaggerMs(index: number): number {
-  if (index <= 0) return 0;
-  return randomBetween(4000, 7500);
-}
-
-/**
- * Layer 4: Loop Deduplication trackers
- */
-export function markMessageSentByIra(messageId?: string | null) {
-  if (!messageId) return;
-  sentMessageIds.add(messageId);
-  if (sentMessageIds.size > 1000) {
-    const first = sentMessageIds.values().next().value;
-    if (first) sentMessageIds.delete(first);
-  }
-}
-
-export function wasMessageSentByIra(messageId?: string | null): boolean {
-  if (!messageId) return false;
-  return sentMessageIds.has(messageId);
-}
-
-export function markMessageProcessed(messageId?: string | null): boolean {
-  if (!messageId) return true;
-  if (processedMessageIds.has(messageId)) {
-    return false;
-  }
-  processedMessageIds.add(messageId);
-  if (processedMessageIds.size > 1500) {
-    const first = processedMessageIds.values().next().value;
-    if (first) processedMessageIds.delete(first);
-  }
-  return true;
 }
 
 function pruneOldTimestamps(now: number) {
