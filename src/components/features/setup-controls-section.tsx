@@ -1,5 +1,6 @@
 "use client";
 
+import type { ToastTone } from "@/hooks/use-dashboard";
 import { useState } from "react";
 import { Clock, Pause, Play } from "lucide-react";
 import { openNativePicker } from "@/lib/native-picker";
@@ -13,7 +14,7 @@ interface SetupControlsSectionProps {
   onToggleFocus: () => Promise<unknown>;
   onToggleMorningBrief: () => Promise<unknown>;
   onUpdateMorningBriefTime: (hour: number, minute: number) => Promise<unknown>;
-  onNotify: (msg: string) => void;
+  onNotify: (msg: string, tone?: ToastTone) => void;
 }
 
 /** Kill switch, focus mode, morning brief schedule and push notifications. */

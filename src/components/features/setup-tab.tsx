@@ -1,5 +1,6 @@
 "use client";
 
+import type { ToastTone } from "@/hooks/use-dashboard";
 import { DashboardState } from "@/lib/dashboard-state";
 import { SetupAntiBanSection } from "./setup-anti-ban-section";
 import { SetupControlsSection } from "./setup-controls-section";
@@ -27,7 +28,7 @@ interface SetupTabProps {
   onDisconnectWhatsApp: () => void;
   onCancelPairing: () => void;
   onExportBackup: () => Promise<unknown>;
-  onNotify: (msg: string) => void;
+  onNotify: (msg: string, tone?: ToastTone) => void;
   onLogout: () => Promise<unknown>;
 }
 

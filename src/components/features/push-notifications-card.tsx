@@ -1,206 +1,16 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
-import { Bell, BellOff, Send } from "lucide-react";
+import { Bell, BellOff, RotateCw, Send } from "lucide-react";
+import type { ToastTone } from "@/hooks/use-dashboard";
+import { usePushSubscription } from "@/hooks/use-push-subscription";
 
 interface PushNotificationsCardProps {
-  onNotify: (message: string) => void;
-}
-
-function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
-  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
-  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
-  const rawData = window.atob(base64);
-  const buffer = new ArrayBuffer(rawData.length);
-  const outputArray = new Uint8Array(buffer);
-  for (let i = 0; i < rawData.length; i++) {
-    outputArray[i] = rawData.charCodeAt(i);
-  }
-  return outputArray;
+  onNotify: (message: string, tone?: ToastTone) => void;
 }
 
 export function PushNotificationsCard({ onNotify }: PushNotificationsCardProps) {
-  const [supported, setSupported] = useState(false);
-  const [configured, setConfigured] = useState(false);
-  const [publicKey, setPublicKey] = useState<string | null>(null);
-  const [subscribed, setSubscribed] = useState(false);
-  const [deviceCount, setDeviceCount] = useState(0);
-  const [permission, setPermission] = useState<NotificationPermission>("default");
-  const [busy, setBusy] = useState(false);
-
-  const syncPushState = useCallback(async () => {
-    const canPush =
-      typeof window !== "undefined" &&
-      "serviceWorker" in navigator &&
-      "PushManager" in window &&
-      "Notification" in window;
-    if (!canPush) {
-      return {
-        supported: false,
-        configured: false,
-        publicKey: null as string | null,
-        subscribed: false,
-        deviceCount: 0,
-        permission: "default" as NotificationPermission,
-      };
-    }
-
-    try {
-      const reg = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
-      const existingSub = await reg.pushManager.getSubscription();
-      const res = await fetch("/api/push", { cache: "no-store" });
-      let nextConfigured = false;
-      let nextPublicKey: string | null = null;
-      let nextCount = 0;
-
-      if (res.ok) {
-        const json = (await res.json()) as {
-          configured?: boolean;
-          publicKey?: string | null;
-          subscriptionCount?: number;
-        };
-        nextConfigured = Boolean(json.configured);
-        nextPublicKey = json.publicKey || null;
-        nextCount = json.subscriptionCount || 0;
-      }
-
-      return {
-        supported: true,
-        configured: nextConfigured,
-        publicKey: nextPublicKey,
-        subscribed: Boolean(existingSub),
-        deviceCount: nextCount,
-        permission: Notification.permission,
-      };
-    } catch {
-      return {
-        supported: true,
-        configured: false,
-        publicKey: null as string | null,
-        subscribed: false,
-        deviceCount: 0,
-        permission: Notification.permission,
-      };
-    }
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    const init = async () => {
-      const state = await syncPushState();
-      if (!active) return;
-      setSupported(state.supported);
-      setConfigured(state.configured);
-      setPublicKey(state.publicKey);
-      setSubscribed(state.subscribed);
-      setDeviceCount(state.deviceCount);
-      setPermission(state.permission);
-    };
-    void init();
-    return () => {
-      active = false;
-    };
-  }, [syncPushState]);
-
-  const handleEnable = async () => {
-    if (!supported || !publicKey || busy) return;
-    setBusy(true);
-    try {
-      const perm = await Notification.requestPermission();
-      setPermission(perm);
-      if (perm !== "granted") {
-        onNotify("Notification permission blocked — enable it in Android/browser settings");
-        return;
-      }
-
-      const reg = await navigator.serviceWorker.ready;
-      const existing = await reg.pushManager.getSubscription();
-      const sub =
-        existing ||
-        (await reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(publicKey),
-        }));
-
-      const rawSub = sub.toJSON();
-      const res = await fetch("/api/push", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "subscribe",
-          subscription: {
-            endpoint: rawSub.endpoint,
-            expirationTime: rawSub.expirationTime ?? null,
-            keys: rawSub.keys,
-          },
-        }),
-      });
-
-      if (res.ok) {
-        const json = (await res.json()) as { subscriptionCount?: number };
-        setSubscribed(true);
-        setDeviceCount(json.subscriptionCount ?? deviceCount + 1);
-        onNotify("Phone notifications enabled");
-      } else {
-        onNotify("Failed to save push subscription");
-      }
-    } catch {
-      onNotify("Could not enable push notifications on this device");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleDisable = async () => {
-    if (!supported || busy) return;
-    setBusy(true);
-    try {
-      const reg = await navigator.serviceWorker.ready;
-      const existing = await reg.pushManager.getSubscription();
-      if (existing) {
-        await fetch("/api/push", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "unsubscribe", endpoint: existing.endpoint }),
-        });
-        await existing.unsubscribe();
-      }
-      setSubscribed(false);
-      const refreshed = await syncPushState();
-      setDeviceCount(refreshed.deviceCount);
-      onNotify("Push notifications disabled on this device");
-    } catch {
-      onNotify("Could not disable push notifications");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleSendTest = async () => {
-    if (busy) return;
-    setBusy(true);
-    try {
-      const res = await fetch("/api/push", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "test" }),
-      });
-      const json = (await res.json()) as { ok?: boolean; sent?: number };
-      if (res.ok && json.ok) {
-        onNotify(
-          json.sent && json.sent > 0
-            ? `Test notification sent to ${json.sent} device(s)`
-            : "No subscribed devices yet — enable notifications first"
-        );
-      } else {
-        onNotify("Test notification failed");
-      }
-    } catch {
-      onNotify("Could not reach push endpoint");
-    } finally {
-      setBusy(false);
-    }
-  };
+  const { status, subscribed, deviceCount, permission, busy, refresh, enable, disable, sendTest } =
+    usePushSubscription(onNotify);
 
   return (
     <div className="pt-4 border-t border-white/[0.06] space-y-3">
@@ -208,15 +18,19 @@ export function PushNotificationsCard({ onNotify }: PushNotificationsCardProps) 
         <div className="min-w-0">
           <div className="text-sm font-medium text-ink">Phone &amp; Push Notifications</div>
           <p className="text-xs text-ink-muted mt-0.5">
-            {!supported
-              ? "Not supported in this browser."
-              : !configured
-                ? "Configure VAPID keys to enable Android APK & desktop push alerts."
-                : permission === "denied"
-                  ? "Blocked in system settings — allow notifications for Ira to receive alerts."
-                  : subscribed
-                    ? `Active on this device · ${deviceCount} device(s) subscribed for reminders, Focus pings & PR alerts.`
-                    : `Receive instant lock-screen alerts for reminders, Focus pings, and Introbot PR updates.`}
+            {status === "checking"
+              ? "Checking notification support on this device..."
+              : status === "unsupported"
+                ? "Not supported in this browser."
+                : status === "error"
+                  ? "Couldn't check push status. Check your connection and retry."
+                  : status === "unconfigured"
+                    ? "Push keys (VAPID) are not configured on the server yet."
+                    : permission === "denied"
+                      ? "Blocked in system settings — allow notifications for Ira to receive alerts."
+                      : subscribed
+                        ? `Active on this device · ${deviceCount} device(s) subscribed for reminders, Focus pings & PR alerts.`
+                        : `Receive instant lock-screen alerts for reminders, Focus pings, and Introbot PR updates.`}
           </p>
         </div>
 
@@ -226,7 +40,7 @@ export function PushNotificationsCard({ onNotify }: PushNotificationsCardProps) 
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => void handleSendTest()}
+                onClick={() => void sendTest()}
                 className="flex-1 sm:flex-none h-9 sm:h-8 px-3 rounded-md border border-white/[0.12] bg-surface hover:bg-surface-hover text-ink text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap"
               >
                 <Send className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
@@ -235,18 +49,27 @@ export function PushNotificationsCard({ onNotify }: PushNotificationsCardProps) 
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => void handleDisable()}
+                onClick={() => void disable()}
                 className="flex-1 sm:flex-none h-9 sm:h-8 px-3 rounded-md border border-white/[0.12] bg-surface hover:bg-rose-500/15 hover:border-rose-500/30 hover:text-rose-200 text-ink-secondary text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 whitespace-nowrap"
               >
                 <BellOff className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Disable</span>
               </button>
             </>
+          ) : status === "error" ? (
+            <button
+              type="button"
+              onClick={() => void refresh()}
+              className="w-full sm:w-auto h-10 sm:h-8 px-3 rounded-md border border-white/[0.12] bg-surface hover:bg-surface-hover text-ink text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <RotateCw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Retry</span>
+            </button>
           ) : (
             <button
               type="button"
-              disabled={busy || !supported || !configured}
-              onClick={() => void handleEnable()}
+              disabled={busy || status !== "ready"}
+              onClick={() => void enable()}
               className="w-full sm:w-auto h-9 sm:h-8 px-3 rounded-md bg-ink hover:bg-accent text-canvas text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-35 whitespace-nowrap"
             >
               <Bell className="h-3.5 w-3.5" aria-hidden="true" />
