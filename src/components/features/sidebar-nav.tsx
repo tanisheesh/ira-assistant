@@ -11,7 +11,7 @@ import {
   Settings2,
 } from "lucide-react";
 import { SidebarCredits } from "../ui/sidebar-credits";
-import { DashboardState, NavSection } from "./dashboard-types";
+import { DashboardState, NavSection } from "@/lib/dashboard-state";
 import { formatUptime } from "./formatters";
 
 interface SidebarNavProps {

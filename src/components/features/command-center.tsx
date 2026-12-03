@@ -2,7 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import { ChatsPanel } from "@/components/features/chats-panel";
-import { NavSection } from "@/components/features/dashboard-types";
+import { NavSection } from "@/lib/dashboard-state";
 import { IraChatTab } from "@/components/features/ira-chat-tab";
 import { LoginGate } from "@/components/features/login-gate";
 import { MemoryTab } from "@/components/features/memory-tab";

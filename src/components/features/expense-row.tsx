@@ -1,4 +1,4 @@
-import { DashboardState } from "./dashboard-types";
+import { DashboardState } from "@/lib/dashboard-state";
 
 type ExpenseItem = NonNullable<DashboardState["expenses"]>[number];
 

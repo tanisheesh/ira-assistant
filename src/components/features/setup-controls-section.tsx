@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Clock, Pause, Play } from "lucide-react";
 import { openNativePicker } from "@/lib/native-picker";
-import { DashboardState } from "./dashboard-types";
+import { DashboardState } from "@/lib/dashboard-state";
 import { PushNotificationsCard } from "./push-notifications-card";
 
 interface SetupControlsSectionProps {

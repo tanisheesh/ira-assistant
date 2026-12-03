@@ -3,13 +3,11 @@
 import { ActionDialogConfig } from "@/components/ui/action-dialog";
 import { DashboardController } from "@/hooks/use-dashboard";
 import { ChatsTab } from "./chats-tab";
-import { DashboardState } from "./dashboard-types";
-
-type ChatMetaEntry = DashboardState["chatsMeta"][string];
+import type { ChatMeta } from "@/lib/types";
 
 interface PanelProps {
   d: DashboardController;
-  allChats: ChatMetaEntry[];
+  allChats: ChatMeta[];
   openDialog: (config: ActionDialogConfig) => void;
 }
 

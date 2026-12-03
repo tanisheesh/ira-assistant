@@ -1,7 +1,7 @@
 "use client";
 
 import { Download, LogOut, QrCode, RefreshCw, Unplug } from "lucide-react";
-import { DashboardState } from "./dashboard-types";
+import { DashboardState } from "@/lib/dashboard-state";
 
 interface SetupSessionSectionProps {
   data: DashboardState | null;

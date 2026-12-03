@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { ArrowUpRight, Check, Clock, MessageCircle, Target } from "lucide-react";
 import { EmptyState } from "../ui/empty-state";
-import { DashboardState, NavSection } from "./dashboard-types";
+import { DashboardState, NavSection } from "@/lib/dashboard-state";
 import { SystemPulse } from "./system-pulse";
 import { ExpenseRow } from "./expense-row";
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { DashboardState } from "@/components/features/dashboard-types";
+import { DashboardState } from "@/lib/dashboard-state";
 import { readJsonSafely } from "@/lib/ira-chat-merge";
 import { useChatDrawer } from "./use-chat-drawer";
 import { useDashboardActions } from "./use-dashboard-actions";

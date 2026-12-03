@@ -2,14 +2,12 @@
 
 import { ActionDialogConfig } from "@/components/ui/action-dialog";
 import { DashboardController } from "@/hooks/use-dashboard";
-import { DashboardState } from "./dashboard-types";
+import type { ChatMeta } from "@/lib/types";
 import { RemindersTab } from "./reminders-tab";
-
-type ChatMetaEntry = DashboardState["chatsMeta"][string];
 
 interface PanelProps {
   d: DashboardController;
-  allChats: ChatMetaEntry[];
+  allChats: ChatMeta[];
   openDialog: (config: ActionDialogConfig) => void;
 }
 

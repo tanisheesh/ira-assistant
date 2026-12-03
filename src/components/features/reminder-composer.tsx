@@ -3,13 +3,22 @@
 import React, { useState } from "react";
 import { Calendar, Clock, Plus } from "lucide-react";
 import { openNativePicker } from "@/lib/native-picker";
+import { findOptionValue, SelectOption } from "@/lib/select-options";
+import type { RecurrenceRule } from "@/lib/types";
+
+const RECURRENCE_OPTIONS: SelectOption<RecurrenceRule>[] = [
+  { value: "none", label: "Once" },
+  { value: "daily", label: "Daily" },
+  { value: "weekdays", label: "Weekdays" },
+  { value: "weekly", label: "Weekly" },
+];
 
 interface ReminderComposerProps {
   chats: Array<{ chatId: string; name: string; isGroup: boolean }>;
   onCreateReminder: (payload: {
     taskDescription: string;
     triggerAt: string;
-    recurrence: "none" | "daily" | "weekdays" | "weekly";
+    recurrence: RecurrenceRule;
     chatId?: string;
     chatName?: string;
   }) => Promise<void>;
@@ -54,7 +63,7 @@ export function ReminderComposer({ chats, onCreateReminder }: ReminderComposerPr
   const [task, setTask] = useState("");
   const [dateVal, setDateVal] = useState("");
   const [timeVal, setTimeVal] = useState("");
-  const [recurrence, setRecurrence] = useState<"none" | "daily" | "weekdays" | "weekly">("none");
+  const [recurrence, setRecurrence] = useState<RecurrenceRule>("none");
   const [chatId, setChatId] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -229,15 +238,17 @@ export function ReminderComposer({ chats, onCreateReminder }: ReminderComposerPr
           <select
             aria-label="Reminder recurrence"
             value={recurrence}
-            onChange={(e) =>
-              setRecurrence(e.target.value as "none" | "daily" | "weekdays" | "weekly")
-            }
+            onChange={(e) => {
+              const next = findOptionValue(RECURRENCE_OPTIONS, e.target.value);
+              if (next) setRecurrence(next);
+            }}
             className="w-full h-10 sm:h-9 rounded-md bg-[#141417] border border-white/[0.1] px-2.5 text-base sm:text-xs text-[#F5F4F0]"
           >
-            <option value="none">Once</option>
-            <option value="daily">Daily</option>
-            <option value="weekdays">Weekdays</option>
-            <option value="weekly">Weekly</option>
+            {RECURRENCE_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
           </select>
         </div>
 

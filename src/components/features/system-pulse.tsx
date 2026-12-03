@@ -1,7 +1,7 @@
 "use client";
 
 import { AlertTriangle, Radio } from "lucide-react";
-import { DashboardState } from "./dashboard-types";
+import { DashboardState } from "@/lib/dashboard-state";
 
 type ReceiveHealth = NonNullable<DashboardState["workerStatus"]["receiveHealth"]>;
 

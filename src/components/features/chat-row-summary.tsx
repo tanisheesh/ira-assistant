@@ -1,10 +1,8 @@
 import { ChevronDown, ChevronUp, Pencil } from "lucide-react";
-import { DashboardState } from "./dashboard-types";
-
-type ChatMetaEntry = DashboardState["chatsMeta"][string];
+import type { ChatMeta } from "@/lib/types";
 
 interface ChatRowSummaryProps {
-  chat: ChatMetaEntry;
+  chat: ChatMeta;
   isExpanded: boolean;
   onToggle: () => void;
   onRename: (chatId: string, currentName: string) => void;

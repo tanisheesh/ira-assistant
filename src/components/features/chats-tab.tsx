@@ -6,12 +6,10 @@ import { DrawerMessage } from "@/hooks/use-dashboard";
 import { EmptyState } from "../ui/empty-state";
 import { ChatContextEditor } from "./chat-context-editor";
 import { ChatRowSummary } from "./chat-row-summary";
-import { DashboardState } from "./dashboard-types";
-
-type ChatMetaEntry = DashboardState["chatsMeta"][string];
+import type { ChatMeta } from "@/lib/types";
 
 interface ChatsTabProps {
-  allChats: ChatMetaEntry[];
+  allChats: ChatMeta[];
   expandedChatId: string | null;
   messages: DrawerMessage[];
   dossierDraft: string;
@@ -77,7 +75,7 @@ export function ChatsTab({
     });
   }, [allChats, chatQuery, chatTypeFilter]);
 
-  const handleToggleRow = (chat: ChatMetaEntry) => {
+  const handleToggleRow = (chat: ChatMeta) => {
     if (expandedChatId === chat.chatId) {
       onCloseExpanded();
     } else {

@@ -1,4 +1,4 @@
-import { DashboardState } from "./dashboard-types";
+import { DashboardState } from "@/lib/dashboard-state";
 
 /** Live send counters and the anti-ban layers protecting the linked account. */
 export function SetupAntiBanSection({ data }: { data: DashboardState | null }) {

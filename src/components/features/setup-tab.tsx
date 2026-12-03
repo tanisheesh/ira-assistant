@@ -1,6 +1,6 @@
 "use client";
 
-import { DashboardState } from "./dashboard-types";
+import { DashboardState } from "@/lib/dashboard-state";
 import { SetupAntiBanSection } from "./setup-anti-ban-section";
 import { SetupControlsSection } from "./setup-controls-section";
 import { SetupSessionSection } from "./setup-session-section";

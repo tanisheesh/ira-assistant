@@ -3,7 +3,16 @@
 import React, { useMemo, useState } from "react";
 import { Plus, Search, Trash2, Upload } from "lucide-react";
 import { EmptyState } from "../ui/empty-state";
-import { DashboardState } from "./dashboard-types";
+import { findOptionValue, SelectOption } from "@/lib/select-options";
+import type { MemoryCategory } from "@/lib/types";
+import { DashboardState } from "@/lib/dashboard-state";
+
+const MEMORY_CATEGORY_OPTIONS: SelectOption<MemoryCategory>[] = [
+  { value: "owner_profile", label: "Owner" },
+  { value: "people", label: "People" },
+  { value: "chat_specific", label: "Chat" },
+  { value: "general_notes", label: "Note" },
+];
 
 interface MemoryTabProps {
   memories: DashboardState["memories"];
@@ -14,7 +23,7 @@ interface MemoryTabProps {
   onCompactMemories: () => void;
   onUploadTxt: (file: File) => void;
   onAddMemory: (payload: {
-    category: "owner_profile" | "people" | "chat_specific" | "general_notes";
+    category: MemoryCategory;
     key: string;
     content: string;
   }) => Promise<void>;
@@ -34,9 +43,7 @@ export function MemoryTab({
 }: MemoryTabProps) {
   const [memKey, setMemKey] = useState("");
   const [memContent, setMemContent] = useState("");
-  const [memCategory, setMemCategory] = useState<
-    "owner_profile" | "people" | "chat_specific" | "general_notes"
-  >("people");
+  const [memCategory, setMemCategory] = useState<MemoryCategory>("people");
   const [memQuery, setMemQuery] = useState("");
   const [memFilter, setMemFilter] = useState("all");
   const [memLimit, setMemLimit] = useState(35);
@@ -118,17 +125,17 @@ export function MemoryTab({
           <select
             aria-label="Memory category"
             value={memCategory}
-            onChange={(e) =>
-              setMemCategory(
-                e.target.value as "owner_profile" | "people" | "chat_specific" | "general_notes"
-              )
-            }
+            onChange={(e) => {
+              const next = findOptionValue(MEMORY_CATEGORY_OPTIONS, e.target.value);
+              if (next) setMemCategory(next);
+            }}
             className="col-span-5 sm:col-span-2 h-10 sm:h-9 rounded-md bg-[#141417] border border-white/[0.1] px-2.5 text-base sm:text-xs text-[#F5F4F0]"
           >
-            <option value="owner_profile">Owner</option>
-            <option value="people">People</option>
-            <option value="chat_specific">Chat</option>
-            <option value="general_notes">Note</option>
+            {MEMORY_CATEGORY_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
           </select>
           <input
             aria-label="Memory label"

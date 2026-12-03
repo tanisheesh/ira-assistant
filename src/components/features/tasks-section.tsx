@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { Check, Plus, Trash2 } from "lucide-react";
 import { EmptyState } from "../ui/empty-state";
-import { DashboardState } from "./dashboard-types";
+import { DashboardState } from "@/lib/dashboard-state";
 
 interface TasksSectionProps {
   tasks: DashboardState["tasks"];

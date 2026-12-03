@@ -4,12 +4,10 @@ import { useState } from "react";
 import { MessageSquare, Trash2, X } from "lucide-react";
 import { DrawerMessage } from "@/hooks/use-dashboard";
 import { ChatMessagesPeek } from "./chat-messages-peek";
-import { DashboardState } from "./dashboard-types";
-
-type ChatMetaEntry = DashboardState["chatsMeta"][string];
+import type { ChatMeta } from "@/lib/types";
 
 interface ChatContextEditorProps {
-  chat: ChatMetaEntry;
+  chat: ChatMeta;
   messages: DrawerMessage[];
   loadingThread: boolean;
   dossierDraft: string;

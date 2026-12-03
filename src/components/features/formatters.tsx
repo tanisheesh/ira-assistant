@@ -9,13 +9,6 @@ export function formatUptime(sec?: number): string {
   return `${mins}m`;
 }
 
-export function getTimeGreeting(): string {
-  const hr = new Date().getHours();
-  if (hr < 12) return "Good morning";
-  if (hr < 17) return "Good afternoon";
-  return "Good evening";
-}
-
 /**
  * Renders WhatsApp inline formatting (*bold*, _italic_, ~strike~, `code`) safely as React nodes.
  */

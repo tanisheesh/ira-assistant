@@ -1,5 +1,5 @@
 import { EmptyState } from "../ui/empty-state";
-import { DashboardState } from "./dashboard-types";
+import { DashboardState } from "@/lib/dashboard-state";
 import { ExpenseRow } from "./expense-row";
 
 interface ExpensesSectionProps {

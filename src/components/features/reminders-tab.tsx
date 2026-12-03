@@ -3,7 +3,8 @@
 import React, { useMemo, useState } from "react";
 import { Clock, Pencil, Repeat, Target } from "lucide-react";
 import { EmptyState } from "../ui/empty-state";
-import { DashboardState } from "./dashboard-types";
+import type { RecurrenceRule } from "@/lib/types";
+import { DashboardState } from "@/lib/dashboard-state";
 import { ExpensesSection } from "./expenses-section";
 import { ReminderComposer } from "./reminder-composer";
 import { TasksSection } from "./tasks-section";
@@ -17,7 +18,7 @@ interface RemindersTabProps {
   onCreateReminder: (payload: {
     taskDescription: string;
     triggerAt: string;
-    recurrence: "none" | "daily" | "weekdays" | "weekly";
+    recurrence: RecurrenceRule;
     chatId?: string;
     chatName?: string;
   }) => Promise<void>;

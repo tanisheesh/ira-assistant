@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { DashboardState } from "./dashboard-types";
+import { DashboardState } from "@/lib/dashboard-state";
 
 interface SetupVoiceSectionProps {
   data: DashboardState | null;
