@@ -44,6 +44,7 @@ This format is based on [Keep a Changelog](https://keepachangelog.com), and rele
 - Web Push only delivers to the real browser push services (SSRF guard); GitHub pagination only follows `api.github.com` links
 - Rate limits key on the platform-set client IP (`x-vercel-forwarded-for` / `x-real-ip`) before `x-forwarded-for`
 - Paid AI budget is reserved per billed model attempt, output tokens are capped, and dashboard AI actions run under a 25s deadline; image captions and quoted messages are delimited as untrusted prompt data
+- WhatsApp creds and Signal keys are encrypted at rest in Redis (AES-256-GCM `enc:v1:` values with `WA_AUTH_ENC_KEY`, bound to their storage key); legacy plaintext is migrated in place with a compare-and-swap pass, and a missing or wrong key fails closed instead of overwriting creds; worker `/health` reports `authStore.encrypted`
 - Worker logs go through the sanitizing logger without owner JIDs, chat names, reminder text or voice-note previews; the worker image runs as the non-root `node` user; `X-Powered-By` is off; `.gitignore` ignores every `.env*` except `.env.example`
 
 ---

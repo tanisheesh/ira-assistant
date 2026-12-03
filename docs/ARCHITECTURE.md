@@ -136,7 +136,8 @@ erDiagram
 | `ira:reminders:v2` | JSON array of `ScheduledReminder` | Atomic `ira:rem:lock:v2:<id>` (`60s` NX) | One-time, recurring, and Follow-Up Radar reminders |
 | `ira:tasks:v2` / `ira:expenses:v2` | JSON arrays | Persistent until completed/settled | Master task list and INR expense split ledger |
 | `ira:logs:v2` | JSON array (max `150` `ActivityLog` items) | Scrubbed on Clear/Delete Chat | Command/reply audit stream with latency & model attribution |
-| `ira:wa_auth:v2:*` | `BufferJSON`-serialized Signal keys & creds | Cleared via non-blocking `SCAN` on relink | Persistent WhatsApp Multi-Device auth across restarts |
+| `ira:wa_auth:v2:*` | `BufferJSON`-serialized Signal keys & creds, encrypted as `enc:v1:` AES-256-GCM (`WA_AUTH_ENC_KEY`, AAD = storage key); legacy plaintext still reads | Cleared via non-blocking `SCAN` on relink | Persistent WhatsApp Multi-Device auth across restarts |
+| `ira:wa_auth_meta:v1:encrypted` | Key fingerprint once every legacy value is encrypted | Reset when the worker boots without a key | Skips the one-shot CAS migration on later boots |
 | `ira:worker:lock:v2` | String (`instanceId`) | `25s` NX EX, renewed every `10s` | Distributed single-instance worker ownership lock |
 | `ira:ai:paid:count:YYYY-MM-DD` | Integer counter | `36h` EX | Hard daily spend ceiling (`AI_DAILY_PAID_LIMIT=45`) |
 | `ira:chat:tomb:v2:<chatId>` | Purge timestamp (ms) | `15m` EX | Zero-Trace tombstone: drops writes queued before a purge in any process |

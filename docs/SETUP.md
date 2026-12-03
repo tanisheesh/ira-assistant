@@ -40,6 +40,7 @@ cp .env.example .env
 | `DASHBOARD_ALLOWED_EMAILS` | Comma-separated emails | ✅ (prod) | Server-only | Owner email allowlist for OTP login |
 | `AUTH_SECRET` | 64-char random hex | ✅ (prod) | Server-only | `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
 | `BRIDGE_SECRET` | 64-char random hex | ✅ (prod) | Server-only | Shared between Next.js API and Baileys worker |
+| `WA_AUTH_ENC_KEY` | 32 random bytes, base64 | ✅ (prod worker) | Server-only | Encrypts WhatsApp auth state in Redis; `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"` |
 | `SMTP_USER` / `SMTP_PASS` | Email + App Password | ✅ (prod) | Server-only | Gmail App Password for OTP delivery |
 | `UPSTASH_REDIS_REST_URL` | `https://...upstash.io` | ✅ (prod) | Server-only | [console.upstash.com](https://console.upstash.com) |
 | `UPSTASH_REDIS_REST_TOKEN` | Bearer token | ✅ (prod) | Server-only | Upstash Redis REST token |

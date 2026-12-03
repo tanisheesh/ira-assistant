@@ -12,6 +12,7 @@ const VARS = [
   "QSTASH_TOKEN",
   "QSTASH_CURRENT_SIGNING_KEY",
   "AI_DAILY_PAID_LIMIT",
+  "WA_AUTH_ENC_KEY",
 ] as const;
 
 describe("production env contract", () => {
@@ -26,6 +27,7 @@ describe("production env contract", () => {
     process.env.UPSTASH_REDIS_REST_URL = "https://redis.example.com";
     process.env.UPSTASH_REDIS_REST_TOKEN = "token";
     process.env.GROQ_API_KEY = "gsk_test";
+    process.env.WA_AUTH_ENC_KEY = Buffer.alloc(32, 7).toString("base64");
   });
 
   afterEach(() => {
@@ -37,6 +39,14 @@ describe("production env contract", () => {
 
   it("lets the worker run without web-only secrets", () => {
     expect(validateProductionEnv("worker")).toEqual({ ok: true, missing: [], invalid: [] });
+  });
+
+  it("flags an unencrypted or malformed WhatsApp auth key on the worker", () => {
+    delete process.env.WA_AUTH_ENC_KEY;
+    expect(validateProductionEnv("worker").missing[0]).toMatch(/WA_AUTH_ENC_KEY/);
+
+    process.env.WA_AUTH_ENC_KEY = "short";
+    expect(validateProductionEnv("worker").invalid.join(" ")).toContain("WA_AUTH_ENC_KEY");
   });
 
   it("requires AUTH_SECRET on the web even when BRIDGE_SECRET is set", () => {
