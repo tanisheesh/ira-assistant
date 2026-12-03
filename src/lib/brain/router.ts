@@ -15,6 +15,7 @@ import {
   wrapUntrustedBlock,
 } from "./schemas";
 import { formatTranscriptLine, getCurrentTimezoneContext } from "./transcript";
+import { escapeRegExp } from "../regex";
 
 export async function shouldIraRespondInline(params: {
   messageText: string;
@@ -23,7 +24,7 @@ export async function shouldIraRespondInline(params: {
   assistantName: string;
   ownerName: string;
 }): Promise<boolean> {
-  const escaped = params.assistantName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const escaped = escapeRegExp(params.assistantName);
   if (new RegExp(`(?:,|\\s)${escaped}[.!?\\s]*$`, "i").test(params.messageText)) {
     return true;
   }
@@ -61,7 +62,7 @@ Respond ONLY in JSON: { "shouldRespond": boolean, "reason": "short string" }`,
 
 /** "ira, …" or "ira tu/please/bata/bhej/reply …" → clearly addressed to the assistant. */
 export function isDeterministicVocative(text: string, assistantName: string): boolean {
-  const escaped = assistantName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const escaped = escapeRegExp(assistantName);
   return new RegExp(
     `\\b${escaped}\\s*[,:!]|\\b${escaped}\\s+(?:tu|tum|aap|please|pls|bata|batao|bol|bolo|reply|jawab|bhej|bhejo|dekh|sun|check|remind|yaad|samjha|explain|tell|send|answer)\\b`,
     "i"

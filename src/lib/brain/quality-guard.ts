@@ -1,6 +1,7 @@
 import { getAssistantName, isAssistantOwnOutput } from "../mentions";
 import { ChatHistoryEntry } from "../types";
 import { WAKE_PREFIX_PATTERN } from "../wake-words";
+import { escapeRegExp } from "../regex";
 export { extractSpeakerTargetBurst } from "./transcript";
 
 const STOP_WORDS = new Set(
@@ -38,12 +39,12 @@ export function isIraHistoryEntry(
 ): boolean {
   if (entry.isAssistantReply) return true;
   if (isAssistantOwnOutput(entry.text, assistantName)) return true;
-  const escaped = assistantName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const escaped = escapeRegExp(assistantName);
   return new RegExp(`\\(${escaped}\\)$`, "i").test(entry.senderName.trim());
 }
 
 export function isBareWakeText(text: string, assistantName = getAssistantName()): boolean {
-  const escaped = assistantName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const escaped = escapeRegExp(assistantName);
   return new RegExp(`^(?:(?:${WAKE_PREFIX_PATTERN})\\s+)?[@/]?${escaped}[.!?\\s]*$`, "i").test(
     text.trim()
   );
