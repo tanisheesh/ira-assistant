@@ -52,7 +52,7 @@ This repository runs continuous automated checks to reduce attack surface before
 | **Static Analysis (SAST)** | GitHub CodeQL scans on pull requests, pushes to `main`, and weekly schedule (`security-extended,security-and-quality`) |
 | **Secret Prevention** | Gitleaks workflow + GitHub Secret Scanning & Push Protection |
 | **Supply Chain** | Dependency Review PR gate (blocking high/critical CVEs & incompatible licenses) + automated Renovate (`Yantra [bot]`) updates |
-| **Runtime Hardening** | Strict owner-only WhatsApp gate (`fromMe === true`), allowlisted Email OTP + HMAC-SHA256 HttpOnly cookie, fail-closed `BRIDGE_SECRET` (`crypto.timingSafeEqual`), Zod validation at every API/worker/LLM boundary, Upstash sliding-window IP rate limiting, prototype-pollution guards (`isSafeRecordKey`), and CSP + 5 HTTP security headers in `vercel.json` |
+| **Runtime Hardening** | Strict owner-only WhatsApp gate (`fromMe === true`), allowlisted Email OTP (no allowlist probing) + HMAC-SHA256 HttpOnly cookie with server-side logout revocation, dedicated production `AUTH_SECRET`, fail-closed header-only `BRIDGE_SECRET` (`crypto.timingSafeEqual`), QStash `Upstash-Signature` verification, auth before body parsing, per-action Zod validation at every API/worker/LLM boundary, Upstash fixed-window rate limiting keyed on the platform-set client IP, SSRF allowlists for Web Push and GitHub pagination, prototype-pollution guards (`isSafeRecordKey`), and CSP + 5 HTTP security headers in `vercel.json` |
 
 ---
 

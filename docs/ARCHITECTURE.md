@@ -207,7 +207,7 @@ Full interactive OpenAPI 3.1 documentation is live at `/api-docs` (`/api/openapi
 
 ## 8. Security Controls
 
-- **Secrets & config:** Boot-time `validateProductionEnv()` (`src/lib/env.ts`); zero `NEXT_PUBLIC_` secrets; fail-closed production `AUTH_SECRET` and `BRIDGE_SECRET` (`crypto.timingSafeEqual`).
+- **Secrets & config:** Boot-time `validateProductionEnv("web" | "worker")` (`src/lib/env.ts`, called from `src/instrumentation.ts` and the worker); zero `NEXT_PUBLIC_` secrets; fail-closed production `AUTH_SECRET` (never `BRIDGE_SECRET`), header-only `BRIDGE_SECRET` (`crypto.timingSafeEqual`), and QStash `Upstash-Signature` verification (`src/lib/qstash-signature.ts`).
 - **Owner-only access:** WhatsApp worker enforces `fromMe === true`; Dashboard enforces `DASHBOARD_ALLOWED_EMAILS` allowlist + HMAC-SHA256 signed `HttpOnly` cookie.
 - **Input & object safety:** Zod schemas on every API route, worker HTTP bridge route, and LLM JSON response; `isSafeRecordKey()` blocks `__proto__`/`constructor`/`prototype` pollution.
 - **Scoped GitHub privacy:** `isGitHubAllowedInChat()` restricts private `introbotai/*` PR lookups and posts strictly to `TECH_TEAM_CHAT_ID` and owner Self-Chat.
