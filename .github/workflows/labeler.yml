@@ -4,13 +4,14 @@
 # ║  Goes to: <repo>/.github/workflows/labeler.yml                       ║
 # ╚══════════════════════════════════════════════════════════════════════╝
 #
-# Uses pull_request_target WITHOUT checking out PR code, so fork PRs are
-# safe and still receive labels.
+# Runs on pull_request: GitHub restricts pull_request_target on public repos
+# by default (gh.io/securely-using-pull_request_target). Same-repo PRs get a
+# write token and are labelled; fork PRs get a read-only token and skip it.
 
 name: PR Labeler
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
 
 permissions:

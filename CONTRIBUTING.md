@@ -53,7 +53,7 @@ pnpm worker    # Baileys WhatsApp worker on http://localhost:4000
    ```
 
 4. **Open a pull request** targeting `main`:
-   - Use a plain-English **past-tense** PR title (e.g. `Added zero-trace message deletion sync` — no emojis or issue hashes in PR titles).
+   - Use the commit format for the PR title too, because the squash merge turns it into the commit on `main` (e.g. `✨ worker: add zero-trace message deletion sync`).
    - Fill out the PR template explaining **what** changed, **why**, and **how** it was verified.
    - Update docs, `.env.example`, or OpenAPI specs in the **same PR** when behavior changes.
 
@@ -120,7 +120,7 @@ Breaking changes add `🚨 BREAKING CHANGE: <what breaks>` in the commit body.
 - [ ] New logic/bugfixes include corresponding unit, integration, or regression tests
 - [ ] Changes follow [`AGENTS.md`](AGENTS.md) (file structure, anti-ban/privacy invariants, security, and UI/a11y rules)
 - [ ] Docs, `.env.example`, OpenAPI spec, and `CHANGELOG.md` updated where relevant
-- [ ] PR title is plain-English past tense and description explains **what** and **why**
+- [ ] PR title follows the commit format and the description explains **what** and **why**
 
 PRs are reviewed promptly. Feedback is always about the code, never the person.
 

@@ -8,6 +8,8 @@
 # public repos. To also enable this Actions-based reviewer (e.g. on private
 # repos), set repo variable ENABLE_AI_REVIEW=true and add one secret:
 #   GEMINI_API_KEY  |  ANTHROPIC_API_KEY  |  OPENAI_API_KEY
+# Optional repo variables to change the model without editing this file:
+#   ANTHROPIC_MODEL (default claude-sonnet-5-5) | OPENAI_MODEL | GEMINI_MODEL
 
 name: AI PR Review
 
@@ -51,6 +53,9 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_MODEL: ${{ vars.ANTHROPIC_MODEL }}
+          OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
         run: |
           set -euo pipefail
           if [ -z "$GEMINI_API_KEY" ] && [ -z "$ANTHROPIC_API_KEY" ] && [ -z "$OPENAI_API_KEY" ]; then
@@ -94,22 +99,38 @@ jobs:
 
           async function callModel() {
             if (process.env.ANTHROPIC_API_KEY) {
+              const model = process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5';
+              const headers = {
+                'x-api-key': process.env.ANTHROPIC_API_KEY,
+                'anthropic-version': '2023-06-01',
+                'content-type': 'application/json',
+              };
+              // Thinking is on by default and counts toward max_tokens, so leave room.
+              const body = {
+                model,
+                max_tokens: 16000,
+                messages: [{ role: 'user', content: prompt }],
+              };
+              // Server-side refusal fallback; only these models accept the parameter.
+              if (/^claude-(sonnet-5-5|opus-5-5|opus-5|fable-5-1|fable-5-2)$/.test(model)) {
+                headers['anthropic-beta'] = 'server-side-fallback-2026-07-01';
+                body.fallbacks = 'default';
+              }
               const res = await fetch('https://api.anthropic.com/v1/messages', {
                 method: 'POST',
-                headers: {
-                  'x-api-key': process.env.ANTHROPIC_API_KEY,
-                  'anthropic-version': '2023-06-01',
-                  'content-type': 'application/json',
-                },
-                body: JSON.stringify({
-                  model: 'claude-sonnet-4-5',
-                  max_tokens: 1500,
-                  messages: [{ role: 'user', content: prompt }],
-                }),
+                headers,
+                body: JSON.stringify(body),
               });
               const data = await res.json();
               if (!res.ok) throw new Error(JSON.stringify(data));
-              return data.content?.[0]?.text || '';
+              if (data.stop_reason === 'refusal') {
+                throw new Error('Model declined to review this diff (stop_reason: refusal).');
+              }
+              // The first content block can be a thinking block, so collect only text blocks.
+              return (data.content || [])
+                .filter((block) => block.type === 'text')
+                .map((block) => block.text)
+                .join('\n');
             }
             if (process.env.OPENAI_API_KEY) {
               const res = await fetch('https://api.openai.com/v1/chat/completions', {
@@ -119,8 +140,9 @@ jobs:
                   'content-type': 'application/json',
                 },
                 body: JSON.stringify({
-                  model: 'gpt-4.1-mini',
-                  max_tokens: 1500,
+                  model: process.env.OPENAI_MODEL || 'gpt-4.1-mini',
+                  // max_completion_tokens works on both classic and reasoning models.
+                  max_completion_tokens: 8000,
                   messages: [{ role: 'user', content: prompt }],
                 }),
               });
@@ -128,18 +150,25 @@ jobs:
               if (!res.ok) throw new Error(JSON.stringify(data));
               return data.choices?.[0]?.message?.content || '';
             }
-            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${process.env.GEMINI_API_KEY}`;
+            const geminiModel = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent`;
             const res = await fetch(url, {
               method: 'POST',
-              headers: { 'content-type': 'application/json' },
+              headers: {
+                'content-type': 'application/json',
+                'x-goog-api-key': process.env.GEMINI_API_KEY,
+              },
               body: JSON.stringify({
                 contents: [{ parts: [{ text: prompt }] }],
-                generationConfig: { maxOutputTokens: 1500 },
+                generationConfig: { maxOutputTokens: 8192 },
               }),
             });
             const data = await res.json();
             if (!res.ok) throw new Error(JSON.stringify(data));
-            return data.candidates?.[0]?.content?.parts?.[0]?.text || '';
+            return (data.candidates?.[0]?.content?.parts || [])
+              .filter((part) => part.text && !part.thought)
+              .map((part) => part.text)
+              .join('');
           }
 
           callModel()
