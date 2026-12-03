@@ -1,8 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
-
-type HealthState = "checking" | "ok" | "degraded";
+import { SYSTEM_HEALTH_META, useSystemHealth } from "@/hooks/use-system-health";
 
 export interface SiteFooterProps {
   healthEndpoint?: string;
@@ -14,21 +12,6 @@ export interface SiteFooterProps {
   className?: string;
 }
 
-const STATUS_META: Record<HealthState, { dotClass: string; label: string }> = {
-  checking: {
-    dotClass: "bg-zinc-400",
-    label: "Checking status...",
-  },
-  ok: {
-    dotClass: "bg-emerald-400",
-    label: "All Systems Functional",
-  },
-  degraded: {
-    dotClass: "bg-amber-400",
-    label: "System Degraded",
-  },
-};
-
 export function SiteFooter({
   healthEndpoint = "/api/health",
   apiDocsHref = "/api-docs",
@@ -38,47 +21,10 @@ export function SiteFooter({
   coffeeHref = "https://buymeacoffee.com/tanisheesh",
   className = "",
 }: SiteFooterProps) {
-  const [health, setHealth] = useState<HealthState>("checking");
+  const health = useSystemHealth(healthEndpoint);
   const currentYear = new Date().getFullYear();
 
-  useEffect(() => {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 5000);
-
-    async function checkHealth() {
-      try {
-        const res = await fetch(healthEndpoint, {
-          cache: "no-store",
-          signal: controller.signal,
-        });
-        if (!res.ok) {
-          setHealth("degraded");
-          return;
-        }
-        const data: unknown = await res.json();
-        const status =
-          typeof data === "object" && data !== null && "status" in data
-            ? (data as { status?: unknown }).status
-            : undefined;
-        setHealth(status === "ok" || status === "healthy" ? "ok" : "degraded");
-      } catch {
-        if (!controller.signal.aborted) {
-          setHealth("degraded");
-        }
-      } finally {
-        clearTimeout(timeoutId);
-      }
-    }
-
-    void checkHealth();
-
-    return () => {
-      clearTimeout(timeoutId);
-      controller.abort();
-    };
-  }, [healthEndpoint]);
-
-  const { dotClass, label } = STATUS_META[health];
+  const { dotClass, label } = SYSTEM_HEALTH_META[health];
   const linkClass =
     "text-[#B4B2AC] transition-colors hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2";
 

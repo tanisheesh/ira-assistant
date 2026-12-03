@@ -9,6 +9,7 @@ This format is based on [Keep a Changelog](https://keepachangelog.com), and rele
 ## [Unreleased]
 
 ### ✨ Added
+- Private dashboard shows credits and live system status in the sidebar footer (and at the bottom of Settings on mobile); the full site footer stays on public pages only
 - Grounded Privacy Policy (`/privacy`), Terms of Use (`/terms`), real HTTP `404` (`not-found.tsx`), error boundary (`error.tsx`), `/sitemap.xml`, `/llms.txt`, `/indexnow-key.txt`, and AI-crawler-friendly `/robots.txt`
 - Full `setup-toolkit` documentation suite (`AGENTS.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `ACCESSIBILITY.md`, `CHANGELOG.md`, and `docs/`) plus GitHub Sponsors (`FUNDING.yml`), PR template, and automated `seo-ping.yml` workflow
 - **GitHub Q&A:** free-form GitHub questions (CI status, reviewers, review requests, PR summaries, commits, issues) answered from live org data via a typed GitHub tool and the grounded writer; fuzzy repo names, PR links, and repo lookup for a bare `#266`
@@ -18,6 +19,7 @@ This format is based on [Keep a Changelog](https://keepachangelog.com), and rele
 - Worker `/health` reports receive counters, undecryptable-message reasons and auth-store failures; authenticated `POST /heal-session` for manual Signal repair
 
 ### 🐛 Fixed
+- **Ask Ira chat smoothness:** sending no longer trims the top of the thread mid-scroll (layout jump), quiet polls no longer re-render the thread, opening the tab jumps straight to the newest message, and new replies only pull the view down when you are already at the end
 - WhatsApp worker no longer silently stops receiving: upgraded to Baileys 7.0.0 (LID addressing, retry receipts via `getMessage`, automatic session recreation), Signal auth store now fails loudly instead of overwriting sessions/creds on Redis errors, and the destructive automatic "Bad MAC" session eviction is removed
 - Ask Ira chat no longer loses and re-shows messages on refresh: Redis is the single source of truth (Lua compare-and-swap, worker outbox, stable message ids, id-based client merge, proper loading/error states)
 - Dashboard "Wipe trace" can no longer be resurrected by the worker (Zero-Trace tombstones); dashboard dossier edits survive worker flushes

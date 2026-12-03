@@ -67,6 +67,64 @@ describe("Ask Ira chat reconciliation", () => {
     expect(mergeIraChat([confirmed], [])).toEqual([]);
   });
 
+  it("keeps older loaded messages that only scrolled out of a full server window (no top jump)", () => {
+    const confirmed = (id: string, sec: number) => ({ ...local(id, sec), status: undefined });
+    const thread = [confirmed("a", 1), confirmed("b", 2), confirmed("c", 3)];
+    const fullWindow = mapServerHistory([
+      { messageId: "b", senderName: "Tanish", text: "b", timestamp: t(2), fromMe: true },
+      { messageId: "c", senderName: "Tanish", text: "c", timestamp: t(3), fromMe: true },
+      { messageId: "d", senderName: "Tanish", text: "d", timestamp: t(4), fromMe: true },
+    ]);
+    expect(mergeIraChat(thread, fullWindow, Date.now(), 3).map((m) => m.id)).toEqual([
+      "a",
+      "b",
+      "c",
+      "d",
+    ]);
+  });
+
+  it("still drops messages purged from inside a partial server snapshot", () => {
+    const confirmed = (id: string, sec: number) => ({ ...local(id, sec), status: undefined });
+    const server = mapServerHistory([
+      { messageId: "c", senderName: "Tanish", text: "c", timestamp: t(3), fromMe: true },
+    ]);
+    const merged = mergeIraChat([confirmed("a", 1), confirmed("c", 3)], server, Date.now(), 60);
+    expect(merged.map((m) => m.id)).toEqual(["c"]);
+  });
+
+  it("returns the same array and objects when a poll changes nothing (no re-render)", () => {
+    const server = mapServerHistory([
+      { messageId: "x", senderName: "Tanish", text: "x", timestamp: t(1), fromMe: true },
+      {
+        messageId: "x:reply",
+        senderName: "Tanish (Ira)",
+        text: "ok",
+        timestamp: t(2),
+        fromMe: true,
+        isAssistantReply: true,
+      },
+    ]);
+    const first = mergeIraChat([], server);
+    const again = mergeIraChat(
+      first,
+      mapServerHistory([
+        { messageId: "x", senderName: "Tanish", text: "x", timestamp: t(1), fromMe: true },
+        {
+          messageId: "x:reply",
+          senderName: "Tanish (Ira)",
+          text: "ok",
+          timestamp: t(2),
+          fromMe: true,
+          isAssistantReply: true,
+        },
+      ])
+    );
+    expect(again).toBe(first);
+    const edited = mergeIraChat(first, [first[0], { ...first[1], text: "edited" }]);
+    expect(edited).not.toBe(first);
+    expect(edited[0]).toBe(first[0]);
+  });
+
   it("derives stable ids for legacy id-less entries independent of list position", () => {
     const entry = { senderName: "Tanish (Ira)", text: "legacy", timestamp: t(3), fromMe: true };
     expect(stableHistoryId(entry)).toBe(stableHistoryId({ ...entry }));

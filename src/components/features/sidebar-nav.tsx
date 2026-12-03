@@ -10,6 +10,7 @@ import {
   RefreshCw,
   Settings2,
 } from "lucide-react";
+import { SidebarCredits } from "../ui/sidebar-credits";
 import { DashboardState, NavSection } from "./dashboard-types";
 import { formatUptime } from "./formatters";
 
@@ -162,17 +163,22 @@ export function SidebarNav({
           </nav>
         </div>
 
-        {/* Quiet Owner Indicator (Clicking jumps to Settings) */}
-        <button
-          type="button"
-          onClick={() => setSection("setup")}
-          className="p-3.5 border-t border-white/[0.08] text-left hover:bg-white/[0.03] transition-colors cursor-pointer"
-        >
-          <div className="text-xs font-medium text-[#F5F4F0] truncate">{ownerEmail || "Owner"}</div>
-          <div className="text-[10px] font-mono text-[#8B8A84] truncate mt-0.5">
-            {data?.config?.groqModel || "claude-haiku-4.5"}
-          </div>
-        </button>
+        <div className="border-t border-white/[0.08]">
+          {/* Quiet Owner Indicator (Clicking jumps to Settings) */}
+          <button
+            type="button"
+            onClick={() => setSection("setup")}
+            className="w-full p-3.5 pb-3 text-left hover:bg-white/[0.03] transition-colors cursor-pointer"
+          >
+            <div className="text-xs font-medium text-[#F5F4F0] truncate">
+              {ownerEmail || "Owner"}
+            </div>
+            <div className="text-[10px] font-mono text-[#8B8A84] truncate mt-0.5">
+              {data?.config?.groqModel || "claude-haiku-4.5"}
+            </div>
+          </button>
+          <SidebarCredits className="px-3.5 pb-3.5" />
+        </div>
       </aside>
 
       {/* Mobile Bottom 6-Tab Bar */}
