@@ -165,7 +165,7 @@ Redis key changes ship expand → contract: write the new versioned key (`…:v3
 ## 9. Monitoring & Automated Maintenance
 
 - **Live Telemetry:** Footer health indicator on public pages and the sidebar status on the dashboard (`/api/health`), Render `/health` JSON, and Dashboard Overview metrics (paid AI calls, anti-ban velocity, total messages read).
-- **Automated Hygiene:** Renovate (`Yantra [bot]`), CodeQL, Gitleaks, Dependency Review, Search Indexing Ping, PR Labeler, AI PR review, dependency auto-merge, daily `repo-traffic.yml` (README Live stats), and the Weekly Maintenance Report email run via `.github/workflows/`.
+- **Automated Hygiene:** Renovate (`Yantra [bot]`), CodeQL, Gitleaks, Dependency Review, Search Indexing Ping, PR Labeler, AI PR review, dependency auto-merge, and the Weekly Maintenance Report email run via `.github/workflows/`.
 
 ---
 
